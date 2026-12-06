@@ -1,3 +1,4 @@
+import { LIFT_SECONDS, fitImprint, makeFlap, drawFlap } from './paper-motion.js';
 import {
   PALETTE,
   pickDropColor,
@@ -165,6 +166,7 @@ export class Stage2D {
     this.trail = [{ x: this.x, y: this.y, age: 0 }];
     this.trailLen = 0;
     this.closedPolys = [];
+    this.firstFlap = null;
     this.closedMask.fill(0);
     this.settledDirty = true;
     this.enemies = [];
@@ -622,6 +624,8 @@ export class Stage2D {
     this.game.facesByColor[faceColor] = (this.game.facesByColor[faceColor] || 0) + 1;
     if (this.game.firstFaceCloseMs === null) {
       this.game.firstFaceCloseMs = this.game.timeMs;
+      this.firstFlap = makeFlap(loopPts, faceColor);
+      this.game.firstImprint = fitImprint(loopPts, faceColor);
     }
 
     // Every 3 closed faces -> +1 Ink up to INK_MAX (§3.7.2)
@@ -983,6 +987,11 @@ export class Stage2D {
       ctx.restore();
       // Colour stamp (○△□☆) marks what the face was painted with; `none` has no stamp.
       if (!uncolored) drawDropShape(ctx, poly.cx, poly.cy, 5, poly.color, 0.9);
+    }
+
+    if (this.firstFlap && !this.game.reducedMotion?.matches) {
+      const age = (this.game.timeMs - this.game.firstFaceCloseMs) / 1000;
+      drawFlap(ctx, this.firstFlap, age / LIFT_SECONDS);
     }
 
     // Fixed Pencil Sketch Walls (§8.6)

@@ -577,7 +577,7 @@ export class Stage0D {
     ctx.fill();
   }
 
-  render(ctx) {
+  render(ctx, showEye = true) {
     // Corner pencil lines growing with progress (§3.5 foreshadowing 1D)
     const prog = clamp(this.gauge / this.b.P0_EVOLVE_1D, 0, 1);
     if (prog > 0.02) {
@@ -735,7 +735,7 @@ export class Stage0D {
     const shrinkT = this.startAnim / 0.3;
     const visR = 8 + shrinkT * 20;
     const blinkHide = this.game.invulnTimer > 0 && Math.floor(this.game.invulnTimer * 12) % 2 === 0;
-    if (!blinkHide) {
+    if (showEye && !blinkHide) {
       const tint = this.tintTimer > 0 ? getElementHex(this.tintColor) : null;
       this._drawIrregularInkDot(ctx, this.x, this.y, visR, this.elapsed, tint);
 

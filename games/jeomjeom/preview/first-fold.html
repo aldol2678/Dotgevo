@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>점점 · 접히는 첫 장</title>
+<style>
+:root {
+  --paper: #f4eddd;
+  --ink: #2d2a24;
+  --red: #a63123;
+  --line: #b7ab93;
+  --ui: system-ui, "Malgun Gothic", sans-serif
+}
+
+* {
+  box-sizing: border-box
+}
+
+body {
+  margin: 0;
+  background: #e8dfcc;
+  color: var(--ink);
+  font-family: var(--ui);
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  padding: clamp(12px, 4vw, 52px) max(12px, env(safe-area-inset-left))
+}
+
+main {
+  width: min(100%, 1040px);
+  margin: auto
+}
+
+header,
+footer,
+.controls,
+.caption,
+.phases {
+  display: flex;
+  align-items: center
+}
+
+header {
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 2px 17px
+}
+
+h1 {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0;
+  font-weight: 500;
+  font-size: clamp(16px, 2.2vw, 25px);
+  letter-spacing: -.06em
+}
+
+h1 strong {
+  font-family: Georgia, "Noto Serif CJK KR", "NanumMyeongjo", serif;
+  font-size: clamp(37px, 5.6vw, 62px);
+  line-height: 1.08;
+  letter-spacing: -.16em
+}
+
+h1 strong:after {
+  content: "";
+  display: inline-block;
+  background: var(--red);
+  width: .12em;
+  height: .12em;
+  border-radius: 50%;
+  margin-left: .07em
+}
+
+.phases {
+  gap: clamp(5px, 1.1vw, 13px);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .04em
+}
+
+.phases span {
+  color: #625d50;
+  padding: 3px 0;
+  border-bottom: 2px solid transparent
+}
+
+.phases .on {
+  color: var(--red);
+  border-bottom-color: var(--red)
+}
+
+.sheet {
+  background: #f5efe3;
+  border: 1px solid #9c917a;
+  box-shadow: 2px 4px 0 #d4c9b1, 3px 5px 0 #b6aa91
+}
+
+.surface {
+  height: clamp(280px, 52vh, 550px);
+  height: clamp(280px, 52svh, 550px);
+  position: relative;
+  touch-action: none
+}
+
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: none
+}
+
+canvas:focus-visible,
+button:focus-visible {
+  outline: 3px solid #27528a;
+  outline-offset: 3px
+}
+
+.caption {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  border-top: 1px solid #d7cbb6;
+  padding: 13px 20px;
+  font-size: clamp(14px, 1.65vw, 17px);
+  font-weight: 550;
+  line-height: 1.45
+}
+
+#stage {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--red);
+  white-space: nowrap
+}
+
+footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 17px
+}
+
+.controls {
+  gap: 8px;
+  flex-wrap: wrap
+}
+
+button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 16px;
+  border: 1px solid #827861;
+  background: transparent;
+  color: var(--ink);
+  font: 600 14px var(--ui);
+  cursor: pointer;
+  border-radius: 3px
+}
+
+button.primary {
+  background: #302d25;
+  border-color: #302d25;
+  color: #fff8e8
+}
+
+button[aria-pressed=true] {
+  border-color: var(--red);
+  color: var(--red)
+}
+
+button:hover {
+  border-color: var(--ink)
+}
+
+button.primary:hover {
+  background: #483f31
+}
+
+#keys {
+  margin: 0;
+  color: #5b5548;
+  font-size: 12px;
+  line-height: 1.6
+}
+
+@media(max-width:600px) {
+  body {
+    align-content: start;
+    padding-top: max(28px, env(safe-area-inset-top))
+  }
+
+  header {
+    align-items: end;
+    margin-bottom: 13px
+  }
+
+  h1 {
+    gap: 8px
+  }
+
+  .phases {
+    gap: 6px;
+    font-size: 11px
+  }
+
+  .surface {
+    height: clamp(310px, 52vh, 500px);
+    height: clamp(310px, 52svh, 500px)
+  }
+
+  .caption {
+    align-items: baseline;
+    padding: 12px;
+    font-size: 14px
+  }
+
+  footer {
+    gap: 9px;
+    margin-top: 15px
+  }
+
+  button {
+    padding: 8px 12px
+  }
+
+  .controls {
+    gap: 7px
+  }
+
+  #keys {
+    width: 100%
+  }
+}
+
+@media(max-height:490px) and (orientation:landscape) {
+  body {
+    padding: 8px 15px
+  }
+
+  header {
+    margin-bottom: 4px
+  }
+
+  h1 strong {
+    font-size: 28px
+  }
+
+  .surface {
+    height: 48vh;
+    height: 48svh;
+    min-height: 130px
+  }
+
+  .caption {
+    min-height: 36px;
+    padding: 6px 12px
+  }
+
+  footer {
+    margin-top: 6px
+  }
+
+  button {
+    min-height: 37px
+  }
+}
+</style>
+<main>
+<header><h1><strong>점점</strong> 접히는 첫 장</h1><div class="phases" aria-label="현재 차원"><span>입체</span><span>점</span><span>선</span><span>면</span></div></header>
+<section class="sheet" aria-label="첫 장면 연출 미리보기">
+<div class="surface"><canvas id="paper" tabindex="0" aria-label="종이 계단을 펼치고 방울을 모아 선을 이은 뒤 고리를 그리는 조작 화면" aria-describedby="hint keys"></canvas></div>
+<div class="caption"><span id="hint" aria-live="polite"></span><span id="stage"></span></div>
+</section>
+<footer><div class="controls"><button class="primary" id="play">직접 펼치기</button><button id="auto" aria-pressed="false">자동으로 보기</button><button id="sound" aria-pressed="false">소리 켜기</button></div><p id="keys">터치·드래그 또는 방향키로 이동 · Space로 고리 시작</p></footer>
+</main>
+<script type="module">
+import { FirstFoldScene, phaseLabels } from './first-fold-scene.js';
+const canvas = document.querySelector('#paper'),
+  ctx = canvas.getContext('2d');
+const play = document.querySelector('#play'),
+  auto = document.querySelector('#auto'),
+  sound = document.querySelector('#sound');
+const hint = document.querySelector('#hint'),
+  stage = document.querySelector('#stage');
+const labels = [...document.querySelectorAll('.phases span')];
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+let scene, activePointer = null,
+  lastTime = 0,
+  audioCtx, soundOn = false;
+const held = new Set();
+
+function resize() {
+  const bounds = canvas.getBoundingClientRect();
+  const w = bounds.width >= 600 ? 960 : 520,
+    h = Math.max(190, Math.round(w * bounds.height / Math.max(bounds.width, 1)));
+  if (!scene) scene = new FirstFoldScene(w, h, reduced.matches);
+  // Keep the existing paper coordinates and pointer mapping through rotation or resizing.
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(bounds.width * pixelRatio);
+  canvas.height = Math.round(bounds.height * pixelRatio);
+}
+
+function fit() {
+  const scale = Math.min(canvas.width / scene.w, canvas.height / scene.h);
+  return { scale, x: (canvas.width - scene.w * scale) / 2, y: (canvas.height - scene.h * scale) / 2 };
+}
+
+function position(e) {
+  const rect = canvas.getBoundingClientRect(),
+    view = fit();
+  return {
+    x: Math.max(0, Math.min(scene.w, ((e.clientX - rect.left) * canvas.width / rect.width - view.x) / view.scale)),
+    y: Math.max(0, Math.min(scene.h, ((e.clientY - rect.top) * canvas.height / rect.height - view.y) / view.scale))
+  };
+}
+
+function paint() {
+  const f = fit();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#f5efe3';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(f.scale, 0, 0, f.scale, f.x, f.y);
+  scene.render(ctx);
+}
+
+function labelsForPhase() {
+  const prompt = scene.instruction();
+  if (hint.textContent !== prompt) hint.textContent = prompt;
+  const label = phaseLabels[scene.phaseIndex];
+  const tag = scene.phase === 'result' ? '작품 완성' : label + '의 장면';
+  if (stage.textContent !== tag) stage.textContent = tag;
+  labels.forEach(n => n.classList.toggle('on', n.textContent === label));
+  play.textContent = scene.phase === 'ready' ? '직접 펼치기' : '다시 펼치기';
+  auto.textContent = scene.demo && scene.phase !== 'result' ? '직접 조작으로' : '자동으로 보기';
+  auto.setAttribute('aria-pressed', String(scene.demo && scene.phase !== 'result'));
+}
+
+function release() {
+  held.clear();
+  if (scene) { scene.keys = { x: 0, y: 0 };
+    scene.target = null; }
+  if (activePointer !== null && canvas.hasPointerCapture?.(activePointer)) canvas.releasePointerCapture(
+    activePointer);
+  activePointer = null;
+  if (scene?.drawing) { scene.drawing = false;
+    scene.stroke = []; }
+}
+
+function start(autoPlay = false) {
+  release();
+  scene.reduced = reduced.matches;
+  scene.start({ x: 1, y: 0 }, autoPlay);
+  canvas.focus({ preventScroll: true });
+  labelsForPhase();
+  paint();
+}
+
+function foley(type, n = 0) {
+  if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+  const pitches = { unfold: 185, drop: 420 + 55 * n, line: 530, contact: 325 + n * 120, close: 230 };
+  const t = audioCtx.currentTime,
+    length = type === 'unfold' ? 0.28 : type === 'close' ? 0.18 : 0.09;
+  const o = audioCtx.createOscillator(),
+    gain = audioCtx.createGain();
+  o.type = type === 'drop' ? 'sine' : 'triangle';
+  o.frequency.setValueAtTime(pitches[type] || 200, t);
+  o.frequency.exponentialRampToValueAtTime((pitches[type] || 200) * (type === 'close' ? 0.52 : 1.29), t + length);
+  gain.gain.setValueAtTime(.0001, t);
+  gain.gain.exponentialRampToValueAtTime(.075, t + .008);
+  gain.gain.exponentialRampToValueAtTime(.0001, t + length);
+  o.connect(gain);
+  gain.connect(audioCtx.destination);
+  o.start(t);
+  o.stop(t + length + .02);
+}
+play.onclick = () => start();
+auto.onclick = () => {
+  if (scene.demo && scene.phase !== 'result') { release();
+    scene.demo = false;
+    scene.demoLoop = null;
+    canvas.focus();
+    labelsForPhase(); } else start(true);
+};
+sound.onclick = async () => {
+  try {
+    if (!audioCtx) audioCtx = new(window.AudioContext || window.webkitAudioContext)();
+    await audioCtx.resume();
+    soundOn = !soundOn;
+    foley('drop');
+    sound.textContent = soundOn ? '소리 끄기' : '소리 켜기';
+    sound.setAttribute('aria-pressed', String(soundOn));
+  } catch { sound.textContent = '소리 사용 불가';
+    sound.disabled = true; }
+};
+const directions = { ArrowRight: [1, 0], KeyD: [1, 0], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowDown: [0, 1], KeyS: [
+    0, 1
+  ], ArrowUp: [0, -1], KeyW: [0, -1] };
+
+function updateKeys() {
+  let x = 0,
+    y = 0;
+  for (const key of held) { x += directions[key][0];
+    y += directions[key][1]; }
+  scene.keys = { x: Math.sign(x), y: Math.sign(y) };
+}
+window.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (directions[e.code]) {
+    e.preventDefault();
+    if (scene.phase === 'ready') { scene.start({ x: directions[e.code][0], y: directions[e.code][1] });
+      canvas.focus(); }
+    if (scene.demo) return;
+    held.add(e.code);
+    updateKeys();
+  } else if (e.code === 'Space' && document.activeElement === canvas && !e.repeat && !scene.demo) {
+    e.preventDefault();
+    if (scene.phase === 'ready') start();
+    else if (scene.drawing) scene.endStroke();
+    else scene.beginStroke(scene.eye);
+  }
+});
+window.addEventListener('keyup', e => { if (directions[e.code]) { held.delete(e.code);
+    updateKeys(); } });
+canvas.addEventListener('pointerdown', e => {
+  if (activePointer !== null || scene.demo || e.button !== 0) return;
+  canvas.focus({ preventScroll: true });
+  activePointer = e.pointerId;
+  canvas.setPointerCapture(e.pointerId);
+  const p = position(e);
+  if (scene.phase === 'plane') scene.beginStroke(p);
+  else scene.aim(p);
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId !== activePointer) return;
+  if (scene.drawing) scene.strokeTo(position(e));
+  else if (scene.phase !== 'plane') scene.aim(position(e));
+});
+canvas.addEventListener('pointerup', e => {
+  if (e.pointerId !== activePointer) return;
+  if (scene.drawing) { scene.strokeTo(position(e));
+    scene.endStroke(); }
+  activePointer = null;
+});
+canvas.addEventListener('pointercancel', release);
+window.addEventListener('blur', () => { release();
+  lastTime = 0; });
+document.addEventListener('visibilitychange', () => { release();
+  lastTime = 0; });
+resize();
+scene.sound = foley;
+window.addEventListener('resize', resize);
+let firstFrame = true;
+
+function frame(now) {
+  if (!document.hidden) {
+    const dt = lastTime ? Math.min(.07, (now - lastTime) / 1000) : 0;
+    lastTime = now;
+    scene.update(dt);
+    if (firstFrame || scene.phase !== 'ready') { paint();
+      labelsForPhase();
+      firstFrame = false; } else paint();
+  }
+  requestAnimationFrame(frame);
+}
+labelsForPhase();
+paint();
+requestAnimationFrame(frame);
+</script>
+</html>
