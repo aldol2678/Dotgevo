@@ -526,7 +526,7 @@ export class Stage2D {
     return false;
   }
 
-  /** Cells of the loop that are not covered by an earlier face, and the share of the loop they make up. */
+  /** Cells of the loop that are not covered by an earlier face, and how many cells the loop covers in all. */
   _freeCells(loopPts) {
     const stride = Math.max(1, Math.ceil(loopPts.length / 64));
     const pts = stride === 1 ? loopPts : loopPts.filter((_, i) => i % stride === 0);
@@ -552,7 +552,7 @@ export class Stage2D {
         if (!this.closedMask[idx]) free.push(idx);
       }
     }
-    return { free, ratio: inside > 0 ? free.length / inside : 1 };
+    return { free, inside };
   }
 
   /** Closed area minus the part already covered by earlier faces (capped like the closed area). */
@@ -562,9 +562,11 @@ export class Stage2D {
     if (!this.b.P2_CLOSE_OVERLAP_EXCLUDE || area < this.b.P2_CLOSE_MIN) {
       return { area, cx, cy, closedArea, newArea: closedArea, free: null };
     }
-    const { free, ratio } = this._freeCells(loopPts);
+    const { free, inside } = this._freeCells(loopPts);
+    // Multiply before dividing: `area * (free / inside)` lands a hair under the minimum for a strip of exactly 4,000px².
+    const uncovered = inside > 0 ? (area * free.length) / inside : area;
     // Take the overlap out first, then cap: a huge loop that adds a real strip must not be scaled below the minimum.
-    return { area, cx, cy, closedArea, newArea: Math.min(area * ratio, this.b.P2_CLOSE_MAX), free };
+    return { area, cx, cy, closedArea, newArea: Math.min(uncovered, this.b.P2_CLOSE_MAX), free };
   }
 
   /**
