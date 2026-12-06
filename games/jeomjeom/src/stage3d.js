@@ -492,6 +492,74 @@ export class Stage3D {
     this.scene.add(this.waveMesh);
 
     this.faceLifts = [];
+    this._buildGuides();
+  }
+
+  /**
+   * First-minute guides laid on the paper (GDD §9.1-14): an outline where the current diamond is, and a folded
+   * arrow on the low side of the first stair. Their key labels are drawn by renderOverlay().
+   */
+  _buildGuides() {
+    const mat = () => new THREE.MeshBasicMaterial({
+      color: PALETTE.vermilion,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    // Outline ring: 16 dashes first, then the 16 gaps between them. Drawing only the first half gives the dashed
+    // "about to unfold here" outline; drawing everything gives the solid "stand here" one.
+    const r0 = this.b.P3_DIAMOND_R - 0.045;
+    const r1 = this.b.P3_DIAMOND_R;
+    const pieces = 32;
+    const sub = 3;
+    const pos = [];
+    const arc = (a0, a1) => {
+      for (let k = 0; k < sub; k++) {
+        const a = a0 + ((a1 - a0) * k) / sub;
+        const c = a0 + ((a1 - a0) * (k + 1)) / sub;
+        const ax = Math.cos(a);
+        const az = Math.sin(a);
+        const cx = Math.cos(c);
+        const cz = Math.sin(c);
+        pos.push(ax * r0, 0, az * r0, ax * r1, 0, az * r1, cx * r1, 0, cz * r1);
+        pos.push(ax * r0, 0, az * r0, cx * r1, 0, cz * r1, cx * r0, 0, cz * r0);
+      }
+    };
+    for (const odd of [0, 1]) {
+      for (let i = odd; i < pieces; i += 2) arc((i / pieces) * Math.PI * 2, ((i + 1) / pieces) * Math.PI * 2);
+    }
+    const ringGeo = new THREE.BufferGeometry();
+    ringGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    this.ringDashed = pos.length / 6;
+    this.ringFull = pos.length / 3;
+    this.ringMesh = new THREE.Mesh(ringGeo, mat());
+    this.ringMesh.visible = false;
+    this.ringMesh.frustumCulled = false;
+    this.scene.add(this.ringMesh);
+
+    // Folded arrow: the shaft lies on the floor west of the first stair, the head lies on its tread.
+    const s0 = this.steps[0];
+    this.jumpArrow = null;
+    if (!s0) return;
+    const zc = (s0.z0 + s0.z1) / 2;
+    const lift = 0.014;
+    const tail = s0.x0 - 0.95;
+    const a = [];
+    a.push(tail, lift, zc - 0.09, s0.x0 - 0.03, lift, zc - 0.09, s0.x0 - 0.03, lift, zc + 0.09);
+    a.push(tail, lift, zc - 0.09, s0.x0 - 0.03, lift, zc + 0.09, tail, lift, zc + 0.09);
+    const hy = s0.top + lift;
+    a.push(s0.x0 + 0.03, hy, zc - 0.09, s0.x0 + 0.2, hy, zc - 0.09, s0.x0 + 0.2, hy, zc + 0.09);
+    a.push(s0.x0 + 0.03, hy, zc - 0.09, s0.x0 + 0.2, hy, zc + 0.09, s0.x0 + 0.03, hy, zc + 0.09);
+    a.push(s0.x0 + 0.2, hy, zc - 0.27, s0.x0 + 0.56, hy, zc, s0.x0 + 0.2, hy, zc + 0.27);
+    const arrowGeo = new THREE.BufferGeometry();
+    arrowGeo.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
+    this.jumpArrow = new THREE.Mesh(arrowGeo, mat());
+    this.jumpArrow.visible = false;
+    this.jumpArrow.frustumCulled = false;
+    this.scene.add(this.jumpArrow);
+    this.jumpTagAt = { x: s0.x0 - 0.5, y: 1.25, z: zc };
   }
 
   _resetState() {
@@ -505,6 +573,8 @@ export class Stage3D {
     this.camBlend = 0;
     this.foldStepFired = 0;
     this.kills = 0;
+    // First-use guides start over every run: F waits for a real glider, the jump arrow for the first landing.
+    this.cue = { f: 'wait', fT: 0, firstThrowMs: null, jump: 'wait', jumpK: 0 };
     this.hits = 0;
     this.stepsUp = 0;
     this.diamondsTaken = 0;
@@ -638,6 +708,7 @@ export class Stage3D {
       e.stun = 0;
       e.pause = 0;
       e.aggro = 0;
+      e.chasing = false;
       e.spin = i;
       e.timer = this.b.P3_TURRET_PERIOD * (0.55 + 0.3 * i);
       e.mesh.material = this.matEnemy;
@@ -870,9 +941,6 @@ export class Stage3D {
         const now = this.game.timeMs / 1000;
         this.game.hud.queueToast('parts3d', '파츠 조립 — F 비행체 · 공중 Space 블록 · 방패는 자동', now, this.game.audio);
         this.game.hud.queueToast('aitools', 'AI 툴 — 5 생성 · 6 질감 · 7 음파', now, this.game.audio);
-        const d0 = this.diamonds[0];
-        const ds = this.toScreen(d0.x, d0.y + 0.9, d0.z);
-        this.game.particles.floatText(ds.x, ds.y, '위에 서면 펼쳐진다', 'vermilion', 2.4);
       }
       this._syncVisuals(dt);
       return;
@@ -910,6 +978,7 @@ export class Stage3D {
     this._updateWash(dt);
     this._updateDiamonds(dt);
     this._updateFlee(dt);
+    this._updateCues(dt);
 
     const p = this.player;
     const dx = p.x - this.goal.x;
@@ -936,6 +1005,7 @@ export class Stage3D {
   _updatePlayer(dt, input) {
     const p = this.player;
     const b = this.b;
+    p.landed = false;
     let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     let iz = (input.down ? 1 : 0) - (input.up ? 1 : 0);
     const len = Math.hypot(ix, iz);
@@ -991,6 +1061,7 @@ export class Stage3D {
         p.y = g2;
         p.vy = 0;
         p.onGround = true;
+        p.landed = true;
         this.game.audio.playRollBeat();
       }
     }
@@ -1113,6 +1184,9 @@ export class Stage3D {
     const shot = this.shots.find((s) => !s.active);
     if (!shot) return;
     const part = this.gliders.shift();
+    // Only a real throw (a glider spent, a shot in the air) counts as having learned F.
+    if (this.cue.firstThrowMs === null) this.cue.firstThrowMs = Math.round(this.playT * 1000);
+    this.cue.f = 'done';
     this.fireCd = this.b.P3_GLIDER_CD;
     const oy = p.y + 0.45;
     const target = this._nearestEnemy(p.x, oy, p.z, 10);
@@ -1282,6 +1356,7 @@ export class Stage3D {
         e.spin += dt * 5;
         if (e.pause > 0) {
           e.pause -= dt;
+          e.chasing = false;
           continue;
         }
         // Stars live on the floor sheet: they chase you there and drift home when you climb.
@@ -1289,6 +1364,7 @@ export class Stage3D {
         if (near) e.aggro = b.P3_STAR_LEASH_S;
         else if (e.aggro > 0) e.aggro -= dt;
         const chase = e.aggro > 0 && p.y < 0.7 && p.x < this.Xc;
+        e.chasing = chase;
         const tx = chase ? p.x : e.home.x;
         const tz = chase ? p.z : e.home.z;
         const dx = tx - e.x;
@@ -1391,6 +1467,150 @@ export class Stage3D {
           1.1,
         );
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- first-use guides
+
+  /** Runs only while playing, so the timers do not drain during the fold, a pause or hitstop. */
+  _updateCues(dt) {
+    const c = this.cue;
+    const p = this.player;
+    // F: shown from the moment a glider is really in hand, until the first real throw or P3_CUE_F_S of visible play.
+    if (c.f === 'wait' && this.gliders.length > 0) c.f = 'on';
+    if (c.f === 'on' && this.gliders.length > 0) {
+      c.fT += dt;
+      if (c.fT >= this.b.P3_CUE_F_S) c.f = 'done';
+    }
+    // Jump: only on the low side of the first stair, once it can be stood on, until the first landing on it.
+    const s0 = this.steps[0];
+    let show = false;
+    if (s0 && c.jump !== 'done') {
+      const inZ = p.z >= s0.z0 && p.z <= s0.z1;
+      if (p.landed && inZ && p.x >= s0.x0 && p.x <= s0.x1 && p.y >= s0.top - 0.01) c.jump = 'done';
+      else show = s0.up > 0.9 && inZ && p.x <= s0.x0 && p.x >= s0.x0 - this.b.P3_CUE_JUMP_RANGE && p.y < s0.top + 0.2;
+    }
+    c.jumpK = approach(c.jumpK, show ? 1 : 0, dt * 6);
+  }
+
+  get fCueOn() {
+    return this.phase === 'play' && this.cue.f === 'on' && this.gliders.length > 0;
+  }
+
+  /** A small paper tag with an optional key cap, centred on (cx, cy) in logical screen px. */
+  _drawTag(ctx, cx, cy, key, text, alpha) {
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 14px ui-monospace, monospace';
+    const keyW = key ? Math.max(24, ctx.measureText(key).width + 14) : 0;
+    ctx.font = '700 14px system-ui, sans-serif';
+    const textW = ctx.measureText(text).width;
+    const w = 10 + keyW + (key ? 8 : 0) + textW + 12;
+    const h = 30;
+    const x = clamp(cx - w / 2, 8, this.W - w - 8);
+    const y = clamp(cy - h / 2, 8, this.H - h - 40);
+    ctx.fillStyle = 'rgba(26, 26, 26, 0.22)';
+    ctx.fillRect(x + 2, y + 3, w, h);
+    ctx.fillStyle = PALETTE.paper;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x, y, w, h);
+    let tx = x + 10;
+    if (key) {
+      // The key cap dips on a beat, like a key being pressed.
+      const down = (this.t * 1.6) % 1 > 0.72;
+      const ky = y + 4 + (down ? 2 : 0);
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillRect(tx, ky + 2, keyW, 22 - (down ? 2 : 0));
+      ctx.fillStyle = down ? PALETTE.vermilion : PALETTE.paper;
+      ctx.fillRect(tx + 1.5, ky + 1.5, keyW - 3, 17);
+      ctx.fillStyle = down ? PALETTE.paper : PALETTE.ink;
+      ctx.font = '700 13px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(key, tx + keyW / 2, ky + 10.5);
+      tx += keyW + 8;
+    }
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, tx, y + h / 2 + 1);
+    ctx.restore();
+  }
+
+  /**
+   * Screen-space labels and threat outlines on the shared 2D layer above the GL canvas (logical 1280×720).
+   * Everything here is readable with the sound off: a key cap plus a shape, never a sound cue alone.
+   */
+  renderOverlay(ctx) {
+    if (this.phase !== 'play') return;
+    const p = this.player;
+    const t = this.t;
+
+    // A star that is rolling at you, and a wad about to arrive, get a vermilion outline.
+    ctx.save();
+    ctx.strokeStyle = PALETTE.vermilion;
+    ctx.lineWidth = 2;
+    const outline = (x, y, z, worldR, dashed) => {
+      const c = this.toScreen(x, y, z);
+      const cx = c.x;
+      const cy = c.y;
+      const r = Math.max(7, Math.abs(this.toScreen(x + worldR, y, z).x - cx));
+      ctx.setLineDash(dashed ? [7, 5] : []);
+      ctx.lineDashOffset = -t * 30;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    const near = this.b.P3_CUE_THREAT_R;
+    for (const e of this.enemies) {
+      if (!e.alive || e.type !== 'star' || !e.chasing || e.pop < 1) continue;
+      if (Math.hypot(e.x - p.x, e.z - p.z) > near) continue;
+      outline(e.x, e.y + 0.32, e.z, 0.56, true);
+    }
+    for (const bu of this.bullets) {
+      if (!bu.active || Math.hypot(bu.x - p.x, bu.y - (p.y + 0.36), bu.z - p.z) > near) continue;
+      outline(bu.x, bu.y, bu.z, 0.2, false);
+    }
+    ctx.restore();
+
+    // A turret about to fold a wad shows where it is aiming; the glow alone is easy to miss with the sound off.
+    const tele = this.b.P3_TURRET_TELEGRAPH;
+    if (this.playT >= this.b.P3_GRACE_S) {
+      for (const e of this.enemies) {
+        if (!e.alive || e.type !== 'turret' || e.pop < 1 || e.stun > 0 || e.timer > tele) continue;
+        if (Math.hypot(p.x - e.x, p.z - e.z) > this.b.P3_TURRET_RANGE) continue;
+        const k = 1 - clamp(e.timer / tele, 0, 1);
+        const from = this.toScreen(e.x, e.y + 0.8, e.z);
+        const to = this.toScreen(p.x, p.y + 0.36, p.z);
+        ctx.save();
+        ctx.strokeStyle = PALETTE.vermilion;
+        ctx.globalAlpha = 0.35 + 0.6 * k;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 6]);
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, 38 - 14 * k, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    const d0 = this.diamonds[0];
+    if (d0 && !d0.taken && this.diamondsTaken === 0) {
+      const s = this.toScreen(d0.x, d0.y + 1.2, d0.z);
+      this._drawTag(ctx, s.x, s.y + Math.sin(t * 3) * 2, null, 'Stand here to unfold', 1);
+    }
+    if (this.cue.jumpK > 0.01 && this.jumpTagAt) {
+      const j = this.jumpTagAt;
+      const s = this.toScreen(j.x, j.y, j.z);
+      this._drawTag(ctx, s.x, s.y, 'Space', 'Jump', this.cue.jumpK);
     }
   }
 
@@ -1628,6 +1848,7 @@ export class Stage3D {
       gaugeText: `비행체 ${this.gliders.length} · 방패 ${this.shields.length} · 블록 ${this.blocks.length}`,
       dimLabel: `3D · 계단 ${this.stepsUp}/${this.steps.length}`,
       hint: 'WASD · Space 점프 · F 비행체 · 다이아 위에 서기',
+      keyCue: this.fCueOn ? { key: 'F', label: 'Throw glider' } : null,
       promptText,
       promptProgress,
       tools: this.toolCd.map((cd, i) => ({
@@ -1657,6 +1878,12 @@ export class Stage3D {
       enemiesAlive: this.enemies.filter((e) => e.alive).length,
       kills: this.kills,
       hits: this.hits,
+      cue: {
+        stand: this.phase === 'play' && this.diamondsTaken === 0,
+        f: this.fCueOn,
+        jump: this.cue.jumpK > 0.5,
+        firstThrowMs: this.cue.firstThrowMs,
+      },
       toolCd: this.toolCd.map((v) => Number(v.toFixed(2))),
       stageS: Number(this.playT.toFixed(2)),
       geometries: this.renderer.info.memory.geometries,
@@ -1813,6 +2040,22 @@ export class Stage3D {
       d.mesh.rotation.y = d.spin;
       const sc = Math.max(0.001, d.pop);
       d.mesh.scale.set(sc * (0.85 + 0.15 * u), sc * (0.4 + 0.6 * u), sc * (0.85 + 0.15 * u));
+    }
+
+    // Outline where the current diamond is: dashed while it is still folding out, solid once it can be stood on.
+    const cur = this.phase === 'play' ? this.diamonds[this.diamondsTaken] : null;
+    this.ringMesh.visible = !!cur;
+    if (cur) {
+      const ready = cur.pop >= 0.6;
+      this.ringMesh.geometry.setDrawRange(0, ready ? this.ringFull : this.ringDashed);
+      this.ringMesh.position.set(cur.x, cur.y + 0.014, cur.z);
+      this.ringMesh.rotation.y = ready ? 0 : t * 0.8;
+      this.ringMesh.scale.setScalar(ready ? 1 + 0.03 * Math.sin(t * 4) : 1);
+    }
+    if (this.jumpArrow) {
+      const k = this.phase === 'play' ? this.cue.jumpK : 0;
+      this.jumpArrow.visible = k > 0.01;
+      this.jumpArrow.material.opacity = k * (0.78 + 0.18 * Math.sin(t * 6));
     }
 
     if (this.phase === 'play') {

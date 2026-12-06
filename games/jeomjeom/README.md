@@ -21,7 +21,7 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 - **Tool slots 5 / 6 / 7**: summon (costs 1 part, 6s), retexture (3s, +1 stair), voice wave (stun 1.5s). Typing + progress play in the prompt bar; nothing is fetched at runtime and no vendor names are shown.
 - **Placeholders to swap**: origami meshes (`src/origami3d.js`), paper grain and the retexture wash are procedural, and the voice wave is a synth tone. Generated GLB / texture / audio assets can replace them without touching stage logic.
 - **Fallback**: without WebGL2 the old Canvas2D fold + placeholder (`fold3d.js`, `stage3d_fallback.js`) still runs.
-- **Tuning**: every 3D number lives in `balance.json` → `d3`. `track('3d_enter' | '3d_clear')` fires as `jeomjeom:track` events.
+- **Tuning**: every 3D number lives in `balance.json` → `d3`. `track('3d_enter' | '3d_hit' | '3d_clear')` fires as `jeomjeom:track` events.
 - **Lost WebGL context**: if the context is lost during the 3D stage the run pauses behind a notice instead of showing a blank stage. When the browser restores it the stage resumes; after `GL_RESTORE_WAIT_S` (3s) without it the run carries on in the Canvas2D stage with the same handoff. `track('gl_context_lost' | 'gl_context_restored' | 'gl_fallback')` records which happened.
 - **QA**: open with `?qa` and call `JeomJeom.debugSkipTo3D({ drops, loops })` to jump to the fold; `getDebugState().stage3d` and `getWorldEntities()` expose the 3D state. A loop is `[{x,y},...]` or the handoff outline form `[[x,y],...]`, optionally wrapped as `{ color, pts }`; anything else returns `{ ok:false, reason:'invalid_loop' }` and leaves the run untouched.
 
@@ -29,15 +29,40 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 
 The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_STEP_BOXES`):
 
-1. **Floor** — three diamonds fold the stairs up the cliff. The first one is out of every enemy's reach.
+1. **Floor** — three diamonds fold the stairs up the cliff. The centre of the first one is outside every enemy's reach (3.41 from `star_1`, chase radius 3.2), but its south-east edge is not: see the open point under *First-minute guides*.
 2. **Plateau** — three diamonds fold the tower under the dot. When the tower is finished the dot drifts out over the floor (`P3_FLEE_AT_STEP`, `P3_GOAL_FLEE`) and every flattened enemy folds back up (`P3_REFOLD_AT_STEPS`).
 3. **Back on the floor** — three diamonds raise a bridge of paper pillars from the tower top to the dot.
 
 - The dot can only be caught where it comes to rest after fleeing. Reaching it earlier (a tower jump, stacked blocks) makes it flee at once instead of ending the stage.
 - A diamond is unfolded by standing on it for `P3_DIAMOND_UNFOLD_S` (2.0s). Stepping off keeps the progress; the prompt bar shows it. Set it to 0 for the old instant pickup.
 - Tool 6 folds a free stair for its first two uses only (`AI_FAL_STEP_BONUS_MAX`).
-- `P3_PAR_S` is 90. A finished flight of three stairs is drawn as one mesh and all stair edges share one line buffer (peak 57 draw calls in bot runs).
+- `P3_PAR_S` is 90. A finished flight of three stairs is drawn as one mesh and all stair edges share one line buffer (peak 59 draw calls in bot runs with the first-minute guides, budget 60).
 - Bot runs (software rendering, near-optimal routing): zero parts 51–54s, six parts with tools 52s, skipping two stairs with tool 6 42s. Human times are not measured yet.
+
+### First-minute guides (0-parts route, GDD v1.4.0 §9.1-14)
+
+New on-screen copy is English (team localisation rule); nothing here relies on sound.
+
+- **Stand** — the current diamond has a vermilion paper outline on the sheet: dashed while it is still folding out (`pop < 0.6`), solid once it can be stood on. The first diamond also carries a `Stand here to unfold` tag until it is taken (this replaces the floating text at the end of the fold).
+- **F** — a `F  Throw glider` key tag stands on the bottom bar next to the glider count from the moment a glider is really in hand (after the first diamond on an empty handoff, at the first play frame when gliders were handed over; shield/block-only handoffs wait for the first glider). It ends on the first real throw or after `P3_CUE_F_S` (3.0s) of play. An early F, the cooldown or a full shot pool do not end it.
+- **Space** — a folded arrow lies on the low (west) side of the first stair with its head on the tread, plus a `Space  Jump` tag. It shows only when that stair can be stood on (`up > 0.9`) and you are within `P3_CUE_JUMP_RANGE` (1.2) of its entry face, inside its width and below it; it ends at the first landing on that stair.
+- **Threats** — a star that is rolling at you gets a dashed vermilion outline, a wad within `P3_CUE_THREAT_R` (3.2) a solid one, and a turret about to fold a wad draws its aim line and a closing ring on you for the 0.5s telegraph.
+- Timers run only while playing (not during the fold, a pause or hitstop) and everything resets on a new run. The Canvas2D fallback is unchanged.
+
+**Hit record** (`?qa`): every valid hit tracks one `3d_hit` — `cause` (`star_contact` | `turret_bullet`), `sourceId` (`star_0`…, `turret_0`… in `balance.json` order; a wad carries the turret that fired it), player `x y z` in world units, `stageMs`, `timeMs`, `outcome` (`shield` | `ink`), `inkBefore/After`, `shieldsBefore/After`, `diamondsTaken`, `stepsUp`. Contacts ignored by invulnerability are not recorded; the fatal hit is recorded once, before the result screen. `getDebugState().trackLog` keeps the last 64 events, so subscribe to `jeomjeom:track` for long runs. `getDebugState().stage3d.cue` reports `{ stand, f, jump, firstThrowMs }`; `getWorldEntities()` lists enemy `id`s and each wad's `sourceId`.
+
+Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`), ink 3, WebGL (software rendering). The bot decides every 250ms on the game clock and only follows what is on screen (diamond, stairs, F tag, a star rolling at it, a glowing turret, an outlined wad); it never uses tools 5/6/7, blocks or QA resources. Runs are deterministic.
+
+| Route | `592ae1e` + hit record only | With the guides |
+| --- | --- | --- |
+| Acts on the F tag at once | dead at 9.1s, 2/9 (`star_0` ×2, `star_1`) | third diamond 12.5s with ink 3 · 9/9 and the dot at 51.5s, no hits |
+| First F 0.5s late | dead at 9.1s, 2/9 (same hits) | third diamond 12.5s with ink 3 · 9/9 and the dot at 51.5s, no hits |
+| Steps off the second diamond for 0.75s | dead at 8.8s, 2/9 (`star_0` ×3) | third diamond 12.3s with ink 3 · 9/9 and the dot at 50.4s, no hits |
+| Never presses F (control) | — | dead at 9.1s, 2/9 (`star_0` ×2, `star_1`) |
+
+- The baseline bot never throws because nothing tells it to; with F from the start the baseline route is already clearable.
+- If the same bot never sidesteps an outlined wad, all three routes still take the third diamond with ink 3, but only one of three finishes (the other two die at 7/9 to `turret_1` / `turret_2` wads while standing on diamonds).
+- **Open point**: a player who stands on the south-east edge of the first diamond is inside `star_1`'s chase radius. Arriving promptly there is still fine (F tag at 2.3s, star arrives ~3.6s), but arriving 2s late means one hit at ~4.0s before any glider is in hand (the run still finishes, ink 2). No enemy timing was changed in this pass.
 
 ## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
 
