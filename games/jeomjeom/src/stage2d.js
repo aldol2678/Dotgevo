@@ -512,7 +512,8 @@ export class Stage2D {
 
     // Determine fill color & spend drops if available (0 drops STILL allows closing! §9.1 #13)
     const desiredCost = effArea > this.b.P2_PAINT_LARGE_AREA ? this.b.P2_PAINT_COST_LARGE : this.b.P2_PAINT_COST;
-    let faceColor = 'ink';
+    // No colour drops left -> uncoloured face ("none"): same tier and base attack in 3D, no colour effect (§3.9.3).
+    let faceColor = 'none';
     if ((this.game.dropsByColor[this.game.selectedColor] || 0) > 0) {
       faceColor = this.game.selectedColor;
       this.game.dropsByColor[faceColor] = Math.max(0, this.game.dropsByColor[faceColor] - desiredCost);
@@ -548,7 +549,7 @@ export class Stage2D {
     }
 
     // Tier for 3D handoff (§3.9.3 & §7.2)
-    const tier = effArea < 15000 ? 'shield' : effArea <= 30000 ? 'dart' : 'popup';
+    const tier = effArea < 15000 ? 'shield' : effArea <= 30000 ? 'glider' : 'block';
     const faceRecord = {
       id: `f${this.game.facesTotal}`,
       areaPx2: Math.round(effArea),
@@ -557,9 +558,12 @@ export class Stage2D {
       closedAtMs: Math.round(this.game.timeMs),
       pos: { x: Math.round(cx), y: Math.round(cy) },
       tier,
+      outline: simplePts.map((p) => [Math.round(p.x), Math.round(p.y)]), // handoff/v2: ending-only
       points: simplePts, // kept for artwork archive rendering
     };
-    this.game.collectedFaces.unshift(faceRecord);
+    // Keep the 12 largest faces (ties: most recent first) — handoff/v2 ordering.
+    this.game.collectedFaces.push(faceRecord);
+    this.game.collectedFaces.sort((a, b) => b.areaPx2 - a.areaPx2 || b.closedAtMs - a.closedAtMs);
     if (this.game.collectedFaces.length > this.b.P2_FACE_CAP) {
       this.game.collectedFaces.length = this.b.P2_FACE_CAP;
     }
@@ -832,7 +836,8 @@ export class Stage2D {
     for (const poly of this.closedPolys) {
       if (poly.flash > 0) poly.flash = Math.max(0, poly.flash - 0.016);
       ctx.save();
-      const hex = getElementHex(poly.color);
+      const uncolored = poly.color === 'none';
+      const hex = uncolored ? PALETTE.pencil : getElementHex(poly.color);
       // Gen 4 papercut drop shadow (2-step solid, no blur)
       if (this.game.generation >= 4) {
         ctx.fillStyle = 'rgba(20, 20, 20, 0.14)';
@@ -853,13 +858,14 @@ export class Stage2D {
       ctx.closePath();
 
       // White/tinted paper fill (Gen 1-2 light, Gen 3+ colored pencil/watercolor)
-      ctx.fillStyle = this.game.generation >= 3 ? hex : PALETTE.paperShade;
-      ctx.globalAlpha = this.game.generation >= 3 ? (0.24 + poly.flash * 0.5) : (0.35 + poly.flash * 0.4);
+      // Uncoloured faces stay unfilled paper with a pencil outline.
+      ctx.fillStyle = this.game.generation >= 3 && !uncolored ? hex : PALETTE.paperShade;
+      ctx.globalAlpha = this.game.generation >= 3 && !uncolored ? (0.24 + poly.flash * 0.5) : (0.35 + poly.flash * 0.4);
       ctx.fill();
 
       ctx.globalAlpha = 0.72;
       ctx.strokeStyle = this.game.generation >= 2 ? hex : PALETTE.pencil;
-      ctx.lineWidth = this.game.generation >= 2 ? 2.4 : 1.5;
+      ctx.lineWidth = uncolored ? 1.6 : this.game.generation >= 2 ? 2.4 : 1.5;
       ctx.stroke();
       ctx.restore();
     }

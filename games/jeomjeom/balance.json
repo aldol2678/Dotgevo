@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0-prototype",
+  "version": "1.2.0-3d",
   "common": {
     "LOGIC_HZ": 60,
     "RUN_PAR_S": 170,
@@ -63,8 +63,13 @@
     "P0_SPITTER_BULLET_SPEED": 250,
     "P0_STAIN_SLOW_FACTOR": 0.6,
     "P0_STAIN_SLOW_S": 1.0,
-    "P0_SPITTER_TIMES": [3, 12],
-    "P0_STAIN_TIMES": [20]
+    "P0_SPITTER_TIMES": [
+      3,
+      12
+    ],
+    "P0_STAIN_TIMES": [
+      20
+    ]
   },
   "d1": {
     "P1_LENGTH": 140,
@@ -149,11 +154,206 @@
     "P2_QUILL_FROM_CLOSE": 1,
     "P2_FACE_CAP": 12,
     "P2_WALLS": [
-      { "x1": 320, "y1": 180, "x2": 520, "y2": 180 },
-      { "x1": 760, "y1": 540, "x2": 980, "y2": 540 },
-      { "x1": 1080, "y1": 200, "x2": 1080, "y2": 420 }
+      {
+        "x1": 320,
+        "y1": 180,
+        "x2": 520,
+        "y2": 180
+      },
+      {
+        "x1": 760,
+        "y1": 540,
+        "x2": 980,
+        "y2": 540
+      },
+      {
+        "x1": 1080,
+        "y1": 200,
+        "x2": 1080,
+        "y2": 420
+      }
     ],
-    "P2_RED_DOT_POS": { "x": 1180, "y": 96 }
+    "P2_RED_DOT_POS": {
+      "x": 1180,
+      "y": 96
+    }
+  },
+  "d3": {
+    "P3_UNIT_PER_PX": 0.01,
+    "P3_PAPER_T": 0.12,
+    "P3_CREASE_FRAC": 0.6667,
+    "P3_CLIFF_H": 1.8,
+    "P3_CAM_FOV": 38,
+    "P3_CAM_POS": [
+      0.5,
+      9.6,
+      10.6
+    ],
+    "P3_CAM_TARGET": [
+      0.35,
+      0.9,
+      -0.2
+    ],
+    "P3_START": {
+      "x": -5.0,
+      "z": 0.8
+    },
+    "P3_SPEED": 3.2,
+    "P3_ACCEL": 30,
+    "P3_BODY_R": 0.3,
+    "P3_STEP_UP": 0.2,
+    "P3_JUMP_V": 4.72,
+    "P3_GRAVITY": 18,
+    "P3_HURT_R": 0.42,
+    "P3_GOAL_R": 0.6,
+    "P3_DIAMONDS": [
+      {
+        "x": -1.0,
+        "z": -2.7
+      },
+      {
+        "x": -5.4,
+        "z": 2.7
+      },
+      {
+        "x": 1.5,
+        "z": -2.6
+      },
+      {
+        "x": 4.0,
+        "z": 2.9
+      },
+      {
+        "x": 2.6,
+        "z": -0.2
+      },
+      {
+        "x": 4.2,
+        "z": 0.9
+      }
+    ],
+    "P3_DIAMOND_R": 0.55,
+    "P3_DIAMOND_PARTS": 2,
+    "P3_TURRETS": [
+      {
+        "x": 0.2,
+        "z": -1.9
+      },
+      {
+        "x": 1.3,
+        "z": -0.5
+      },
+      {
+        "x": 4.1,
+        "z": 2.0
+      },
+      {
+        "x": 4.3,
+        "z": -0.2
+      }
+    ],
+    "P3_TURRET_PERIOD": 3.0,
+    "P3_TURRET_TELEGRAPH": 0.5,
+    "P3_TURRET_RANGE": 5.5,
+    "P3_BULLET_SPEED": 2.9,
+    "P3_BULLET_LIFE": 4.0,
+    "P3_STARS": [
+      {
+        "x": -1.8,
+        "z": 2.7
+      },
+      {
+        "x": -3.0,
+        "z": -2.7
+      },
+      {
+        "x": 0.4,
+        "z": -3.0
+      }
+    ],
+    "P3_STAR_SPEED": 1.5,
+    "P3_GLIDER_SPEED": 9,
+    "P3_GLIDER_LIFE": 1.6,
+    "P3_GLIDER_CD": 0.3,
+    "P3_GLIDER_HIT_R": 0.5,
+    "P3_INK_PIERCE": 2,
+    "P3_VERMILION_BLAST_R": 1.2,
+    "P3_BLOCK_SIZE": 1.0,
+    "P3_BLOCK_S": 3.0,
+    "P3_CRANE_SPEED": 5.0,
+    "P3_CLEAR_BONUS": 1500,
+    "P3_PAR_S": 75,
+    "P3_TIME_BONUS_PER_S": 20,
+    "P3_PART_LEFT_BONUS": 100,
+    "AI_UI_TYPING_S": 0.35,
+    "AI_UI_PROGRESS_S": [
+      1.0,
+      1.2,
+      0.8
+    ],
+    "AI_MESHY_COST": 1,
+    "AI_MESHY_SUMMON_S": 6,
+    "AI_MESHY_CD": 10,
+    "AI_FAL_RETEXTURE_S": 3,
+    "AI_FAL_CD": 8,
+    "AI_ELEVEN_R": 3.0,
+    "AI_ELEVEN_STUN_S": 1.5,
+    "AI_ELEVEN_CD": 8,
+    "P3_GRACE_S": 2.0,
+    "P3_STAR_AGGRO_R": 3.2,
+    "P3_STAR_LEASH_S": 2.5,
+    "P3_STEP_BOXES": [
+      {
+        "x0": -0.266,
+        "x1": 0.534,
+        "z0": 0.4,
+        "z1": 2.4,
+        "base": 0,
+        "top": 0.45
+      },
+      {
+        "x0": 0.534,
+        "x1": 1.334,
+        "z0": 0.4,
+        "z1": 2.4,
+        "base": 0,
+        "top": 0.9
+      },
+      {
+        "x0": 1.334,
+        "x1": 2.134,
+        "z0": 0.4,
+        "z1": 2.4,
+        "base": 0,
+        "top": 1.35
+      },
+      {
+        "x0": 2.8,
+        "x1": 4.4,
+        "z0": -1.6,
+        "z1": -0.8,
+        "base": 1.8,
+        "top": 2.25
+      },
+      {
+        "x0": 2.8,
+        "x1": 4.4,
+        "z0": -2.4,
+        "z1": -1.6,
+        "base": 1.8,
+        "top": 2.7
+      },
+      {
+        "x0": 2.8,
+        "x1": 4.4,
+        "z0": -3.3,
+        "z1": -2.4,
+        "base": 1.8,
+        "top": 3.15
+      }
+    ],
+    "P3_GOAL_Y": 3.9,
+    "P3_DIAMOND_POP_DELAY_S": 0.8
   },
   "completeness": {
     "COMPLETE_PER_CLOSE": 12,

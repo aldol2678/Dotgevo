@@ -13,7 +13,8 @@ import { Stage0D } from './stage0d.js';
 
 /**
  * Core Game Engine: fixed 60Hz logic step, Canvas2D render, shared run state,
- * 0D -> 1D -> 2D -> Fold -> 3D Placeholder -> Result/Archive lifecycle.
+ * 0D -> 1D -> 2D -> Fold -> 3D -> Result/Archive lifecycle.
+ * The 3D stage is WebGL (stage3d.js) when available; the Canvas2D fold + placeholder remain as fallback.
  */
 export class GameEngine {
   constructor(balance, stageFactories = {}) {
@@ -51,6 +52,7 @@ export class GameEngine {
       mouseClickQuick: false, mousePressed: false,
       rightDown: false, rightPressed: false,
       rightDragX: 0, rightDragY: 0,
+      toolPressed: 0, // 5 | 6 | 7 on the frame it was pressed (3D tool slots)
     };
 
     // Performance metrics
@@ -88,6 +90,11 @@ export class GameEngine {
     this.stage2d = null;
     this.fold3d = null;
     this.stage3d = null;
+    this.stage3dGL = null; // prewarmed WebGL stage, reused across runs
+    this.foldSnapshot = document.createElement('canvas');
+    this.foldSnapshot.width = this.W;
+    this.foldSnapshot.height = this.H;
+    this.trackLog = [];
     this.resultCtrl = null;
 
     this._initRunState();
@@ -140,7 +147,7 @@ export class GameEngine {
     this.completeness = 0;
     this.collectedFaces = [];
     this.facesTotal = 0;
-    this.facesByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
+    this.facesByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, none: 0 };
     this.traits = new Set();
 
     // Archive layers (§3.10)
@@ -152,6 +159,9 @@ export class GameEngine {
     this.won = false;
     this.handoffPayload = null;
     this.resultReadyTimer = 0;
+    this.trackLog = [];
+    if (this.stage3d && this.stage3d.exit) this.stage3d.exit();
+    this.stage3d = null;
 
     this.particles.clear();
     this.hud.reset();
@@ -319,9 +329,31 @@ export class GameEngine {
     this.particles.ring(x, y, 65, 'vermilion', 0.35);
 
     if (this.ink <= 0) {
-      this.finishRun(false);
+      if (this.mode === '3d') window.JeomJeom.complete3D({ ok: false, reason: 'ink' });
+      else this.finishRun(false);
     }
     return true;
+  }
+
+  /** Lightweight analytics hook (§10): listeners can subscribe to `jeomjeom:track`. */
+  track(name, detail = {}) {
+    const entry = { name, ...detail };
+    this.trackLog.push(entry);
+    if (this.trackLog.length > 64) this.trackLog.shift();
+    window.dispatchEvent(new CustomEvent('jeomjeom:track', { detail: entry }));
+  }
+
+  /** Called by main.js once the WebGL stage module has loaded. Builds and prewarms it off the critical path. */
+  install3D(Stage3DClass) {
+    if (this.stage3dGL || !Stage3DClass || !Stage3DClass.isSupported()) return false;
+    try {
+      this.stage3dGL = new Stage3DClass(this);
+      return true;
+    } catch (err) {
+      console.warn('[JeomJeom] WebGL 3D stage unavailable, using Canvas2D fallback:', err);
+      this.stage3dGL = null;
+      return false;
+    }
   }
 
   triggerEvolution(noteName, filename, x, y) {
@@ -382,7 +414,14 @@ export class GameEngine {
     this.time2dEndMs = this.timeMs;
     this.completeness = Math.max(90, this.completeness);
     this.generation = 5;
-    if (this.stageFactories.createFold3D) {
+    if (this.stage3dGL) {
+      // Real 3D: the handoff happens the moment the fold starts (§7.1) and the 3D scene owns the 2.6s fold.
+      // The last 2D frame becomes the paper texture, so nothing is cut.
+      const sctx = this.foldSnapshot.getContext('2d');
+      sctx.clearRect(0, 0, this.W, this.H);
+      sctx.drawImage(this.canvas, 0, 0);
+      this.executeHandoff();
+    } else if (this.stageFactories.createFold3D) {
       this.mode = 'fold';
       this.fold3d = this.stageFactories.createFold3D(this);
       this.fold3d.enter(this.canvas);
@@ -394,7 +433,7 @@ export class GameEngine {
   buildHandoffSnapshot() {
     const frameMap = { terminal: 'terminal', paint: 'paint', photoshop: 'photoshop', blender: 'blender' };
     return {
-      schema: 'jeomjeom.handoff/v1',
+      schema: 'jeomjeom.handoff/v2',
       run: {
         runId: this.runId,
         seed: this.seed,
@@ -419,9 +458,9 @@ export class GameEngine {
         expression: this.eyeExpression,
       },
       body: {
-        shape: 'triangle',
-        vertices: 3,
-        radius: this.balance.d2.P2_TRI_R,
+        shape: this.stage2d && this.stage2d.shape === 'square' ? 'square' : 'triangle',
+        vertices: this.stage2d && this.stage2d.shape === 'square' ? 4 : 3,
+        radius: this.stage2d && this.stage2d.shape === 'square' ? this.balance.d2.P2_SQUARE_R : this.balance.d2.P2_TRI_R,
         rotation: this.stage2d ? Number(this.stage2d.angle.toFixed(3)) : 0,
         fill: `gen${this.generation}`,
         elementColor: this.selectedColor,
@@ -454,7 +493,21 @@ export class GameEngine {
           byColor: { ...this.facesByColor },
         },
       },
-      collectedFaces: this.collectedFaces.slice(0, this.balance.d2.P2_FACE_CAP),
+      // Top 12 by area (ties: most recent first). `outline` is ending-only; 3D balance uses tier + elementColor.
+      collectedFaces: this.collectedFaces
+        .slice()
+        .sort((a, b) => b.areaPx2 - a.areaPx2 || b.closedAtMs - a.closedAtMs)
+        .slice(0, this.balance.d2.P2_FACE_CAP)
+        .map((f) => ({
+          id: f.id,
+          areaPx2: f.areaPx2,
+          elementColor: f.elementColor,
+          tier: f.tier,
+          vertices: f.vertices,
+          closedAtMs: f.closedAtMs,
+          pos: f.pos,
+          outline: f.outline,
+        })),
       world: {
         width: this.W,
         height: this.H,
@@ -489,6 +542,19 @@ export class GameEngine {
       // Retry once per §7.1
       window.JeomJeom.handoff(snapshot);
     }
+  }
+
+  /** `JeomJeom.complete3D` — { ok, clearanceMs, scoreBonus, origamiSilhouette } or { ok:false, reason }. */
+  complete3D(resultInfo = {}) {
+    if (this.mode !== '3d') return { ok: false, reason: 'not_in_3d' };
+    if (resultInfo.ok === false) {
+      this.reachedDimension = '3D';
+      this.fail3DReason = resultInfo.reason || 'unknown';
+      this.finishRun(false);
+      return { ok: true };
+    }
+    this.on3DComplete(resultInfo);
+    return { ok: true };
   }
 
   on3DComplete(resultInfo = {}) {
@@ -603,6 +669,11 @@ export class GameEngine {
       if (e.code === 'Digit2') this.selectColor('vermilion');
       if (e.code === 'Digit3') this.selectColor('cobalt');
       if (e.code === 'Digit4') this.selectColor('ochre');
+      if (!e.repeat && this.mode === '3d') {
+        if (e.code === 'Digit5') this.input.toolPressed = 5;
+        if (e.code === 'Digit6') this.input.toolPressed = 6;
+        if (e.code === 'Digit7') this.input.toolPressed = 7;
+      }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         if (!e.repeat) this.input.shiftPressed = true;
       }
@@ -688,8 +759,16 @@ export class GameEngine {
   _exposeContract() {
     window.JeomJeom = {
       handoff: (state) => {
-        if (!state || state.schema !== 'jeomjeom.handoff/v1') {
+        if (!state || state.schema !== 'jeomjeom.handoff/v2') {
           return { ok: false, reason: 'invalid_schema' };
+        }
+        if (this.mode === '3d') return { ok: true }; // already accepted (retry safety)
+        if (this.stage3dGL) {
+          this.mode = '3d';
+          this.reachedDimension = '3D';
+          this.stage3d = this.stage3dGL;
+          this.stage3d.enter(state, this.foldSnapshot);
+          return { ok: true };
         }
         if (this.stageFactories.create3D) {
           this.mode = '3d';
@@ -701,6 +780,7 @@ export class GameEngine {
         this.finishRun(true);
         return { ok: true };
       },
+      complete3D: (result) => this.complete3D(result),
       restart2D: () => {
         this.restart(true);
       },
@@ -736,6 +816,8 @@ export class GameEngine {
         stage1d: this.mode === '1d' && this.stage1d ? this.stage1d.getDebug() : null,
         stage2d: this.mode === '2d' && this.stage2d ? this.stage2d.getDebug() : null,
         stage3d: this.mode === '3d' && this.stage3d ? this.stage3d.getDebug() : null,
+        webgl3d: !!this.stage3dGL,
+        trackLog: this.trackLog.slice(),
         handoffPayload: this.handoffPayload,
         particleCount: this.particles.activeCount(),
         toastCount: this.hud.toastCount,
@@ -744,9 +826,32 @@ export class GameEngine {
       zeroResourcesForTest: () => {
         this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
         this.quills = 0;
+        this.collectedFaces = [];
         if (this.stage3d && this.stage3d.parts) {
           this.stage3d.parts = [];
         }
+      },
+      // QA only (enabled with ?qa in the URL): jump straight to the 2D→3D fold.
+      // opts.loops = [[{x,y},...]] closed loops committed through the normal 2D face path; opts.drops = colour stock.
+      debugSkipTo3D: (opts = {}) => {
+        if (!new URLSearchParams(window.location.search).has('qa')) return { ok: false, reason: 'qa_only' };
+        if (!this.stageFactories.create2D) return { ok: false, reason: 'no_2d' };
+        if (this.mode === 'ready' || this.mode === 'result') this.restart(true);
+        this.mode = '2d';
+        this.reachedDimension = '2D';
+        this.stage2d = this.stageFactories.create2D(this);
+        this.stage2d.enter(opts.x ?? 1150, opts.y ?? 120);
+        this.eyeX = this.stage2d.x;
+        this.eyeY = this.stage2d.y;
+        if (opts.drops) this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, ...opts.drops };
+        this.ensureValidSelectedColor();
+        for (const loop of opts.loops || []) {
+          if (loop.color) this.selectColor(loop.color);
+          this.stage2d._tryCommitFace(loop.pts || loop);
+        }
+        this._render();
+        this.on2DComplete();
+        return { ok: true, faces: this.collectedFaces.length };
       },
       // Direct access for automated playtest agents to inspect entity positions
       getWorldEntities: () => {
@@ -877,6 +982,7 @@ export class GameEngine {
     this.input.rightPressed = false;
     this.input.rightDragX = 0;
     this.input.rightDragY = 0;
+    this.input.toolPressed = 0;
   }
 
   _syncHud() {
@@ -900,13 +1006,31 @@ export class GameEngine {
       facesCount: this.collectedFaces.length,
       generation: this.generation,
       completeness: this.completeness,
-      partsRemaining: this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,
+      partsRemaining: this.mode === '3d' && this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,
       hint: stageInfo.hint,
+      promptText: stageInfo.promptText,
+      promptProgress: stageInfo.promptProgress,
+      tools: stageInfo.tools,
     });
   }
 
   _render() {
     const ctx = this.ctx;
+    // WebGL 3D: the 2D canvas is a transparent overlay (particles, flash) above the GL canvas.
+    const gl3d = !!this.stage3d && this.stage3d.isWebGL && (this.mode === '3d' || (this.mode === 'result' && this.reachedDimension === '3D'));
+    if (gl3d) {
+      ctx.clearRect(0, 0, this.W, this.H);
+      this.stage3d.render();
+      if (this.mode === '3d') this.particles.render(ctx);
+      if (this.flashTimer > 0) {
+        ctx.save();
+        ctx.fillStyle = this.flashColor;
+        ctx.globalAlpha = Math.min(0.32, this.flashTimer * 1.4);
+        ctx.fillRect(0, 0, this.W, this.H);
+        ctx.restore();
+      }
+      return;
+    }
     ctx.save();
 
     if (this.shakeTimer > 0) {

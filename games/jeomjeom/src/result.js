@@ -108,7 +108,8 @@ export function renderArtworkCanvas(game, targetCanvas) {
   for (const f of faces) {
     const pts = f.points || [];
     if (pts.length < 3) continue;
-    const hex = getElementHex(f.elementColor || 'ink');
+    const uncolored = f.elementColor === 'none';
+    const hex = uncolored ? PALETTE.paperShade : getElementHex(f.elementColor || 'ink');
     ctx.save();
     // Papercut shadow
     ctx.fillStyle = 'rgba(20, 20, 20, 0.16)';

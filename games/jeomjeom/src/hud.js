@@ -26,6 +26,9 @@ export class HudController {
     this.elComplete = document.getElementById('hud-complete');
     this.elPartsCnt = document.getElementById('hud-parts-cnt');
     this.elHint = document.getElementById('hud-hint');
+    this.elPromptText = document.getElementById('hud-prompt-text');
+    this.elPromptFill = document.getElementById('hud-prompt-fill');
+    this.elAiTools = Array.from(document.querySelectorAll('#hud-ai-tools .ai-tool'));
     this.elToast = document.getElementById('unlock-toast');
     this.elMuteBtn = document.getElementById('mute-btn');
     this.elToolSlots = Array.from(document.querySelectorAll('#frame-left-bar .tool-slot'));
@@ -254,6 +257,32 @@ export class HudController {
     if (this._cache.hint !== state.hint) {
       this.elHint.textContent = state.hint;
       this._cache.hint = state.hint;
+    }
+
+    // 3D prompt bar + tool slots 5/6/7 (§2.7)
+    const promptText = state.promptText || '';
+    if (this._cache.promptText !== promptText) {
+      this.elPromptText.textContent = promptText;
+      this._cache.promptText = promptText;
+    }
+    const fill = state.promptProgress >= 0 ? Math.round(state.promptProgress * 50) * 2 : -1;
+    if (this._cache.promptFill !== fill) {
+      this.elPromptFill.style.width = fill < 0 ? '0%' : `${fill}%`;
+      this._cache.promptFill = fill;
+    }
+    if (state.tools) {
+      state.tools.forEach((tool, i) => {
+        const el = this.elAiTools[i];
+        if (!el) return;
+        const cd = Math.round(tool.cd * 20) * 5;
+        const sig = `${cd}_${tool.busy}_${tool.locked}`;
+        if (this._cache[`tool${i}`] === sig) return;
+        this._cache[`tool${i}`] = sig;
+        el.classList.toggle('busy', tool.busy);
+        el.classList.toggle('cooling', cd > 0);
+        el.classList.toggle('locked', tool.locked);
+        el.querySelector('.ai-cd').style.height = `${cd}%`;
+      });
     }
   }
 }

@@ -49,10 +49,29 @@ html, body {
 }
 
 #game-canvas {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   background: var(--paper);
+}
+
+/* WebGL 3D stage: lives under the 2D canvas, which turns into a transparent FX overlay (§3.8.1) */
+#gl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  visibility: hidden;
+}
+
+#app[data-gl="on"] #gl-canvas {
+  visibility: visible;
+}
+
+#app[data-gl="on"] #game-canvas {
+  background: transparent;
 }
 
 /* Hybrid Art Frame Overlay (§2.6) — edges <= 24px, monochrome chrome */
@@ -438,16 +457,108 @@ html, body {
 }
 
 #hud-prompt-bar {
+  position: relative;
   display: none;
+  align-items: center;
+  gap: 8px;
+  width: 330px;
   font-size: 10px;
   padding: 1px 8px;
   border: 1px solid var(--ink);
-  background: var(--paper-shade);
+  background: var(--paper);
   color: var(--ink);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 #app[data-frame="blender"] #hud-prompt-bar {
-  display: inline-block;
+  display: inline-flex;
+}
+
+#hud-prompt-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: var(--paper-shade);
+  border-right: 1px solid var(--pencil);
+}
+
+#hud-prompt-text {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--sans);
+}
+
+#hud-parts-wrap {
+  position: relative;
+  color: var(--pencil);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3D tool slots 5 / 6 / 7 (§2.7) — generic labels only, no vendor marks */
+#hud-ai-tools {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+
+#app[data-frame="blender"] #hud-ai-tools {
+  display: flex;
+}
+
+.ai-tool {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  font-size: 10px;
+  overflow: hidden;
+}
+
+.ai-tool .ai-key {
+  position: relative;
+  font-size: 9px;
+  color: var(--pencil);
+}
+
+.ai-tool .ai-name {
+  position: relative;
+  font-family: var(--sans);
+  font-weight: 600;
+}
+
+.ai-tool .ai-cd {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: rgba(140, 134, 120, 0.45);
+}
+
+.ai-tool.cooling .ai-name,
+.ai-tool.locked .ai-name {
+  color: var(--pencil);
+}
+
+.ai-tool.locked {
+  border-color: var(--frame-border);
+}
+
+.ai-tool.busy {
+  background: var(--ink);
+}
+
+.ai-tool.busy .ai-name,
+.ai-tool.busy .ai-key {
+  color: var(--paper);
 }
 
 #hud-hint {

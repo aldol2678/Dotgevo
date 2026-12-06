@@ -146,6 +146,13 @@ export class AudioSystem {
     }
   }
 
+  /** Tool 7: a short synthetic "voice" (two formant-like glides). Swappable for a recorded line later. */
+  playVoiceWave() {
+    this._tone(196, 0.5, 'sawtooth', 0.07, 147);
+    this._tone(392, 0.42, 'triangle', 0.09, 294);
+    this._tone(88, 0.6, 'sine', 0.16, 55);
+  }
+
   update(dt) {
     if (this.muted || !this.ctx || !this.master || this.musicLayer <= 0) return;
     this._bgmTimer += dt;
