@@ -71,6 +71,10 @@ const easeOutBack = (x) => {
 };
 const approach = (v, target, maxDelta) => (v < target ? Math.min(target, v + maxDelta) : Math.max(target, v - maxDelta));
 
+function isOnRaisedStep(step, x, z) {
+  return step.up > 0.9 && x >= step.x0 && x <= step.x1 && z >= step.z0 && z <= step.z1;
+}
+
 const DESK_HEX = '#211F1B';
 const ENEMY_PAPER_HEX = '#D9CEB6';
 const COLOR_LABEL = { ink: '먹', vermilion: '주홍', cobalt: '청', ochre: '황토', none: '연필' };
@@ -765,7 +769,7 @@ export class Stage3D {
   _groundAt(x, z) {
     let h = x > this.Xc ? this.cliffH : 0;
     for (const s of this.steps) {
-      if (s.up > 0.9 && x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) h = Math.max(h, s.top);
+      if (isOnRaisedStep(s, x, z)) h = Math.max(h, s.top);
     }
     const half = this.b.P3_BLOCK_SIZE / 2;
     for (const bl of this.blockPool) {
@@ -1005,7 +1009,6 @@ export class Stage3D {
   _updatePlayer(dt, input) {
     const p = this.player;
     const b = this.b;
-    p.landed = false;
     let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     let iz = (input.down ? 1 : 0) - (input.up ? 1 : 0);
     const len = Math.hypot(ix, iz);
@@ -1056,12 +1059,15 @@ export class Stage3D {
       p.coyote -= dt;
       p.vy -= b.P3_GRAVITY * dt;
       p.y += p.vy * dt;
-      const g2 = this._groundAt(p.x, p.z);
-      if (p.y <= g2 && p.vy <= 0) {
-        p.y = g2;
+      const landingHeight = this._groundAt(p.x, p.z);
+      if (p.y <= landingHeight && p.vy <= 0) {
+        p.y = landingHeight;
         p.vy = 0;
         p.onGround = true;
-        p.landed = true;
+        const firstStep = this.steps[0];
+        if (firstStep && landingHeight === firstStep.top && isOnRaisedStep(firstStep, p.x, p.z)) {
+          this.cue.jump = 'done';
+        }
         this.game.audio.playRollBeat();
       }
     }
@@ -1145,7 +1151,7 @@ export class Stage3D {
       if (s.up >= s.target) continue;
       s.up = Math.min(1, s.up + dt * 2.6);
       // A stair rising under you lifts you instead of swallowing you.
-      if (s.up > 0.9 && p.x >= s.x0 && p.x <= s.x1 && p.z >= s.z0 && p.z <= s.z1 && p.y < s.top) {
+      if (isOnRaisedStep(s, p.x, p.z) && p.y < s.top) {
         p.y = s.top;
         p.vy = 0;
         p.onGround = true;
@@ -1308,6 +1314,7 @@ export class Stage3D {
     const p = this.player;
     const b = this.b;
     for (const e of this.enemies) {
+      e.chasing = false;
       if (!e.alive) {
         if (e.deathT > 0) e.deathT = Math.max(0, e.deathT - dt);
         if (e.refold > 0) {
@@ -1356,7 +1363,6 @@ export class Stage3D {
         e.spin += dt * 5;
         if (e.pause > 0) {
           e.pause -= dt;
-          e.chasing = false;
           continue;
         }
         // Stars live on the floor sheet: they chase you there and drift home when you climb.
@@ -1379,6 +1385,7 @@ export class Stage3D {
         if (p.y < 0.6 && Math.hypot(p.x - e.x, p.z - e.z) < b.P3_HURT_R + 0.3) {
           this._hurtPlayer('star_contact', e.id);
           e.pause = 1.4;
+          e.chasing = false;
           e.x = clamp(e.x - (dx / (d || 1)) * 0.6, -this.halfW + 0.4, this.Xc - 0.45);
           e.z = clamp(e.z - (dz / (d || 1)) * 0.6, -this.halfD + 0.4, this.halfD - 0.4);
         }
@@ -1487,8 +1494,7 @@ export class Stage3D {
     let show = false;
     if (s0 && c.jump !== 'done') {
       const inZ = p.z >= s0.z0 && p.z <= s0.z1;
-      if (p.landed && inZ && p.x >= s0.x0 && p.x <= s0.x1 && p.y >= s0.top - 0.01) c.jump = 'done';
-      else show = s0.up > 0.9 && inZ && p.x <= s0.x0 && p.x >= s0.x0 - this.b.P3_CUE_JUMP_RANGE && p.y < s0.top + 0.2;
+      show = s0.up > 0.9 && inZ && p.x <= s0.x0 && p.x >= s0.x0 - this.b.P3_CUE_JUMP_RANGE && p.y < s0.top + 0.2;
     }
     c.jumpK = approach(c.jumpK, show ? 1 : 0, dt * 6);
   }
