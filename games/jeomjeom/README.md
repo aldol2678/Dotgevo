@@ -48,4 +48,5 @@ The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_
 - **Settled faces**: a closed face fades from solid to 20% over 1.5s (`P2_CLOSE_SETTLE_S`, `P2_CLOSE_SETTLE_ALPHA`) and settled faces are flattened into one layer, so stacked faces no longer turn into a black blob. Coloured faces keep a small colour stamp.
 - **QA**: with `?qa`, `JeomJeom.debugEngine` exposes the engine for automated tests.
 - **Uncoloured faces**: a face closed with no drops (`none`) is a pencil outline only — no fill and no shadow on the play screen or the artwork card.
-- Not changed: `P2_TRAIL_LIFE` stays at the GDD value of 5.0s.
+- **Trail life**: `P2_TRAIL_LIFE` is 7.0s (GDD v1.3.1, was 5.0s); `P2_TRAIL_MAX` stays 2,400px. A ~480px square walked with the keyboard now closes; at 5.0s the tail expired first.
+- **No dev text on screen** (GDD §5.4, §9.1-29): the 3D frame title is `VIEWPORT_3D.BLEND`, the tool prompts read `origami summon` / `watercolor wash` / `warm lamp paper` / the narration line, and the Canvas2D fallback has no watermark or "placeholder" label.

@@ -70,7 +70,7 @@ export class Stage3DPlaceholder {
     this.game.hud.setFrame('blender', 'VIEWPORT_3D.BLEND');
     this.game.hud.queueToast(
       'parts3d',
-      '입체(플레이스홀더) — WASD로 정육면체를 굴려 주홍점에 닿아라',
+      '입체 — WASD로 정육면체를 굴려 주홍점에 닿아라',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -214,7 +214,7 @@ export class Stage3DPlaceholder {
   getHudInfo() {
     return {
       gaugeText: `파츠 ${this.parts.length}`,
-      dimLabel: '3D · 입체(플레이스홀더)',
+      dimLabel: '3D · 입체',
       hint: 'WASD 이동 · Space 파츠 발사 · 주홍점에 닿으면 완료',
     };
   }
@@ -364,14 +364,6 @@ export class Stage3DPlaceholder {
       this._drawGoalRedDot(ctx);
       this._drawRotatingCube(ctx);
     }
-
-    // Subtle placeholder watermark in viewport corner
-    ctx.save();
-    ctx.fillStyle = PALETTE.pencil;
-    ctx.globalAlpha = 0.6;
-    ctx.font = '600 11px ui-monospace, monospace';
-    ctx.fillText('3D PLACEHOLDER SCENE (§9.5) · ROTATING CUBE + VERMILION DOT', 34, 42);
-    ctx.restore();
   }
 
   _drawPyramid(ctx, pyr) {

@@ -836,7 +836,7 @@ export class Stage3D {
     }
     if (this.foldStepFired < 4 && t >= tP) {
       this.foldStepFired = 4;
-      this.game.hud.setFrame('blender', 'POPUP_3D.GLB');
+      this.game.hud.setFrame('blender', 'VIEWPORT_3D.BLEND');
       const s = this.toScreen(st.x, 0, st.z);
       this.game.particles.burst(s.x, s.y, 10, 'pencil', 110, 'scrap', 0.4);
       this.game.audio.playRollBeat();
@@ -1382,11 +1382,12 @@ export class Stage3D {
         return;
       }
       part = pool.shift();
-      text = `generate 3d > "origami crane, ${COLOR_LABEL[part.color] || '연필'} paper, folded"`;
+      // Prompt bar copy is player-facing only: no tool prefixes, model names or parameters (GDD §5.4, §9.1-29).
+      text = 'origami summon';
     } else if (idx === 1) {
-      text = ['retexture > "watercolor wash on graph paper"', 'retexture > "handmade paper under a warm lamp"'][this.washStage % 2];
+      text = ['watercolor wash', 'warm lamp paper'][this.washStage % 2];
     } else {
-      text = 'voice > "접힌 것은 다시 평면이 되지 않는다"';
+      text = '접힌 것은 다시 평면이 되지 않는다';
     }
     this.tool = { idx, t: 0, typing: this.b.AI_UI_TYPING_S, progress: this.b.AI_UI_PROGRESS_S[idx], text, part };
     this.game.audio.playToast();
