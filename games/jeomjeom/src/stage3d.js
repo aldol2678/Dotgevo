@@ -913,7 +913,12 @@ export class Stage3D {
     const dx = p.x - this.goal.x;
     const dy = p.y + 0.36 - this.goal.y;
     const dz = p.z - this.goal.z;
-    if (!this.flee && dx * dx + dy * dy + dz * dz <= this.b.P3_GOAL_R * this.b.P3_GOAL_R) {
+    const inReach = dx * dx + dy * dy + dz * dz <= this.b.P3_GOAL_R * this.b.P3_GOAL_R;
+    // On the three-act map the dot can only be caught where it comes to rest after fleeing.
+    // Reaching it early (a tower jump, stacked blocks) just makes it flee now.
+    const mustFlee = this.steps.length > this.b.P3_FLEE_AT_STEP;
+    if (inReach && mustFlee && !this.fled) this._startFlee();
+    if (inReach && !this.flee && (!mustFlee || this.fled)) {
       this.phase = 'clear';
       this.clearT = 0;
       this.game.audio.playEvolve('C6');

@@ -33,6 +33,7 @@ The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_
 2. **Plateau** — three diamonds fold the tower under the dot. When the tower is finished the dot drifts out over the floor (`P3_FLEE_AT_STEP`, `P3_GOAL_FLEE`) and every flattened enemy folds back up (`P3_REFOLD_AT_STEPS`).
 3. **Back on the floor** — three diamonds raise a bridge of paper pillars from the tower top to the dot.
 
+- The dot can only be caught where it comes to rest after fleeing. Reaching it earlier (a tower jump, stacked blocks) makes it flee at once instead of ending the stage.
 - A diamond is unfolded by standing on it for `P3_DIAMOND_UNFOLD_S` (2.0s). Stepping off keeps the progress; the prompt bar shows it. Set it to 0 for the old instant pickup.
 - Tool 6 folds a free stair for its first two uses only (`AI_FAL_STEP_BONUS_MAX`).
 - `P3_PAR_S` is 90. A finished flight of three stairs is drawn as one mesh and all stair edges share one line buffer (peak 57 draw calls in bot runs).
@@ -42,8 +43,9 @@ The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_
 
 - **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill.
 - **Input lock after evolution**: actions are ignored for 0.3s (`EVOLVE_INPUT_LOCK_S`) after 0D→1D and 1D→2D, and a key held across the transition stays ignored until it is released. Movement is not locked.
-- **Overlapping faces**: a loop only counts for the area not already covered by closed faces (4px mask). Under 4,000px² of new area it is not closed, no ink is spent and the trail is cleared.
+- **Overlapping faces**: a loop only counts for the area not already covered by closed faces (4px mask). The overlap is removed before the 60,000px² cap is applied. Under 4,000px² of new area it is not closed, no ink is spent and the trail is cleared.
 - **Completeness**: each face gives `floor(6 + new area / 5,000)`, capped at 16 (`COMPLETE_PER_CLOSE_BASE`, `COMPLETE_AREA_DIV`, `COMPLETE_PER_CLOSE_MAX`). Score, tier and the handoff outline still use the closed area.
 - **Settled faces**: a closed face fades from solid to 20% over 1.5s (`P2_CLOSE_SETTLE_S`, `P2_CLOSE_SETTLE_ALPHA`) and settled faces are flattened into one layer, so stacked faces no longer turn into a black blob. Coloured faces keep a small colour stamp.
 - **QA**: with `?qa`, `JeomJeom.debugEngine` exposes the engine for automated tests.
+- **Uncoloured faces**: a face closed with no drops (`none`) is a pencil outline only — no fill and no shadow on the play screen or the artwork card.
 - Not changed: `P2_TRAIL_LIFE` stays at the GDD value of 5.0s.

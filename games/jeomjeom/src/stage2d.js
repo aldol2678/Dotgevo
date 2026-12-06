@@ -563,7 +563,8 @@ export class Stage2D {
       return { area, cx, cy, closedArea, newArea: closedArea, free: null };
     }
     const { free, ratio } = this._freeCells(loopPts);
-    return { area, cx, cy, closedArea, newArea: closedArea * ratio, free };
+    // Take the overlap out first, then cap: a huge loop that adds a real strip must not be scaled below the minimum.
+    return { area, cx, cy, closedArea, newArea: Math.min(area * ratio, this.b.P2_CLOSE_MAX), free };
   }
 
   /**
@@ -928,12 +929,12 @@ export class Stage2D {
       });
       c.closePath();
     };
-    const fillOf = (poly) => (gen >= 3 && poly.color !== 'none' ? getElementHex(poly.color) : PALETTE.paperShade);
+    const fillOf = (poly) => (gen >= 3 ? getElementHex(poly.color) : PALETTE.paperShade);
     if (this.settledDirty || this.settledGen !== gen) {
       const lc = this.settledLayer.getContext('2d');
       lc.clearRect(0, 0, this.W, this.H);
       for (const poly of this.closedPolys) {
-        if (!poly.settled) continue;
+        if (!poly.settled || poly.color === 'none') continue; // `none` is pencil outline only (§3.7.2)
         if (gen >= 4) {
           // Gen 4 papercut drop shadow (solid, no blur)
           lc.fillStyle = 'rgba(20, 20, 20, 0.7)';
@@ -956,7 +957,7 @@ export class Stage2D {
       const uncolored = poly.color === 'none';
       const hex = uncolored ? PALETTE.pencil : getElementHex(poly.color);
       ctx.save();
-      if (!poly.settled) {
+      if (!poly.settled && !uncolored) {
         // Fresh face: full colour at the moment of closing, sinking to the settled alpha.
         const k = clamp(poly.age / this.b.P2_CLOSE_SETTLE_S, 0, 1);
         const alpha = 1 + (this.b.P2_CLOSE_SETTLE_ALPHA - 1) * k;
@@ -967,7 +968,7 @@ export class Stage2D {
           ctx.fill();
         }
         ctx.fillStyle = fillOf(poly);
-        ctx.globalAlpha = uncolored || gen < 3 ? Math.min(alpha, 0.6) : alpha;
+        ctx.globalAlpha = gen < 3 ? Math.min(alpha, 0.6) : alpha;
         tracePoly(ctx, poly.pts);
         ctx.fill();
       }

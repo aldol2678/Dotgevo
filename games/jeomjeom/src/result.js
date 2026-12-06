@@ -109,32 +109,34 @@ export function renderArtworkCanvas(game, targetCanvas) {
     const pts = f.points || [];
     if (pts.length < 3) continue;
     const uncolored = f.elementColor === 'none';
-    const hex = uncolored ? PALETTE.paperShade : getElementHex(f.elementColor || 'ink');
     ctx.save();
-    // Papercut shadow
-    ctx.fillStyle = 'rgba(20, 20, 20, 0.16)';
-    ctx.beginPath();
-    pts.forEach((p, idx) => {
-      if (idx === 0) ctx.moveTo((p.x + 6) * sx, (p.y + 6) * sy);
-      else ctx.lineTo((p.x + 6) * sx, (p.y + 6) * sy);
-    });
-    ctx.closePath();
-    ctx.fill();
+    if (!uncolored) {
+      // Papercut shadow
+      ctx.fillStyle = 'rgba(20, 20, 20, 0.16)';
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo((p.x + 6) * sx, (p.y + 6) * sy);
+        else ctx.lineTo((p.x + 6) * sx, (p.y + 6) * sy);
+      });
+      ctx.closePath();
+      ctx.fill();
 
-    // Colored patch
-    ctx.fillStyle = hex;
-    ctx.globalAlpha = 0.42;
+      // Colored patch
+      ctx.fillStyle = getElementHex(f.elementColor || 'ink');
+      ctx.globalAlpha = 0.42;
+    }
     ctx.beginPath();
     pts.forEach((p, idx) => {
       if (idx === 0) ctx.moveTo(p.x * sx, p.y * sy);
       else ctx.lineTo(p.x * sx, p.y * sy);
     });
     ctx.closePath();
-    ctx.fill();
+    if (!uncolored) ctx.fill();
 
+    // `none` faces are a pencil outline only: no fill, no shadow, no ink border (§3.7.2, §3.10).
     ctx.globalAlpha = 0.85;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 2.2 * sx;
+    ctx.strokeStyle = uncolored ? PALETTE.pencil : PALETTE.ink;
+    ctx.lineWidth = (uncolored ? 1.6 : 2.2) * sx;
     ctx.stroke();
     ctx.restore();
   }
