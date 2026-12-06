@@ -10,6 +10,7 @@ import { AudioSystem } from './audio.js';
 import { ParticlePool } from './particles.js';
 import { HudController } from './hud.js';
 import { Stage0D } from './stage0d.js';
+import { OPENING_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle } from './paper-motion.js';
 
 /**
  * Core Game Engine: fixed 60Hz logic step, Canvas2D render, shared run state,
@@ -105,6 +106,9 @@ export class GameEngine {
     this.foldSnapshot.height = this.H;
     this.trackLog = [];
     this.resultCtrl = null;
+    this.paperOpening = new URLSearchParams(window.location?.search).get('opening') !== 'dot';
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    this.previousImprint = null;
 
     this._initRunState();
     this._bindInputs();
@@ -122,6 +126,9 @@ export class GameEngine {
     this.time1dEndMs = null;
     this.time2dEndMs = null;
     this.firstFaceCloseMs = null;
+    this.pickupMarks = [];
+    this.firstImprint = null;
+    this.openingDirection = { x: 0, y: 0 };
 
     this.score = 0;
     this.scoreBreakdown = {
@@ -216,7 +223,8 @@ export class GameEngine {
     }
   }
 
-  _beginPlay() {
+  _beginPlay(direction = { x: 0, y: 0 }) {
+    this.openingDirection = direction;
     this.audio.playStart();
     this.audio.setMusicLayer(1);
     this.mode = '0d';
@@ -268,6 +276,10 @@ export class GameEngine {
   }
 
   collectInkDrop(colorKey, x, y) {
+    if (this.mode === '0d') {
+      this.pickupMarks.push({ x, y, color: colorKey });
+      if (this.pickupMarks.length > 8) this.pickupMarks.shift();
+    }
     this.addDropToInventory(colorKey, 1);
     this.addCombo(1);
     const pts = Math.round(10 * this.multiplier);
@@ -676,6 +688,7 @@ export class GameEngine {
 
   finishRun(won) {
     this.won = won;
+    this.previousImprint = this.firstImprint;
     this.mode = 'result';
     this.audio.setMusicLayer(0);
 
@@ -745,8 +758,11 @@ export class GameEngine {
         e.preventDefault();
       }
       if (this.mode === 'ready') {
-        this._beginPlay();
         setKey(e.code, true);
+        this._beginPlay({
+          x: Number(this.input.right) - Number(this.input.left),
+          y: Number(this.input.down) - Number(this.input.up),
+        });
         return;
       }
       if (this.mode === 'result') {
@@ -826,7 +842,7 @@ export class GameEngine {
       this.input.mouseX = p.x;
       this.input.mouseY = p.y;
       if (this.mode === 'ready') {
-        this._beginPlay();
+        this._beginPlay({ x: Math.sign(p.x - this.W / 2), y: Math.sign(p.y - this.H / 2) });
         return;
       }
       if (e.button === 0) {
@@ -1185,13 +1201,37 @@ export class GameEngine {
     }
 
     if (this.mode === 'ready') {
-      this.stage0d.renderReady(ctx);
+      if (this.paperOpening) {
+        const center = { x: this.W / 2, y: this.H / 2, scale: 1.22 };
+        drawOpening(ctx, center, center, 0, this.openingDirection, this.previousImprint);
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = PALETTE.ink;
+        ctx.font = '18px system-ui, sans-serif';
+        ctx.fillText('방향키 또는 클릭으로 시작', center.x, center.y + 150);
+        ctx.restore();
+      } else {
+        this.stage0d.renderReady(ctx);
+      }
     } else if (this.mode === '0d') {
-      this.stage0d.render(ctx);
+      const progress = this.timeMs / (OPENING_SECONDS * 1000);
+      const unfolding = this.paperOpening && progress < 1 && !this.reducedMotion?.matches;
+      this.stage0d.render(ctx, !unfolding);
+      if (unfolding) {
+        const center = { x: this.W / 2, y: this.H / 2, scale: 1.22 };
+        drawOpening(ctx, center, this.stage0d, progress, this.openingDirection, this.previousImprint);
+      }
     } else if (this.mode === '1d' && this.stage1d) {
       this.stage1d.render(ctx);
+      if (!this.reducedMotion?.matches) {
+        drawFirstLine(ctx, this.pickupMarks, this.stage1d, (this.timeMs - this.time0dEndMs) / 300);
+      }
     } else if (this.mode === '2d' && this.stage2d) {
       this.stage2d.render(ctx);
+      if (!this.reducedMotion?.matches) {
+        const color = this.totalDropsRemaining ? this.selectedColor : 'none';
+        drawFirstTriangle(ctx, this.stage2d, this.balance.d2.P2_TRI_R, color, (this.timeMs - this.time1dEndMs) / 300);
+      }
     } else if (this.mode === 'fold' && this.fold3d) {
       this.fold3d.render(ctx);
     } else if (this.mode === '3d' && this.stage3d) {
