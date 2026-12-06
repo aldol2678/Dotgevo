@@ -126,7 +126,7 @@
     "P2_SHIELD_IDLE_S": 0.15,
     "P2_MORPH_S": 0.12,
     "P2_MORPH_CD": 0.6,
-    "P2_TRAIL_LIFE": 5.0,
+    "P2_TRAIL_LIFE": 7.0,
     "P2_TRAIL_MAX": 2400,
     "P2_CLOSE_MIN": 4000,
     "P2_CLOSE_MAX": 60000,

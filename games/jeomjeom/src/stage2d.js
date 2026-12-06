@@ -446,7 +446,7 @@ export class Stage2D {
   }
 
   _updateTrailAndClose(dt, prevX, prevY) {
-    // Age existing trail points (5s life, §8.4)
+    // Age existing trail points (P2_TRAIL_LIFE, §8.4)
     for (let i = 0; i < this.trail.length; i++) {
       this.trail[i].age += dt;
     }
