@@ -6,10 +6,16 @@
   <title>점점 (JeomJeom)</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23F4EFE4'/><circle cx='16' cy='16' r='10' fill='%23141414'/><circle cx='16' cy='16' r='2.5' fill='%23E4451F'/></svg>" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- three.js is vendored locally (no CDN); see vendor/three/README.md -->
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/0.187.0/three.module.js" } }
+  </script>
 </head>
 <body>
   <div id="app" data-frame="terminal" data-state="ready">
     <div id="stage-shell">
+      <!-- WebGL canvas for the 3D stage; sits under the 2D canvas, which becomes a transparent overlay in 3D -->
+      <canvas id="gl-canvas" aria-hidden="true"></canvas>
       <canvas id="game-canvas" width="1280" height="720"></canvas>
 
       <!-- Hybrid Art Program DOM Overlay Frame (§2.6) -->
@@ -91,7 +97,12 @@
               </div>
             </div>
             <div id="hud-shape-badge">△</div>
-            <div id="hud-prompt-bar">Generate 3D &gt; origami_red_dot --parts=<span id="hud-parts-cnt">0</span></div>
+            <div id="hud-ai-tools">
+              <div class="ai-tool" data-tool="generate" title="5 · 3D 생성 — 파츠 1개로 종이학 소환"><span class="ai-cd"></span><span class="ai-key">5</span><span class="ai-name">생성</span></div>
+              <div class="ai-tool" data-tool="texture" title="6 · 질감 — 바닥 재질 변환 + 계단 1칸"><span class="ai-cd"></span><span class="ai-key">6</span><span class="ai-name">질감</span></div>
+              <div class="ai-tool" data-tool="voice" title="7 · 음파 — 주변 적 기절"><span class="ai-cd"></span><span class="ai-key">7</span><span class="ai-name">음파</span></div>
+            </div>
+            <div id="hud-prompt-bar"><span id="hud-prompt-fill"></span><span id="hud-prompt-text"></span><span id="hud-parts-wrap">◆<span id="hud-parts-cnt">0</span></span></div>
           </div>
           <div class="bottom-right hud-only">
             <span id="hud-hint"></span>
@@ -101,6 +112,12 @@
       </div>
 
       <!-- Pause Overlay -->
+      <div id="gl-lost-overlay" class="hidden">
+        <div class="pause-card">
+          <div class="pause-title">화면 복구 중</div>
+          <div class="pause-sub">그래픽 연결이 끊겨 잠시 멈췄습니다 · 복구되지 않으면 간이 화면으로 이어갑니다 · R 재시작</div>
+        </div>
+      </div>
       <div id="pause-overlay" class="hidden">
         <div class="pause-card">
           <div class="pause-title">PAUSED</div>

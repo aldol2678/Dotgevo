@@ -539,7 +539,12 @@ export class Stage1D {
     }
   }
 
-  _complete1D() {
+  /** Time cap (§3.3, v1.2.2): 2D opens without the circuit, so there is no circuit quill bonus. */
+  completeByTimeCap() {
+    this._complete1D(true);
+  }
+
+  _complete1D(byTimeCap = false) {
     if (this.done) return;
     this.done = true;
     // Pin final 1D vertex & award circuit-equivalent quill bonus
@@ -547,7 +552,7 @@ export class Stage1D {
       this.verticesPinned++;
       this.game.addVertex(this.x, this.y);
     }
-    this.game.addQuills(this.b.P1_QUILL_PER_CIRCUIT);
+    if (!byTimeCap) this.game.addQuills(this.b.P1_QUILL_PER_CIRCUIT);
     // Absorb remaining loose drops
     for (const d of this.looseDrops) {
       this.game.addDropToInventory(d.color, 1);

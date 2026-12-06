@@ -118,6 +118,17 @@ export class Stage2D {
     this.trail = []; // [{ x, y, age }]
     this.trailLen = 0;
     this.closedPolys = []; // visual rendered faces on the graph paper
+    // Occupancy grid of already-closed area (4px cells) for the overlap rule (§3.7.2-2).
+    this.maskCell = 4;
+    this.maskW = Math.ceil(this.W / this.maskCell);
+    this.maskH = Math.ceil(this.H / this.maskCell);
+    this.closedMask = new Uint8Array(this.maskW * this.maskH);
+    // Settled faces are flattened into one layer so overlaps never stack into a dark blob.
+    this.settledLayer = document.createElement('canvas');
+    this.settledLayer.width = this.W;
+    this.settledLayer.height = this.H;
+    this.settledDirty = true;
+    this.settledGen = 0;
 
     // Enemies, bullets, field drops
     this.enemies = [];
@@ -154,6 +165,8 @@ export class Stage2D {
     this.trail = [{ x: this.x, y: this.y, age: 0 }];
     this.trailLen = 0;
     this.closedPolys = [];
+    this.closedMask.fill(0);
+    this.settledDirty = true;
     this.enemies = [];
     this.bullets = [];
     this.drops = [];
@@ -232,6 +245,16 @@ export class Stage2D {
     if (this.slashCd > 0) this.slashCd = Math.max(0, this.slashCd - dt);
     if (this.quillCutCd > 0) this.quillCutCd = Math.max(0, this.quillCutCd - dt);
     if (this.squashTimer > 0) this.squashTimer = Math.max(0, this.squashTimer - dt);
+
+    // Closed faces sink into the paper over P2_CLOSE_SETTLE_S, then join the flattened layer.
+    for (const poly of this.closedPolys) {
+      if (poly.settled) continue;
+      poly.age += dt;
+      if (poly.age >= this.b.P2_CLOSE_SETTLE_S) {
+        poly.settled = true;
+        this.settledDirty = true;
+      }
+    }
 
     // Gentle 2D completeness decay (§8.4: 0.2/s) without dropping below gen floor
     const genFloor = this.game.generation >= 4 ? 48 : this.game.generation >= 3 ? 24 : this.game.generation >= 2 ? 10 : 0;
@@ -490,6 +513,7 @@ export class Stage2D {
         const loop = [...this.trail.slice(i), cur];
         const { area } = polygonAreaAndCentroid(loop);
         if (area >= this.b.P2_CLOSE_MIN) {
+          if (this._measureLoop(loop).newArea < this.b.P2_CLOSE_MIN) continue; // would only re-cover old faces
           if (this.game.spendQuills(this.b.P2_FARCLOSE_COST)) {
             this._tryCommitFace(loop);
             this.trail = [{ x: this.x, y: this.y, age: 0 }];
@@ -502,17 +526,74 @@ export class Stage2D {
     return false;
   }
 
+  /** Cells of the loop that are not covered by an earlier face, and how many cells the loop covers in all. */
+  _freeCells(loopPts) {
+    const stride = Math.max(1, Math.ceil(loopPts.length / 64));
+    const pts = stride === 1 ? loopPts : loopPts.filter((_, i) => i % stride === 0);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const c = this.maskCell;
+    const x0 = Math.max(0, Math.floor(minX / c));
+    const x1 = Math.min(this.maskW - 1, Math.floor(maxX / c));
+    const y0 = Math.max(0, Math.floor(minY / c));
+    const y1 = Math.min(this.maskH - 1, Math.floor(maxY / c));
+    const free = [];
+    let inside = 0;
+    for (let gy = y0; gy <= y1; gy++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        if (!pointInPolygon((gx + 0.5) * c, (gy + 0.5) * c, pts)) continue;
+        inside++;
+        const idx = gy * this.maskW + gx;
+        if (!this.closedMask[idx]) free.push(idx);
+      }
+    }
+    return { free, inside };
+  }
+
+  /** Closed area minus the part already covered by earlier faces (capped like the closed area). */
+  _measureLoop(loopPts) {
+    const { area, cx, cy } = polygonAreaAndCentroid(loopPts);
+    const closedArea = Math.min(area, this.b.P2_CLOSE_MAX);
+    if (!this.b.P2_CLOSE_OVERLAP_EXCLUDE || area < this.b.P2_CLOSE_MIN) {
+      return { area, cx, cy, closedArea, newArea: closedArea, free: null };
+    }
+    const { free, inside } = this._freeCells(loopPts);
+    // Multiply before dividing: `area * (free / inside)` lands a hair under the minimum for a strip of exactly 4,000px².
+    const uncovered = inside > 0 ? (area * free.length) / inside : area;
+    // Take the overlap out first, then cap: a huge loop that adds a real strip must not be scaled below the minimum.
+    return { area, cx, cy, closedArea, newArea: Math.min(uncovered, this.b.P2_CLOSE_MAX), free };
+  }
+
+  /**
+   * Returns true when a face was closed, 'rejected' when the loop was big enough but mostly re-covers
+   * earlier faces (no ink spent; the caller still clears the trail), false when it is not a loop at all.
+   */
   _tryCommitFace(loopPts) {
     if (loopPts.length < 3) return false;
-    const { area, cx, cy } = polygonAreaAndCentroid(loopPts);
+    // Never commit a face from malformed points: a NaN area would poison score and completeness.
+    for (const pt of loopPts) if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return false;
+    const { area, cx, cy, closedArea, newArea, free } = this._measureLoop(loopPts);
+    if (!Number.isFinite(area) || !Number.isFinite(cx) || !Number.isFinite(cy)) return false;
     if (area < this.b.P2_CLOSE_MIN) return false;
+    if (newArea < this.b.P2_CLOSE_MIN) {
+      this.game.particles.burst(cx, cy, 6, 'pencil', 70, 'scrap', 0.3);
+      this.game.particles.floatText(cx, cy - 10, '이미 닫힌 자리', 'pencil', 0.8);
+      return 'rejected';
+    }
+    if (free) for (const idx of free) this.closedMask[idx] = 1;
 
-    const effArea = Math.min(area, this.b.P2_CLOSE_MAX);
+    const effArea = closedArea;
     const simplePts = simplifyPolygon(loopPts, 8);
 
     // Determine fill color & spend drops if available (0 drops STILL allows closing! §9.1 #13)
     const desiredCost = effArea > this.b.P2_PAINT_LARGE_AREA ? this.b.P2_PAINT_COST_LARGE : this.b.P2_PAINT_COST;
-    let faceColor = 'ink';
+    // No colour drops left -> uncoloured face ("none"): same tier and base attack in 3D, no colour effect (§3.9.3).
+    let faceColor = 'none';
     if ((this.game.dropsByColor[this.game.selectedColor] || 0) > 0) {
       faceColor = this.game.selectedColor;
       this.game.dropsByColor[faceColor] = Math.max(0, this.game.dropsByColor[faceColor] - desiredCost);
@@ -529,7 +610,12 @@ export class Stage2D {
     const facePts = Math.round(Math.floor(effArea / 100) * 3 * this.game.multiplier);
     this.game.score += facePts;
     this.game.scoreBreakdown.faces += facePts;
-    this.game.completeness = clamp(this.game.completeness + this.compB.COMPLETE_PER_CLOSE, 0, 100);
+    // Completeness follows the newly covered area: floor(6 + area/5,000), capped at 16 (§3.7.2, v1.2.2).
+    const compGain = Math.min(
+      this.compB.COMPLETE_PER_CLOSE_MAX,
+      Math.floor(this.compB.COMPLETE_PER_CLOSE_BASE + newArea / this.compB.COMPLETE_AREA_DIV),
+    );
+    this.game.completeness = clamp(this.game.completeness + compGain, 0, 100);
     this.game.addQuills(this.b.P2_QUILL_FROM_CLOSE);
 
     this.game.facesTotal += 1;
@@ -548,7 +634,7 @@ export class Stage2D {
     }
 
     // Tier for 3D handoff (§3.9.3 & §7.2)
-    const tier = effArea < 15000 ? 'shield' : effArea <= 30000 ? 'dart' : 'popup';
+    const tier = effArea < 15000 ? 'shield' : effArea <= 30000 ? 'glider' : 'block';
     const faceRecord = {
       id: `f${this.game.facesTotal}`,
       areaPx2: Math.round(effArea),
@@ -557,9 +643,12 @@ export class Stage2D {
       closedAtMs: Math.round(this.game.timeMs),
       pos: { x: Math.round(cx), y: Math.round(cy) },
       tier,
+      outline: simplePts.map((p) => [Math.round(p.x), Math.round(p.y)]), // handoff/v2: ending-only
       points: simplePts, // kept for artwork archive rendering
     };
-    this.game.collectedFaces.unshift(faceRecord);
+    // Keep the 12 largest faces (ties: most recent first) — handoff/v2 ordering.
+    this.game.collectedFaces.push(faceRecord);
+    this.game.collectedFaces.sort((a, b) => b.areaPx2 - a.areaPx2 || b.closedAtMs - a.closedAtMs);
     if (this.game.collectedFaces.length > this.b.P2_FACE_CAP) {
       this.game.collectedFaces.length = this.b.P2_FACE_CAP;
     }
@@ -569,7 +658,8 @@ export class Stage2D {
       pts: simplePts,
       color: faceColor,
       cx, cy,
-      flash: 0.35,
+      age: 0,
+      settled: false,
       gen: this.game.generation,
     });
     if (this.closedPolys.length > 16) this.closedPolys.shift();
@@ -794,6 +884,7 @@ export class Stage2D {
       generation: this.game.generation,
       redDotActive: this.redDotActive,
       enemies: this.enemies.length,
+      lungeCd: Number(this.lungeCd.toFixed(2)),
     };
   }
 
@@ -829,39 +920,69 @@ export class Stage2D {
     }
 
     // Closed colored paper faces on the graph paper (§2.4.3 & §4)
+    // Settled faces: one flattened layer at P2_CLOSE_SETTLE_ALPHA, so overlapping faces cannot pile up into
+    // a black blob (later faces overwrite earlier ones inside the layer instead of multiplying).
+    const gen = this.game.generation;
+    const tracePoly = (c, pts, ox = 0, oy = 0) => {
+      c.beginPath();
+      pts.forEach((p, idx) => {
+        if (idx === 0) c.moveTo(p.x + ox, p.y + oy);
+        else c.lineTo(p.x + ox, p.y + oy);
+      });
+      c.closePath();
+    };
+    const fillOf = (poly) => (gen >= 3 ? getElementHex(poly.color) : PALETTE.paperShade);
+    if (this.settledDirty || this.settledGen !== gen) {
+      const lc = this.settledLayer.getContext('2d');
+      lc.clearRect(0, 0, this.W, this.H);
+      for (const poly of this.closedPolys) {
+        if (!poly.settled || poly.color === 'none') continue; // `none` is pencil outline only (§3.7.2)
+        if (gen >= 4) {
+          // Gen 4 papercut drop shadow (solid, no blur)
+          lc.fillStyle = 'rgba(20, 20, 20, 0.7)';
+          tracePoly(lc, poly.pts, 4, 4);
+          lc.fill();
+        }
+        lc.fillStyle = fillOf(poly);
+        tracePoly(lc, poly.pts);
+        lc.fill();
+      }
+      this.settledDirty = false;
+      this.settledGen = gen;
+    }
+    ctx.save();
+    ctx.globalAlpha = this.b.P2_CLOSE_SETTLE_ALPHA;
+    ctx.drawImage(this.settledLayer, 0, 0);
+    ctx.restore();
+
     for (const poly of this.closedPolys) {
-      if (poly.flash > 0) poly.flash = Math.max(0, poly.flash - 0.016);
+      const uncolored = poly.color === 'none';
+      const hex = uncolored ? PALETTE.pencil : getElementHex(poly.color);
       ctx.save();
-      const hex = getElementHex(poly.color);
-      // Gen 4 papercut drop shadow (2-step solid, no blur)
-      if (this.game.generation >= 4) {
-        ctx.fillStyle = 'rgba(20, 20, 20, 0.14)';
-        ctx.beginPath();
-        poly.pts.forEach((p, idx) => {
-          if (idx === 0) ctx.moveTo(p.x + 4, p.y + 4);
-          else ctx.lineTo(p.x + 4, p.y + 4);
-        });
-        ctx.closePath();
+      if (!poly.settled && !uncolored) {
+        // Fresh face: full colour at the moment of closing, sinking to the settled alpha.
+        const k = clamp(poly.age / this.b.P2_CLOSE_SETTLE_S, 0, 1);
+        const alpha = 1 + (this.b.P2_CLOSE_SETTLE_ALPHA - 1) * k;
+        if (gen >= 4) {
+          ctx.fillStyle = 'rgba(20, 20, 20, 0.7)';
+          ctx.globalAlpha = alpha;
+          tracePoly(ctx, poly.pts, 4, 4);
+          ctx.fill();
+        }
+        ctx.fillStyle = fillOf(poly);
+        ctx.globalAlpha = gen < 3 ? Math.min(alpha, 0.6) : alpha;
+        tracePoly(ctx, poly.pts);
         ctx.fill();
       }
-
-      ctx.beginPath();
-      poly.pts.forEach((p, idx) => {
-        if (idx === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      ctx.closePath();
-
-      // White/tinted paper fill (Gen 1-2 light, Gen 3+ colored pencil/watercolor)
-      ctx.fillStyle = this.game.generation >= 3 ? hex : PALETTE.paperShade;
-      ctx.globalAlpha = this.game.generation >= 3 ? (0.24 + poly.flash * 0.5) : (0.35 + poly.flash * 0.4);
-      ctx.fill();
-
-      ctx.globalAlpha = 0.72;
-      ctx.strokeStyle = this.game.generation >= 2 ? hex : PALETTE.pencil;
-      ctx.lineWidth = this.game.generation >= 2 ? 2.4 : 1.5;
+      // Outline stays as a thin trace; uncoloured faces are pencil outline only.
+      tracePoly(ctx, poly.pts);
+      ctx.globalAlpha = poly.settled ? 0.5 : 0.72;
+      ctx.strokeStyle = gen >= 2 ? hex : PALETTE.pencil;
+      ctx.lineWidth = uncolored || poly.settled ? 1.6 : gen >= 2 ? 2.4 : 1.5;
       ctx.stroke();
       ctx.restore();
+      // Colour stamp (○△□☆) marks what the face was painted with; `none` has no stamp.
+      if (!uncolored) drawDropShape(ctx, poly.cx, poly.cy, 5, poly.color, 0.9);
     }
 
     // Fixed Pencil Sketch Walls (§8.6)
