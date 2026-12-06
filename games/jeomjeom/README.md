@@ -24,6 +24,19 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 - **Tuning**: every 3D number lives in `balance.json` → `d3`. `track('3d_enter' | '3d_clear')` fires as `jeomjeom:track` events.
 - **QA**: open with `?qa` and call `JeomJeom.debugSkipTo3D({ drops, loops })` to jump to the fold; `getDebugState().stage3d` and `getWorldEntities()` expose the 3D state.
 
+### Stage length (60–90s target, GDD §7.4)
+
+The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_STEP_BOXES`):
+
+1. **Floor** — three diamonds fold the stairs up the cliff. The first one is out of every enemy's reach.
+2. **Plateau** — three diamonds fold the tower under the dot. When the tower is finished the dot drifts out over the floor (`P3_FLEE_AT_STEP`, `P3_GOAL_FLEE`) and every flattened enemy folds back up (`P3_REFOLD_AT_STEPS`).
+3. **Back on the floor** — three diamonds raise a bridge of paper pillars from the tower top to the dot.
+
+- A diamond is unfolded by standing on it for `P3_DIAMOND_UNFOLD_S` (2.0s). Stepping off keeps the progress; the prompt bar shows it. Set it to 0 for the old instant pickup.
+- Tool 6 folds a free stair for its first two uses only (`AI_FAL_STEP_BONUS_MAX`).
+- `P3_PAR_S` is 90. A finished flight of three stairs is drawn as one mesh and all stair edges share one line buffer (peak 57 draw calls in bot runs).
+- Bot runs (software rendering, near-optimal routing): zero parts 51–54s, six parts with tools 52s, skipping two stairs with tool 6 42s. Human times are not measured yet.
+
 ## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
 
 - **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill.

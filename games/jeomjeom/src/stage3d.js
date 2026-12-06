@@ -30,6 +30,37 @@ import {
  */
 
 const DEG = Math.PI / 180;
+/** Concatenates indexed geometries that share position / normal / uv attributes. */
+function mergeIndexed(geos) {
+  let vc = 0;
+  let ic = 0;
+  for (const g of geos) {
+    vc += g.attributes.position.count;
+    ic += g.index.count;
+  }
+  const pos = new Float32Array(vc * 3);
+  const nor = new Float32Array(vc * 3);
+  const uv = new Float32Array(vc * 2);
+  const idx = new Uint16Array(ic);
+  let vo = 0;
+  let io = 0;
+  for (const g of geos) {
+    pos.set(g.attributes.position.array, vo * 3);
+    nor.set(g.attributes.normal.array, vo * 3);
+    uv.set(g.attributes.uv.array, vo * 2);
+    const src = g.index.array;
+    for (let i = 0; i < src.length; i++) idx[io + i] = src[i] + vo;
+    vo += g.attributes.position.count;
+    io += src.length;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return out;
+}
+
 const ease = (x) => {
   const t = clamp(x, 0, 1);
   return t * t * (3 - 2 * t);
@@ -86,6 +117,7 @@ export class Stage3D {
 
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
+    this._m4 = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
 
     this._buildMaterials();
@@ -274,10 +306,64 @@ export class Stage3D {
       mesh.position.set((box.x0 + box.x1) / 2, box.base, (box.z0 + box.z1) / 2);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      addCreaseLines(mesh, this.matLineDark, 30);
       this.scene.add(mesh);
       this.steps.push({ mesh, ...box, h, up: 0, target: 0 });
     }
+    // Once a flight of three stairs is fully up it is drawn as one merged mesh (draw-call budget, §7.4).
+    this.stepFlights = [];
+    for (let i = 0; i + 2 < this.steps.length; i += 3) {
+      const group = this.steps.slice(i, i + 3);
+      const geos = group.map((st) => {
+        const g = st.mesh.geometry.clone();
+        g.applyMatrix4(this._m4.makeScale(1, st.h, 1).setPosition((st.x0 + st.x1) / 2, st.base, (st.z0 + st.z1) / 2));
+        return g;
+      });
+      const mesh = new THREE.Mesh(mergeIndexed(geos), this.matStep);
+      geos.forEach((g) => g.dispose());
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.stepFlights.push({ mesh, group });
+    }
+    // Edge lines of every stair in one buffer (one draw call for all of them).
+    this.stepLinePos = new Float32Array(this.steps.length * 72);
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(this.stepLinePos, 3));
+    this.stepLines = new THREE.LineSegments(lineGeo, this.matLineDark);
+    this.stepLines.frustumCulled = false;
+    this.scene.add(this.stepLines);
+    this.stepLineKey = -1;
+  }
+
+  _syncStepLines() {
+    let key = 0;
+    for (const s of this.steps) key += s.up;
+    if (key === this.stepLineKey) return;
+    this.stepLineKey = key;
+    const a = this.stepLinePos;
+    a.fill(0);
+    let o = 0;
+    const seg = (x0, y0, z0, x1, y1, z1) => {
+      a[o++] = x0; a[o++] = y0; a[o++] = z0; a[o++] = x1; a[o++] = y1; a[o++] = z1;
+    };
+    this.steps.forEach((s, i) => {
+      o = i * 72;
+      if (s.up <= 0.001) return;
+      const y0 = s.base;
+      const y1 = s.base + Math.max(0.001, s.h * easeOutBack(s.up));
+      for (const y of [y0, y1]) {
+        seg(s.x0, y, s.z0, s.x1, y, s.z0);
+        seg(s.x1, y, s.z0, s.x1, y, s.z1);
+        seg(s.x1, y, s.z1, s.x0, y, s.z1);
+        seg(s.x0, y, s.z1, s.x0, y, s.z0);
+      }
+      seg(s.x0, y0, s.z0, s.x0, y1, s.z0);
+      seg(s.x1, y0, s.z0, s.x1, y1, s.z0);
+      seg(s.x1, y0, s.z1, s.x1, y1, s.z1);
+      seg(s.x0, y0, s.z1, s.x0, y1, s.z1);
+    });
+    this.stepLines.geometry.attributes.position.needsUpdate = true;
   }
 
   _buildActors() {
@@ -406,6 +492,10 @@ export class Stage3D {
     this.kills = 0;
     this.stepsUp = 0;
     this.diamondsTaken = 0;
+    this.unfoldK = -1;
+    this.flee = null;
+    this.fled = false;
+    this.dcMax = 0;
     this.bodyColor = 'ink';
     this.gliders = [];
     this.shields = [];
@@ -446,10 +536,13 @@ export class Stage3D {
     }
     for (const e of this.enemies) {
       e.alive = false;
+      e.refold = 0;
       e.mesh.visible = false;
     }
     for (const d of this.diamonds) {
       d.taken = false;
+      d.unfold = 0;
+      d.spin = 0;
       d.pop = 0;
       d.popDelay = undefined;
       d.mesh.visible = false;
@@ -522,6 +615,7 @@ export class Stage3D {
       e.alive = true;
       e.pop = 0;
       e.deathT = 0;
+      e.refold = 0;
       e.stun = 0;
       e.pause = 0;
       e.aggro = 0;
@@ -757,6 +851,9 @@ export class Stage3D {
         const now = this.game.timeMs / 1000;
         this.game.hud.queueToast('parts3d', '파츠 조립 — F 비행체 · 공중 Space 블록 · 방패는 자동', now, this.game.audio);
         this.game.hud.queueToast('aitools', 'AI 툴 — 5 생성 · 6 질감 · 7 음파', now, this.game.audio);
+        const d0 = this.diamonds[0];
+        const ds = this.toScreen(d0.x, d0.y + 0.9, d0.z);
+        this.game.particles.floatText(ds.x, ds.y, '위에 서면 펼쳐진다', 'vermilion', 2.4);
       }
       this._syncVisuals(dt);
       return;
@@ -793,12 +890,13 @@ export class Stage3D {
     this._updateWave(dt);
     this._updateWash(dt);
     this._updateDiamonds(dt);
+    this._updateFlee(dt);
 
     const p = this.player;
     const dx = p.x - this.goal.x;
     const dy = p.y + 0.36 - this.goal.y;
     const dz = p.z - this.goal.z;
-    if (dx * dx + dy * dy + dz * dz <= this.b.P3_GOAL_R * this.b.P3_GOAL_R) {
+    if (!this.flee && dx * dx + dy * dy + dz * dz <= this.b.P3_GOAL_R * this.b.P3_GOAL_R) {
       this.phase = 'clear';
       this.clearT = 0;
       this.game.audio.playEvolve('C6');
@@ -910,7 +1008,40 @@ export class Stage3D {
     s.target = 1;
     this.stepsUp += 1;
     this.game.audio.playFold(2);
+    if ((this.b.P3_REFOLD_AT_STEPS || []).includes(this.stepsUp)) this._refoldEnemies();
+    if (!this.fled && this.stepsUp >= this.b.P3_FLEE_AT_STEP && this.steps.length > this.b.P3_FLEE_AT_STEP) this._startFlee();
     return true;
+  }
+
+  /** A new act: every paper enemy you flattened folds itself back up at its post. */
+  _refoldEnemies() {
+    let k = 0;
+    for (const e of this.enemies) {
+      if (e.alive) continue;
+      e.refold = this.b.P3_REFOLD_DELAY_S + 0.25 * k;
+      k += 1;
+    }
+  }
+
+  /** The tower is done — and the dot was never where it seemed. It drifts out over the floor. */
+  _startFlee() {
+    this.fled = true;
+    const to = this.b.P3_GOAL_FLEE;
+    this.flee = { t: 0, fx: this.goal.x, fz: this.goal.z, tx: to.x, tz: to.z };
+    const s = this.toScreen(this.goal.x, this.goal.y, this.goal.z);
+    this.game.particles.ring(s.x, s.y, 70, 'vermilion', 0.5);
+    this.game.particles.floatText(s.x, Math.max(70, s.y + 44), '주홍점이 달아난다', 'vermilion', 1.6);
+    this.game.audio.playMagnet();
+  }
+
+  _updateFlee(dt) {
+    const f = this.flee;
+    if (!f) return;
+    f.t += dt;
+    const k = ease(clamp(f.t / this.b.P3_FLEE_S, 0, 1));
+    this.goal.x = f.fx + (f.tx - f.fx) * k;
+    this.goal.z = f.fz + (f.tz - f.fz) * k;
+    if (f.t >= this.b.P3_FLEE_S) this.flee = null;
   }
 
   _updateSteps(dt) {
@@ -923,6 +1054,12 @@ export class Stage3D {
         p.y = s.top;
         p.vy = 0;
         p.onGround = true;
+      }
+      if (s.up > 0.9 && s.base < 0.1) {
+        for (const e of this.enemies) {
+          if (e.type !== 'star' || e.x < s.x0 - 0.3 || e.x > s.x1 + 0.3 || e.z < s.z0 - 0.3 || e.z > s.z1 + 0.3) continue;
+          e.z = s.z1 + 0.5; // rolled off as the paper pillar rises
+        }
       }
     }
   }
@@ -1050,6 +1187,33 @@ export class Stage3D {
     for (const e of this.enemies) {
       if (!e.alive) {
         if (e.deathT > 0) e.deathT = Math.max(0, e.deathT - dt);
+        if (e.refold > 0) {
+          e.refold -= dt;
+          if (e.refold <= 0) {
+            const hy = e.home.x > this.Xc ? this.cliffH : 0;
+            const tooClose = Math.hypot(p.x - e.home.x, p.z - e.home.z) < 1.8 && Math.abs(p.y - hy) < 1.2;
+            if (tooClose || e.deathT > 0) e.refold = 0.3; // never fold up on top of you
+            else {
+              e.refold = 0;
+              e.x = e.home.x;
+              e.z = e.home.z;
+              e.y = hy;
+              e.alive = true;
+              e.pop = 0.001;
+              e.stun = 0;
+              e.pause = 1.2;
+              e.aggro = 0;
+              e.timer = b.P3_TURRET_PERIOD;
+              e.mesh.material = this.matEnemy;
+              const s = this.toScreen(e.x, e.y + 0.4, e.z);
+              this.game.particles.burst(s.x, s.y, 6, 'pencil', 80, 'scrap', 0.35);
+            }
+          }
+        }
+        continue;
+      }
+      if (e.pop < 1) {
+        e.pop = Math.min(1, e.pop + dt * 3);
         continue;
       }
       if (e.stun > 0) {
@@ -1147,8 +1311,18 @@ export class Stage3D {
       if (d.popDelay <= 0) d.pop = Math.min(1, d.pop + dt * 4);
       if (d.pop < 0.6) return;
     }
+    this.unfoldK = -1;
     {
+      const need = this.b.P3_DIAMOND_UNFOLD_S || 0;
       if (Math.abs(p.y - d.y) < 0.9 && Math.hypot(p.x - d.x, p.z - d.z) <= this.b.P3_DIAMOND_R) {
+        // Stand on it and it unfolds; stepping off keeps what is already unfolded.
+        const before = need > 0 ? d.unfold / need : 1;
+        d.unfold += dt;
+        const now = need > 0 ? d.unfold / need : 1;
+        this.unfoldK = clamp(now, 0, 1);
+        if (Math.floor(before * 3) !== Math.floor(now * 3) && now < 1) this.game.audio.playPickup(Math.floor(now * 3) * 2);
+        if (now < 1) return;
+        this.unfoldK = -1;
         d.taken = true;
         d.mesh.visible = false;
         this.diamondsTaken += 1;
@@ -1221,7 +1395,8 @@ export class Stage3D {
       ctx.clearRect(0, 0, this.washCanvas.width, this.washCanvas.height);
       this.washTex.needsUpdate = true;
       this.washMesh.visible = true;
-      this._raiseNextStep();
+      // Each of the two textures folds one stair for free; later washes are only paint.
+      if (this.washStage <= (this.b.AI_FAL_STEP_BONUS_MAX ?? 2)) this._raiseNextStep();
       this.game.audio.playMagnet();
     } else {
       this.toolCd[2] = this.b.AI_ELEVEN_CD;
@@ -1389,6 +1564,9 @@ export class Stage3D {
       const typed = Math.ceil(tl.text.length * clamp(tl.t / tl.typing, 0, 1));
       promptText = tl.text.slice(0, typed) + (typed < tl.text.length ? '▌' : '');
       promptProgress = clamp((tl.t - tl.typing) / tl.progress, 0, 1);
+    } else if (this.phase === 'play' && this.unfoldK >= 0) {
+      promptText = '다이아몬드 펼치는 중…';
+      promptProgress = this.unfoldK;
     } else if (this.promptHold > 0) {
       promptText = this.promptNote;
     } else if (this.phase === 'intro') {
@@ -1398,7 +1576,7 @@ export class Stage3D {
     return {
       gaugeText: `비행체 ${this.gliders.length} · 방패 ${this.shields.length} · 블록 ${this.blocks.length}`,
       dimLabel: `3D · 계단 ${this.stepsUp}/${this.steps.length}`,
-      hint: 'WASD · Space 점프 · F 비행체 · 다이아→계단→주홍점',
+      hint: 'WASD · Space 점프 · F 비행체 · 다이아 위에 서기',
       promptText,
       promptProgress,
       tools: this.toolCd.map((cd, i) => ({
@@ -1429,7 +1607,10 @@ export class Stage3D {
       kills: this.kills,
       toolCd: this.toolCd.map((v) => Number(v.toFixed(2))),
       stageS: Number(this.playT.toFixed(2)),
+      unfold: Number(this.unfoldK.toFixed(2)),
+      fled: this.fled,
       drawCalls: this.renderer.info.render.calls,
+      drawCallsMax: this.dcMax,
       triangles: this.renderer.info.render.triangles,
     };
   }
@@ -1532,6 +1713,11 @@ export class Stage3D {
       s.mesh.visible = s.up > 0.001;
       s.mesh.scale.y = Math.max(0.001, s.h * easeOutBack(s.up));
     }
+    for (const fl of this.stepFlights) {
+      fl.mesh.visible = fl.group.every((st) => st.up >= 1);
+      if (fl.mesh.visible) for (const st of fl.group) st.mesh.visible = false;
+    }
+    this._syncStepLines();
 
     for (const e of this.enemies) {
       if (!e.alive) {
@@ -1565,9 +1751,14 @@ export class Stage3D {
     for (const d of this.diamonds) {
       if (d.taken) continue;
       d.mesh.visible = d.pop > 0.001;
-      d.mesh.position.set(d.x, d.y + 0.42 + Math.sin(t * 3 + d.x) * 0.07, d.z);
-      d.mesh.rotation.y = t * 1.6;
-      d.mesh.scale.setScalar(Math.max(0.001, d.pop));
+      // Folded flat until you stand on it; it opens and spins up as it unfolds.
+      const need = this.b.P3_DIAMOND_UNFOLD_S || 0;
+      const u = need > 0 ? clamp(d.unfold / need, 0, 1) : 1;
+      d.spin += dt * (0.9 + 7 * u);
+      d.mesh.position.set(d.x, d.y + 0.24 + 0.2 * u + Math.sin(t * 3 + d.x) * 0.05, d.z);
+      d.mesh.rotation.y = d.spin;
+      const sc = Math.max(0.001, d.pop);
+      d.mesh.scale.set(sc * (0.85 + 0.15 * u), sc * (0.4 + 0.6 * u), sc * (0.85 + 0.15 * u));
     }
 
     if (this.phase === 'play') {
@@ -1600,5 +1791,6 @@ export class Stage3D {
     if (this.phase === 'idle') return;
     this._resize();
     this.renderer.render(this.scene, this.camera);
+    if (this.phase === 'play') this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);
   }
 }
