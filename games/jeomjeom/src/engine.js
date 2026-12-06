@@ -1,0 +1,954 @@
+import {
+  ELEMENT_LIST,
+  PALETTE,
+  mulberry32,
+  generateRunId,
+  createPaperTextureCanvas,
+  clamp,
+} from './rng.js';
+import { AudioSystem } from './audio.js';
+import { ParticlePool } from './particles.js';
+import { HudController } from './hud.js';
+import { Stage0D } from './stage0d.js';
+
+/**
+ * Core Game Engine: fixed 60Hz logic step, Canvas2D render, shared run state,
+ * 0D -> 1D -> 2D -> Fold -> 3D Placeholder -> Result/Archive lifecycle.
+ */
+export class GameEngine {
+  constructor(balance, stageFactories = {}) {
+    this.balance = balance;
+    this.stageFactories = stageFactories;
+    this.W = balance.common.WORLD_W;
+    this.H = balance.common.WORLD_H;
+    this.FIXED_DT = 1 / balance.common.LOGIC_HZ;
+
+    this.canvas = document.getElementById('game-canvas');
+    this.ctx = this.canvas.getContext('2d');
+    this.paperBg = createPaperTextureCanvas(this.W, this.H);
+
+    this.audio = new AudioSystem();
+    this.particles = new ParticlePool(balance.common.PARTICLE_CAP);
+    this.hud = new HudController(
+      balance,
+      (color) => this.selectColor(color),
+      () => this.toggleMute(),
+      () => this.triggerBgEasterEgg(),
+    );
+
+    this.pauseOverlay = document.getElementById('pause-overlay');
+    this.resultOverlay = document.getElementById('result-overlay');
+
+    // Input state
+    this.input = {
+      up: false, down: false, left: false, right: false,
+      q: false, e: false,
+      spaceDown: false, spacePressed: false,
+      fDown: false, fPressed: false,
+      shiftPressed: false,
+      mouseX: this.W / 2, mouseY: this.H / 2,
+      mouseDown: false, mouseDownTime: 0,
+      mouseClickQuick: false, mousePressed: false,
+      rightDown: false, rightPressed: false,
+      rightDragX: 0, rightDragY: 0,
+    };
+
+    // Performance metrics
+    this.fps = 60;
+    this.frameCount = 0;
+    this.fpsTimer = 0;
+    this.fpsSamples = [];
+    this.firstFrameRenderedAt = null;
+    this.bootTime = performance.now();
+
+    // Global visual juice
+    this.hitstopTimer = 0;
+    this.slowmoTimer = 0;
+    this.flashTimer = 0;
+    this.flashColor = PALETTE.paper;
+    this.shakeTimer = 0;
+    this.shakeMag = 0;
+    this.bgHiddenTimer = 0;
+
+    // Eye & animation shared state
+    this.eyeX = this.W / 2;
+    this.eyeY = this.H / 2;
+    this.eyeExpression = 'idle';
+    this.eyeExprTimer = 0;
+    this.blinkPhase = 0;
+
+    // Lifecycle
+    this.mode = 'ready'; // ready | 0d | 1d | 2d | fold | 3d | result
+    this.paused = false;
+    this.lastTs = 0;
+    this.accum = 0;
+
+    this.stage0d = new Stage0D(this);
+    this.stage1d = null;
+    this.stage2d = null;
+    this.fold3d = null;
+    this.stage3d = null;
+    this.resultCtrl = null;
+
+    this._initRunState();
+    this._bindInputs();
+    this._exposeContract();
+  }
+
+  _initRunState(seed = null) {
+    this.seed = seed ?? (Math.floor(Date.now() % 900000) + 100000);
+    this.runId = generateRunId();
+    this.startedAt = Date.now();
+    this.rand = mulberry32(this.seed);
+
+    this.timeMs = 0;
+    this.time0dEndMs = null;
+    this.time1dEndMs = null;
+    this.time2dEndMs = null;
+    this.firstFaceCloseMs = null;
+
+    this.score = 0;
+    this.scoreBreakdown = {
+      drops: 0,
+      vertices: 0,
+      faces: 0,
+      enemies: 0,
+      quills: 0,
+      boss: 0,
+      bonuses: 0,
+    };
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.comboMax = 1.0;
+
+    this.ink = this.balance.common.INK_MAX;
+    this.invulnTimer = 0;
+    this.hitCount = 0;
+
+    // Inherited resources (§3.9)
+    this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
+    this.dropsCollectedByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
+    this.dotsCollectedTotal = 0;
+    this.selectedColor = 'ink';
+
+    this.quills = 0;
+    this.quillsTotal = 0;
+    this.quillsSpent = 0;
+
+    this.vertices = 0;
+    this.generation = 1;
+    this.completeness = 0;
+    this.collectedFaces = [];
+    this.facesTotal = 0;
+    this.facesByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
+    this.traits = new Set();
+
+    // Archive layers (§3.10)
+    this.dotPath = [];
+    this.lineStrokes = [];
+    this.origamiSilhouette = [];
+
+    this.reachedDimension = '0D';
+    this.won = false;
+    this.handoffPayload = null;
+    this.resultReadyTimer = 0;
+
+    this.particles.clear();
+    this.hud.reset();
+    this.pauseOverlay.classList.add('hidden');
+    this.resultOverlay.classList.add('hidden');
+  }
+
+  get multiplier() {
+    const c = this.balance.common;
+    return Math.min(c.COMBO_CAP, 1.0 + c.COMBO_STEP * Math.min(this.combo, 30));
+  }
+
+  get totalDropsRemaining() {
+    return (
+      this.dropsByColor.ink +
+      this.dropsByColor.vermilion +
+      this.dropsByColor.cobalt +
+      this.dropsByColor.ochre
+    );
+  }
+
+  start() {
+    this.mode = 'ready';
+    this.stage0d.enter(true);
+    this.lastTs = performance.now();
+    requestAnimationFrame((ts) => this._loop(ts));
+  }
+
+  restart(autoStart = true) {
+    this._initRunState();
+    this.paused = false;
+    if (autoStart) {
+      this._beginPlay();
+    } else {
+      this.mode = 'ready';
+      this.stage0d.enter(true);
+    }
+  }
+
+  _beginPlay() {
+    this.audio.playStart();
+    this.audio.setMusicLayer(1);
+    this.mode = '0d';
+    this.reachedDimension = '0D';
+    this.hud.setState('playing');
+    this.stage0d.enter(true);
+    this.particles.ring(this.W / 2, this.H / 2, 160, 'ink', 0.4);
+  }
+
+  toggleMute() {
+    const muted = this.audio.toggleMute();
+    this.hud.setMutedVisual(muted);
+  }
+
+  triggerBgEasterEgg() {
+    if (this.mode === '2d') {
+      this.bgHiddenTimer = 0.5;
+    }
+  }
+
+  selectColor(colorKey) {
+    if (!ELEMENT_LIST.includes(colorKey)) return false;
+    if ((this.dropsByColor[colorKey] || 0) <= 0) return false;
+    this.selectedColor = colorKey;
+    return true;
+  }
+
+  ensureValidSelectedColor() {
+    if ((this.dropsByColor[this.selectedColor] || 0) > 0) return;
+    for (const c of ELEMENT_LIST) {
+      if ((this.dropsByColor[c] || 0) > 0) {
+        this.selectedColor = c;
+        return;
+      }
+    }
+    this.selectedColor = 'ink';
+  }
+
+  addDropToInventory(colorKey, amount = 1) {
+    const cap = this.balance.d0.P0_DROP_CAP;
+    const room = Math.max(0, cap - this.totalDropsRemaining);
+    const added = Math.min(amount, room);
+    if (added > 0) {
+      this.dropsByColor[colorKey] = (this.dropsByColor[colorKey] || 0) + added;
+    }
+    this.dropsCollectedByColor[colorKey] = (this.dropsCollectedByColor[colorKey] || 0) + amount;
+    this.dotsCollectedTotal += amount;
+    this.ensureValidSelectedColor();
+  }
+
+  collectInkDrop(colorKey, x, y) {
+    this.addDropToInventory(colorKey, 1);
+    this.addCombo(1);
+    const pts = Math.round(10 * this.multiplier);
+    this.score += pts;
+    this.scoreBreakdown.drops += pts;
+    if (this.mode === '2d') {
+      this.completeness = clamp(this.completeness + this.balance.completeness.COMPLETE_PER_DROP, 0, 100);
+    }
+    this.audio.playPickup(this.combo);
+  }
+
+  addQuills(amount) {
+    const cap = this.balance.d1.P1_QUILL_CAP;
+    const next = Math.min(cap, this.quills + amount);
+    const gained = next - this.quills;
+    this.quills = next;
+    this.quillsTotal += Math.max(0, gained);
+  }
+
+  spendQuills(amount) {
+    if (this.quills < amount) return false;
+    this.quills -= amount;
+    this.quillsSpent += amount;
+    const pts = 30 * amount;
+    this.score += pts;
+    this.scoreBreakdown.quills += pts;
+    return true;
+  }
+
+  addVertex(x, y) {
+    this.vertices += 1;
+    const pts = Math.round(250 * this.multiplier);
+    this.score += pts;
+    this.scoreBreakdown.vertices += pts;
+    this.particles.floatText(x, y - 16, `+${pts}`, 'vermilion', 0.8);
+  }
+
+  addEnemyScore(x, y) {
+    this.addCombo(2);
+    this.score += 50;
+    this.scoreBreakdown.enemies += 50;
+    this.particles.floatText(x, y - 14, '+50', 'ink', 0.6);
+  }
+
+  addCombo(steps) {
+    this.combo = Math.min(30, this.combo + steps);
+    this.comboTimer = this.balance.common.COMBO_WINDOW_S;
+    if (this.multiplier > this.comboMax) {
+      this.comboMax = this.multiplier;
+    }
+  }
+
+  grantInvuln(sec) {
+    this.invulnTimer = Math.max(this.invulnTimer, sec);
+  }
+
+  damageEye(x, y, onGaugePenalty) {
+    if (this.invulnTimer > 0) return false;
+    this.ink = Math.max(0, this.ink - 1);
+    this.hitCount += 1;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.invulnTimer = this.balance.common.INVULN_S;
+    this.hitstopTimer = this.balance.common.HITSTOP_MS / 1000;
+    this.shakeTimer = 0.22;
+    this.shakeMag = 7;
+    this.flashTimer = 0.16;
+    this.flashColor = PALETTE.vermilion;
+    this.eyeExpression = 'hit';
+    this.eyeExprTimer = 0.5;
+    if (onGaugePenalty) onGaugePenalty();
+    this.audio.playHit();
+    this.particles.burst(x, y, 14, 'vermilion', 180, 'scrap', 0.45);
+    this.particles.ring(x, y, 65, 'vermilion', 0.35);
+
+    if (this.ink <= 0) {
+      this.finishRun(false);
+    }
+    return true;
+  }
+
+  triggerEvolution(noteName, filename, x, y) {
+    this.audio.playEvolve(noteName);
+    this.slowmoTimer = 0.15;
+    this.flashTimer = 0.25;
+    this.flashColor = PALETTE.paper;
+    this.eyeExpression = 'sparkle';
+    this.eyeExprTimer = 0.6;
+    this.hud.pulseGauge();
+    if (filename) this.hud.setFrame(this.hud._cache.frame || 'terminal', filename);
+    this.particles.ring(x, y, 140, 'ink', 0.5);
+    this.particles.burst(x, y, 18, 'vermilion', 160, 'scrap', 0.5);
+  }
+
+  recordDotPath(x, y) {
+    if (this.dotPath.length < this.balance.archive.ART_DOT_PATH_MAX) {
+      this.dotPath.push({ x, y });
+    }
+  }
+
+  recordLineStroke(x1, y1, x2, y2, color) {
+    if (this.lineStrokes.length < this.balance.archive.ART_STROKES_MAX) {
+      this.lineStrokes.push({ x1, y1, x2, y2, color });
+    }
+  }
+
+  on0DComplete() {
+    this.time0dEndMs = this.timeMs;
+    this.triggerEvolution('G4', 'PAINT_1D.BMP', this.eyeX, this.eyeY);
+    this.audio.setMusicLayer(2);
+    if (this.stageFactories.create1D) {
+      this.mode = '1d';
+      this.reachedDimension = '1D';
+      this.stage1d = this.stageFactories.create1D(this);
+      this.stage1d.enter(this.eyeX, this.eyeY);
+    } else {
+      // Stage 1 prototype checkpoint before Stage 2 (1D) is implemented
+      this.finishRun(true);
+    }
+  }
+
+  on1DComplete() {
+    this.time1dEndMs = this.timeMs;
+    this.triggerEvolution('D5', 'CANVAS_2D.PSD', this.eyeX, this.eyeY);
+    this.audio.setMusicLayer(3);
+    if (this.stageFactories.create2D) {
+      this.mode = '2d';
+      this.reachedDimension = '2D';
+      this.stage2d = this.stageFactories.create2D(this);
+      this.stage2d.enter(this.eyeX, this.eyeY);
+    } else {
+      this.finishRun(true);
+    }
+  }
+
+  on2DComplete() {
+    this.time2dEndMs = this.timeMs;
+    this.completeness = Math.max(90, this.completeness);
+    this.generation = 5;
+    if (this.stageFactories.createFold3D) {
+      this.mode = 'fold';
+      this.fold3d = this.stageFactories.createFold3D(this);
+      this.fold3d.enter(this.canvas);
+    } else {
+      this.finishRun(true);
+    }
+  }
+
+  buildHandoffSnapshot() {
+    const frameMap = { terminal: 'terminal', paint: 'paint', photoshop: 'photoshop', blender: 'blender' };
+    return {
+      schema: 'jeomjeom.handoff/v1',
+      run: {
+        runId: this.runId,
+        seed: this.seed,
+        startedAt: this.startedAt,
+        timeMs: Math.round(this.timeMs),
+        mode: 'free',
+      },
+      score: {
+        total: Math.round(this.score),
+        comboMax: Number(this.comboMax.toFixed(2)),
+        breakdown: {
+          drops: this.scoreBreakdown.drops,
+          faces: this.scoreBreakdown.faces,
+          boss: this.scoreBreakdown.boss,
+        },
+      },
+      eye: {
+        x: Number(this.eyeX.toFixed(1)),
+        y: Number(this.eyeY.toFixed(1)),
+        radius: this.balance.d2.P2_EYE_R,
+        blinkPhase: Number((this.blinkPhase % 1).toFixed(2)),
+        expression: this.eyeExpression,
+      },
+      body: {
+        shape: 'triangle',
+        vertices: 3,
+        radius: this.balance.d2.P2_TRI_R,
+        rotation: this.stage2d ? Number(this.stage2d.angle.toFixed(3)) : 0,
+        fill: `gen${this.generation}`,
+        elementColor: this.selectedColor,
+      },
+      traits: Array.from(this.traits),
+      graphics: {
+        generation: this.generation,
+        completeness: Math.round(this.completeness),
+        palette: 'paper_ink',
+        frame: frameMap[this.hud._cache.frame] || 'photoshop',
+      },
+      resources: {
+        ink: this.ink,
+        inkMax: this.balance.common.INK_MAX,
+        dotsCollected: this.dotsCollectedTotal,
+      },
+      inheritedResources: {
+        points: {
+          total: this.dotsCollectedTotal,
+          byColor: { ...this.dropsCollectedByColor },
+          remaining: this.totalDropsRemaining,
+        },
+        lines: {
+          total: this.quillsTotal,
+          spent: this.quillsSpent,
+          remaining: this.quills,
+        },
+        coloredFaces: {
+          total: this.facesTotal,
+          byColor: { ...this.facesByColor },
+        },
+      },
+      collectedFaces: this.collectedFaces.slice(0, this.balance.d2.P2_FACE_CAP),
+      world: {
+        width: this.W,
+        height: this.H,
+        view: 'topdown',
+        paperFold: { angleDeg: 15, axis: 'x' },
+      },
+      accent: {
+        x: this.balance.d2.P2_RED_DOT_POS.x,
+        y: this.balance.d2.P2_RED_DOT_POS.y,
+        anchor: 'tail_tip',
+        visible: true,
+      },
+      audio: {
+        musicLayer: this.audio.musicLayer,
+        lastNote: this.audio.lastNote,
+        muted: this.audio.muted,
+      },
+      platform: {
+        playerId: null,
+        handle: 'guest',
+        signedIn: false,
+      },
+    };
+  }
+
+  executeHandoff() {
+    const snapshot = this.buildHandoffSnapshot();
+    this.handoffPayload = snapshot;
+    window.dispatchEvent(new CustomEvent('jeomjeom:dimension-complete', { detail: snapshot }));
+    const res = window.JeomJeom.handoff(snapshot);
+    if (!res || !res.ok) {
+      // Retry once per §7.1
+      window.JeomJeom.handoff(snapshot);
+    }
+  }
+
+  on3DComplete(resultInfo = {}) {
+    if (resultInfo.scoreBonus) {
+      this.score += resultInfo.scoreBonus;
+      this.scoreBreakdown.bonuses += resultInfo.scoreBonus;
+    }
+    if (resultInfo.origamiSilhouette) {
+      this.origamiSilhouette = resultInfo.origamiSilhouette;
+    }
+    this.reachedDimension = '3D';
+    this.finishRun(true);
+  }
+
+  finishRun(won) {
+    this.won = won;
+    this.mode = 'result';
+    this.audio.setMusicLayer(0);
+
+    // Apply end-of-run bonuses (§6.1)
+    const time2dSec = (this.time2dEndMs ?? this.timeMs) / 1000;
+    const clearBonus = won ? Math.max(0, Math.round((this.balance.common.RUN_PAR_S - time2dSec) * 40)) : 0;
+    const inkBonus = 400 * this.ink;
+    const compBonus = Math.round(20 * this.completeness);
+    const handoffBonus = 300 * Math.min(this.collectedFaces.length, this.balance.d2.P2_FACE_CAP);
+    const bonusSum = clearBonus + inkBonus + compBonus + handoffBonus;
+    this.score += bonusSum;
+    this.scoreBreakdown.bonuses += bonusSum;
+
+    this.resultReadyTimer = this.balance.common.RESTART_DELAY_S;
+    if (this.stageFactories.showResult) {
+      this.stageFactories.showResult(this, won);
+    } else {
+      // Lightweight fallback for earlier stages before Stage 4 result archive is wired
+      this._showBasicResult(won);
+    }
+  }
+
+  _showBasicResult(won) {
+    const dimTitle = {
+      '0D': '당신은 점이 되었습니다',
+      '1D': '당신은 선이 되었습니다',
+      '2D': '당신은 면이 되었습니다',
+      '3D': '당신은 입체가 되었습니다',
+    };
+    document.getElementById('result-heading').textContent = won
+      ? `${dimTitle[this.reachedDimension] || '클리어'} (프로토타입)`
+      : dimTitle[this.reachedDimension];
+    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('res-time').textContent = `${(this.timeMs / 1000).toFixed(2)}s`;
+    document.getElementById('res-combo').textContent = `×${this.comboMax.toFixed(1)}`;
+    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('result-breakdown').textContent =
+      `방울 ${this.dotsCollectedTotal} · 선 조각 ${this.quillsTotal} · 닫은 면 ${this.facesTotal}`;
+    const btnRestart = document.getElementById('btn-restart');
+    btnRestart.disabled = true;
+    btnRestart.textContent = '2초 후 재시작...';
+    this.resultOverlay.classList.remove('hidden');
+  }
+
+  _bindInputs() {
+    const setKey = (code, down) => {
+      if (code === 'KeyW' || code === 'ArrowUp') this.input.up = down;
+      if (code === 'KeyS' || code === 'ArrowDown') this.input.down = down;
+      if (code === 'KeyA' || code === 'ArrowLeft') this.input.left = down;
+      if (code === 'KeyD' || code === 'ArrowRight') this.input.right = down;
+      if (code === 'KeyQ') this.input.q = down;
+      if (code === 'KeyE') this.input.e = down;
+      if (code === 'Space') {
+        if (down && !this.input.spaceDown) this.input.spacePressed = true;
+        this.input.spaceDown = down;
+      }
+      if (code === 'KeyF') {
+        if (down && !this.input.fDown) this.input.fPressed = true;
+        this.input.fDown = down;
+      }
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (this.mode === 'ready') {
+        this._beginPlay();
+        setKey(e.code, true);
+        return;
+      }
+      if (this.mode === 'result') {
+        if (e.code === 'KeyR' && this.resultReadyTimer <= 0) {
+          this.restart(true);
+        } else if (e.code === 'Enter' && this.stageFactories.downloadArchivePng) {
+          this.stageFactories.downloadArchivePng(this);
+        } else if (this.resultReadyTimer <= 0 && !['Enter', 'Escape'].includes(e.code)) {
+          this.restart(true);
+        }
+        return;
+      }
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        this.paused = !this.paused;
+        this.pauseOverlay.classList.toggle('hidden', !this.paused);
+        return;
+      }
+      if (e.code === 'KeyR') {
+        this.restart(true);
+        return;
+      }
+      if (e.code === 'KeyM') {
+        this.toggleMute();
+        return;
+      }
+      if (e.code === 'Digit1') this.selectColor('ink');
+      if (e.code === 'Digit2') this.selectColor('vermilion');
+      if (e.code === 'Digit3') this.selectColor('cobalt');
+      if (e.code === 'Digit4') this.selectColor('ochre');
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        if (!e.repeat) this.input.shiftPressed = true;
+      }
+      setKey(e.code, true);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      setKey(e.code, false);
+    });
+
+    // Auto-pause on tab blur (§5.1)
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.mode !== 'ready' && this.mode !== 'result') {
+        this.paused = true;
+        this.pauseOverlay.classList.remove('hidden');
+      }
+    });
+
+    // Prevent right-click menu on canvas (§5.1)
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.getElementById('stage-shell').addEventListener('contextmenu', (e) => e.preventDefault());
+
+    const toLogical = (ev) => {
+      const rect = this.canvas.getBoundingClientRect();
+      return {
+        x: ((ev.clientX - rect.left) / rect.width) * this.W,
+        y: ((ev.clientY - rect.top) / rect.height) * this.H,
+      };
+    };
+
+    this.canvas.addEventListener('mousemove', (e) => {
+      const p = toLogical(e);
+      if (this.input.rightDown) {
+        this.input.rightDragX += p.x - this.input.mouseX;
+        this.input.rightDragY += p.y - this.input.mouseY;
+      }
+      this.input.mouseX = p.x;
+      this.input.mouseY = p.y;
+    });
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      const p = toLogical(e);
+      this.input.mouseX = p.x;
+      this.input.mouseY = p.y;
+      if (this.mode === 'ready') {
+        this._beginPlay();
+        return;
+      }
+      if (e.button === 0) {
+        this.input.mouseDown = true;
+        this.input.mousePressed = true;
+        this.input.mouseDownTime = performance.now();
+        this.input.mouseClickQuick = true;
+      } else if (e.button === 2) {
+        this.input.rightDown = true;
+        this.input.rightPressed = true;
+        this.input.rightDragX = 0;
+        this.input.rightDragY = 0;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.input.mouseDown = false;
+      if (e.button === 2) this.input.rightDown = false;
+    });
+
+    const btnRestart = document.getElementById('btn-restart');
+    if (btnRestart) {
+      btnRestart.addEventListener('click', () => {
+        if (this.resultReadyTimer <= 0) this.restart(true);
+      });
+    }
+    const btnSave = document.getElementById('btn-save-png');
+    if (btnSave) {
+      btnSave.addEventListener('click', () => {
+        if (this.stageFactories.downloadArchivePng) {
+          this.stageFactories.downloadArchivePng(this);
+        }
+      });
+    }
+  }
+
+  _exposeContract() {
+    window.JeomJeom = {
+      handoff: (state) => {
+        if (!state || state.schema !== 'jeomjeom.handoff/v1') {
+          return { ok: false, reason: 'invalid_schema' };
+        }
+        if (this.stageFactories.create3D) {
+          this.mode = '3d';
+          this.reachedDimension = '3D';
+          this.stage3d = this.stageFactories.create3D(this);
+          this.stage3d.enter(state);
+          return { ok: true };
+        }
+        this.finishRun(true);
+        return { ok: true };
+      },
+      restart2D: () => {
+        this.restart(true);
+      },
+      getDebugState: () => ({
+        mode: this.mode,
+        paused: this.paused,
+        timeMs: Math.round(this.timeMs),
+        time0dEndMs: this.time0dEndMs ? Math.round(this.time0dEndMs) : null,
+        time1dEndMs: this.time1dEndMs ? Math.round(this.time1dEndMs) : null,
+        time2dEndMs: this.time2dEndMs ? Math.round(this.time2dEndMs) : null,
+        firstFaceCloseMs: this.firstFaceCloseMs ? Math.round(this.firstFaceCloseMs) : null,
+        score: Math.round(this.score),
+        ink: this.ink,
+        combo: this.combo,
+        multiplier: Number(this.multiplier.toFixed(2)),
+        fps: Math.round(this.fps),
+        fpsSamples: this.fpsSamples.slice(-10),
+        firstFrameMs: this.firstFrameRenderedAt !== null ? Math.round(this.firstFrameRenderedAt - this.bootTime) : null,
+        dropsByColor: { ...this.dropsByColor },
+        totalDrops: this.totalDropsRemaining,
+        quills: this.quills,
+        facesTotal: this.facesTotal,
+        completeness: Math.round(this.completeness),
+        generation: this.generation,
+        stage0d: this.mode === '0d' ? {
+          stage: this.stage0d.stage,
+          gauge: Number(this.stage0d.gauge.toFixed(2)),
+          x: Math.round(this.stage0d.x),
+          y: Math.round(this.stage0d.y),
+          drops: this.stage0d.drops.length,
+          enemies: this.stage0d.enemies.length,
+        } : null,
+        stage1d: this.mode === '1d' && this.stage1d ? this.stage1d.getDebug() : null,
+        stage2d: this.mode === '2d' && this.stage2d ? this.stage2d.getDebug() : null,
+        stage3d: this.mode === '3d' && this.stage3d ? this.stage3d.getDebug() : null,
+        handoffPayload: this.handoffPayload,
+        particleCount: this.particles.activeCount(),
+        toastCount: this.hud.toastCount,
+      }),
+      // Test helper to validate 0-resource clearability (§9.1 #13 / §9.4 #6)
+      zeroResourcesForTest: () => {
+        this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
+        this.quills = 0;
+        if (this.stage3d && this.stage3d.parts) {
+          this.stage3d.parts = [];
+        }
+      },
+      // Direct access for automated playtest agents to inspect entity positions
+      getWorldEntities: () => {
+        if (this.mode === '0d') {
+          return {
+            player: { x: this.stage0d.x, y: this.stage0d.y },
+            drops: this.stage0d.drops.map((d) => ({ x: d.x, y: d.y, color: d.color })),
+            enemies: this.stage0d.enemies.map((e) => ({ x: e.x, y: e.y, type: e.type })),
+          };
+        }
+        if (this.mode === '1d' && this.stage1d) return this.stage1d.getEntities();
+        if (this.mode === '2d' && this.stage2d) return this.stage2d.getEntities();
+        if (this.mode === '3d' && this.stage3d) return this.stage3d.getEntities();
+        return {};
+      },
+    };
+  }
+
+  _loop(ts) {
+    const rawDt = Math.min(0.1, (ts - this.lastTs) / 1000);
+    this.lastTs = ts;
+
+    // FPS tracking
+    this.frameCount++;
+    this.fpsTimer += rawDt;
+    if (this.fpsTimer >= 0.5) {
+      this.fps = this.frameCount / this.fpsTimer;
+      this.fpsSamples.push(Math.round(this.fps));
+      if (this.fpsSamples.length > 60) this.fpsSamples.shift();
+      this.frameCount = 0;
+      this.fpsTimer = 0;
+    }
+
+    if (!this.paused) {
+      this.accum += rawDt;
+      while (this.accum >= this.FIXED_DT) {
+        this._fixedUpdate(this.FIXED_DT);
+        this.accum -= this.FIXED_DT;
+      }
+    }
+
+    this._render();
+    if (this.firstFrameRenderedAt === null) {
+      this.firstFrameRenderedAt = performance.now();
+    }
+
+    requestAnimationFrame((nextTs) => this._loop(nextTs));
+  }
+
+  _fixedUpdate(dt) {
+    this.blinkPhase += dt * 0.35;
+    if (this.eyeExprTimer > 0) {
+      this.eyeExprTimer -= dt;
+      if (this.eyeExprTimer <= 0) this.eyeExpression = 'idle';
+    }
+    if (this.flashTimer > 0) this.flashTimer = Math.max(0, this.flashTimer - dt);
+    if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    if (this.bgHiddenTimer > 0) this.bgHiddenTimer = Math.max(0, this.bgHiddenTimer - dt);
+
+    if (this.mode === 'ready') {
+      this.stage0d.updateReady(dt);
+      this._clearOneShotInputs();
+      return;
+    }
+
+    if (this.mode === 'result') {
+      if (this.resultReadyTimer > 0) {
+        this.resultReadyTimer = Math.max(0, this.resultReadyTimer - dt);
+        const btnRestart = document.getElementById('btn-restart');
+        if (btnRestart) {
+          if (this.resultReadyTimer <= 0) {
+            btnRestart.disabled = false;
+            btnRestart.textContent = 'R · 다시 시작';
+          } else {
+            btnRestart.textContent = `${Math.ceil(this.resultReadyTimer)}초 후 재시작...`;
+          }
+        }
+      }
+      this._clearOneShotInputs();
+      return;
+    }
+
+    // Active run timer
+    this.timeMs += dt * 1000;
+    this.audio.update(dt);
+    this.hud.updateToasts(dt, this.timeMs / 1000);
+
+    // Hitstop pauses simulation briefly for tactile impact
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      this.particles.update(dt * 0.35);
+      this._clearOneShotInputs();
+      return;
+    }
+
+    const simDt = this.slowmoTimer > 0 ? dt * 0.35 : dt;
+    if (this.slowmoTimer > 0) this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
+
+    if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - simDt);
+    if (this.comboTimer > 0) {
+      this.comboTimer -= simDt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+
+    if (this.mode === '0d') {
+      this.stage0d.update(simDt, this.input);
+    } else if (this.mode === '1d' && this.stage1d) {
+      this.stage1d.update(simDt, this.input);
+    } else if (this.mode === '2d' && this.stage2d) {
+      this.stage2d.update(simDt, this.input);
+    } else if (this.mode === 'fold' && this.fold3d) {
+      this.fold3d.update(dt);
+    } else if (this.mode === '3d' && this.stage3d) {
+      this.stage3d.update(simDt, this.input);
+    }
+
+    this.particles.update(simDt);
+    this._syncHud();
+    this._clearOneShotInputs();
+  }
+
+  _clearOneShotInputs() {
+    this.input.spacePressed = false;
+    this.input.fPressed = false;
+    this.input.shiftPressed = false;
+    this.input.mouseClickQuick = false;
+    this.input.mousePressed = false;
+    this.input.rightPressed = false;
+    this.input.rightDragX = 0;
+    this.input.rightDragY = 0;
+  }
+
+  _syncHud() {
+    let stageInfo = { gaugeText: '0/0', dimLabel: this.reachedDimension, hint: '' };
+    if (this.mode === '0d') stageInfo = this.stage0d.getHudInfo();
+    else if (this.mode === '1d' && this.stage1d) stageInfo = this.stage1d.getHudInfo();
+    else if (this.mode === '2d' && this.stage2d) stageInfo = this.stage2d.getHudInfo();
+    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: '종이가 접힌다' };
+    else if (this.mode === '3d' && this.stage3d) stageInfo = this.stage3d.getHudInfo();
+
+    this.hud.sync({
+      timeMs: this.timeMs,
+      score: this.score,
+      multiplier: this.multiplier,
+      ink: this.ink,
+      gaugeText: stageInfo.gaugeText,
+      dimLabel: stageInfo.dimLabel,
+      dropsByColor: this.dropsByColor,
+      selectedColor: this.selectedColor,
+      quills: this.quills,
+      facesCount: this.collectedFaces.length,
+      generation: this.generation,
+      completeness: this.completeness,
+      partsRemaining: this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,
+      hint: stageInfo.hint,
+    });
+  }
+
+  _render() {
+    const ctx = this.ctx;
+    ctx.save();
+
+    if (this.shakeTimer > 0) {
+      const s = this.shakeMag * (this.shakeTimer / 0.22);
+      ctx.translate((Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2);
+    }
+
+    // Paper canvas base (or temporary black during 2D layer Easter Egg)
+    if (this.bgHiddenTimer > 0) {
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillRect(0, 0, this.W, this.H);
+    } else if (this.mode !== 'fold' && this.mode !== '3d') {
+      ctx.drawImage(this.paperBg, 0, 0);
+    }
+
+    if (this.mode === 'ready') {
+      this.stage0d.renderReady(ctx);
+    } else if (this.mode === '0d') {
+      this.stage0d.render(ctx);
+    } else if (this.mode === '1d' && this.stage1d) {
+      this.stage1d.render(ctx);
+    } else if (this.mode === '2d' && this.stage2d) {
+      this.stage2d.render(ctx);
+    } else if (this.mode === 'fold' && this.fold3d) {
+      this.fold3d.render(ctx);
+    } else if (this.mode === '3d' && this.stage3d) {
+      this.stage3d.render(ctx);
+    }
+
+    if (this.mode !== 'ready' && this.mode !== 'fold') {
+      this.particles.render(ctx);
+    }
+
+    // Visual flash cue (< 0.4s, single flash for photosensitive safety §5.4)
+    if (this.flashTimer > 0) {
+      ctx.save();
+      ctx.fillStyle = this.flashColor;
+      ctx.globalAlpha = Math.min(0.32, this.flashTimer * 1.4);
+      ctx.fillRect(0, 0, this.W, this.H);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+}

@@ -1,0 +1,1115 @@
+import {
+  PALETTE,
+  pickDropColor,
+  drawDropShape,
+  drawWobbleLine,
+  getElementHex,
+  clamp,
+} from './rng.js';
+
+function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+  const rX = bx - ax;
+  const rY = by - ay;
+  const sX = dx - cx;
+  const sY = dy - cy;
+  const denom = rX * sY - rY * sX;
+  if (Math.abs(denom) < 1e-6) return null;
+  const u = ((cx - ax) * rY - (cy - ay) * rX) / denom;
+  const t = ((cx - ax) * sY - (cy - ay) * sX) / denom;
+  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+    return { x: ax + t * rX, y: ay + t * rY };
+  }
+  return null;
+}
+
+function polygonAreaAndCentroid(pts) {
+  let area2 = 0;
+  let cx = 0;
+  let cy = 0;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const cross = a.x * b.y - b.x * a.y;
+    area2 += cross;
+    cx += (a.x + b.x) * cross;
+    cy += (a.y + b.y) * cross;
+  }
+  const area = Math.abs(area2) * 0.5;
+  if (Math.abs(area2) < 1e-4) {
+    let sx = 0, sy = 0;
+    for (const p of pts) { sx += p.x; sy += p.y; }
+    return { area: 0, cx: sx / n, cy: sy / n };
+  }
+  return { area, cx: cx / (3 * area2), cy: cy / (3 * area2) };
+}
+
+function pointInPolygon(px, py, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y;
+    const xj = pts[j].x, yj = pts[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function simplifyPolygon(pts, maxVerts = 8) {
+  if (pts.length <= maxVerts) return pts.map((p) => ({ x: p.x, y: p.y }));
+  const step = pts.length / maxVerts;
+  const out = [];
+  for (let i = 0; i < maxVerts; i++) {
+    const p = pts[Math.floor(i * step)];
+    out.push({ x: p.x, y: p.y });
+  }
+  return out;
+}
+
+function distToWall(px, py, w) {
+  const dx = w.x2 - w.x1;
+  const dy = w.y2 - w.y1;
+  const lenSq = dx * dx + dy * dy || 1;
+  const t = clamp(((px - w.x1) * dx + (py - w.y1) * dy) / lenSq, 0, 1);
+  const cx = w.x1 + t * dx;
+  const cy = w.y1 + t * dy;
+  return { dist: Math.hypot(px - cx, py - cy), cx, cy };
+}
+
+export class Stage2D {
+  constructor(game) {
+    this.game = game;
+    this.b = game.balance.d2;
+    this.compB = game.balance.completeness;
+    this.W = game.balance.common.WORLD_W;
+    this.H = game.balance.common.WORLD_H;
+
+    this.x = this.W / 2;
+    this.y = this.H / 2;
+    this.vx = 0;
+    this.vy = 0;
+    this.angle = -Math.PI / 2;
+    this.facingX = 1;
+    this.facingY = 0;
+
+    // Rolling cadence (3-beat triangle)
+    this.rollPhase = 0;
+    this.rollLockTimer = 0;
+    this.rollDirX = 1;
+    this.rollDirY = 0;
+    this.squashTimer = 0;
+
+    // Lunge (Space / Left click)
+    this.lungeTimer = 0;
+    this.lungeCd = 0;
+    this.lungeDirX = 1;
+    this.lungeDirY = 0;
+    this.lungePierceLeft = 1;
+    this.afterimages = [];
+
+    // Quill abilities (optional)
+    this.slashCd = 0;
+    this.slashes = [];
+    this.ward = null;
+    this.quillCutCd = 0;
+
+    // Trail & closed faces
+    this.trail = []; // [{ x, y, age }]
+    this.trailLen = 0;
+    this.closedPolys = []; // visual rendered faces on the graph paper
+
+    // Enemies, bullets, field drops
+    this.enemies = [];
+    this.bullets = [];
+    this.drops = [];
+    this.watcherCount = 0;
+    this.grayCount = 0;
+    this.dropSpawnTimer = 2.0;
+
+    this.elapsed = 0;
+    this.lastFaceAt = 0;
+    this.redDotActive = false;
+    this.done = false;
+  }
+
+  enter(startX, startY) {
+    this.x = clamp(startX || this.W / 2, 120, this.W - 120);
+    this.y = clamp(startY || this.H / 2, 120, this.H - 120);
+    this.vx = 0;
+    this.vy = 0;
+    this.angle = -Math.PI / 2;
+    this.facingX = 1;
+    this.facingY = 0;
+    this.rollPhase = 0;
+    this.rollLockTimer = 0;
+    this.squashTimer = 0;
+    this.lungeTimer = 0;
+    this.lungeCd = 0;
+    this.afterimages = [];
+    this.slashCd = 0;
+    this.slashes = [];
+    this.ward = null;
+    this.quillCutCd = 0;
+    this.trail = [{ x: this.x, y: this.y, age: 0 }];
+    this.trailLen = 0;
+    this.closedPolys = [];
+    this.enemies = [];
+    this.bullets = [];
+    this.drops = [];
+    this.watcherCount = 0;
+    this.grayCount = 0;
+    this.dropSpawnTimer = 1.5;
+    this.elapsed = 0;
+    this.lastFaceAt = 0;
+    this.redDotActive = false;
+    this.done = false;
+
+    this.game.generation = 1;
+    this.game.completeness = 0;
+    this.game.traits.add('pierce');
+    this.game.ensureValidSelectedColor();
+    this.game.hud.setFrame('photoshop', 'CANVAS_2D.PSD');
+    this.game.hud.queueToast(
+      'face',
+      '면 — 굴러서 궤적을 닫으면 채워집니다',
+      this.game.timeMs / 1000,
+      this.game.audio,
+    );
+
+    // Seed 5 field drops on the graph paper + 2 initial gray dots so the arena feels alive
+    for (let i = 0; i < 5; i++) this._spawnFieldDrop();
+    this._spawnGrayDot();
+    this._spawnGrayDot();
+  }
+
+  _spawnFieldDrop() {
+    const x = 90 + this.game.rand() * (this.W - 180);
+    const y = 80 + this.game.rand() * (this.H - 160);
+    this.drops.push({
+      x, y,
+      color: pickDropColor(this.game.rand, this.game.balance.d0.P0_DROP_MIX),
+    });
+  }
+
+  _spawnWatcher() {
+    const pos = this.watcherCount === 0
+      ? { x: 220, y: 520 }
+      : { x: 920, y: 180 };
+    this.watcherCount++;
+    this.enemies.push({
+      type: 'watcher',
+      x: pos.x,
+      y: pos.y,
+      r: 22,
+      coneAngle: this.game.rand() * Math.PI * 2,
+      coneSpeed: 0.75,
+      coneSpread: 0.42,
+      coneLen: 260,
+      telegraph: 0,
+      cooldown: 0,
+    });
+  }
+
+  _spawnGrayDot() {
+    this.grayCount++;
+    const x = this.x > this.W / 2 ? 140 + this.game.rand() * 240 : this.W - 380 + this.game.rand() * 240;
+    const y = 120 + this.game.rand() * (this.H - 240);
+    this.enemies.push({
+      type: 'gray',
+      x, y,
+      r: 12,
+      stuck: false,
+      offX: 0,
+      offY: 0,
+    });
+  }
+
+  update(dt, input) {
+    if (this.done) return;
+    this.elapsed += dt;
+    if (this.lungeCd > 0) this.lungeCd = Math.max(0, this.lungeCd - dt);
+    if (this.slashCd > 0) this.slashCd = Math.max(0, this.slashCd - dt);
+    if (this.quillCutCd > 0) this.quillCutCd = Math.max(0, this.quillCutCd - dt);
+    if (this.squashTimer > 0) this.squashTimer = Math.max(0, this.squashTimer - dt);
+
+    // Gentle 2D completeness decay (§8.4: 0.2/s) without dropping below gen floor
+    const genFloor = this.game.generation >= 4 ? 48 : this.game.generation >= 3 ? 24 : this.game.generation >= 2 ? 10 : 0;
+    if (this.game.completeness > genFloor && !this.redDotActive) {
+      this.game.completeness = Math.max(genFloor, this.game.completeness - this.b.P2_DECAY * dt);
+    }
+
+    // Staggered 2D enemy spawns (§8.6)
+    if (this.watcherCount === 0 && this.elapsed >= 5) this._spawnWatcher();
+    if (this.watcherCount === 1 && this.elapsed >= 30) this._spawnWatcher();
+    if (this.enemies.filter((e) => e.type === 'gray').length < 3 && this.elapsed >= 15 && Math.random() < dt * 0.25) {
+      this._spawnGrayDot();
+    }
+
+    // Periodic drop replenishment
+    this.dropSpawnTimer -= dt;
+    if (this.dropSpawnTimer <= 0) {
+      this.dropSpawnTimer = 3.2;
+      if (this.drops.length < 7) this._spawnFieldDrop();
+    }
+
+    // Input direction (8-dir)
+    let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    let iy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+    if (ix !== 0 || iy !== 0) {
+      const l = Math.hypot(ix, iy);
+      ix /= l;
+      iy /= l;
+    }
+
+    // Roll momentum lock (0.06s on vertex land, §3.7.1 & §8.4)
+    if (this.rollLockTimer > 0) {
+      this.rollLockTimer = Math.max(0, this.rollLockTimer - dt);
+      ix = this.rollDirX;
+      iy = this.rollDirY;
+    } else if (ix !== 0 || iy !== 0) {
+      this.rollDirX = ix;
+      this.rollDirY = iy;
+      this.facingX = ix;
+      this.facingY = iy;
+    }
+
+    // Triangle Lunge: Space or Left Click (§3.7.3, §8.4)
+    if (this.lungeCd <= 0 && this.lungeTimer <= 0 && (input.spacePressed || input.mousePressed)) {
+      this.lungeTimer = this.b.P2_LUNGE_S;
+      this.lungeCd = this.b.P2_LUNGE_CD;
+      this.lungePierceLeft = 1;
+      if (input.mousePressed) {
+        const dx = input.mouseX - this.x;
+        const dy = input.mouseY - this.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 8) {
+          this.lungeDirX = dx / d;
+          this.lungeDirY = dy / d;
+        } else {
+          this.lungeDirX = this.facingX;
+          this.lungeDirY = this.facingY;
+        }
+      } else {
+        this.lungeDirX = ix !== 0 || iy !== 0 ? ix : this.facingX;
+        this.lungeDirY = ix !== 0 || iy !== 0 ? iy : this.facingY;
+      }
+      this.angle = Math.atan2(this.lungeDirY, this.lungeDirX);
+      this.game.audio.playLunge();
+      this.game.eyeExpression = 'dash';
+      this.game.eyeExprTimer = 0.25;
+      this.game.particles.burst(this.x, this.y, 7, this.game.selectedColor, 130, 'scrap', 0.28);
+    }
+
+    // Optional Quill abilities (§3.7.4, §3.9.2)
+    // F: Slash (2 quills, 300x40 beam)
+    if (input.fPressed && this.slashCd <= 0 && this.game.quills >= this.b.P2_SLASH_COST) {
+      this._doSlash();
+    }
+    // Q: Ward (1 quill, 3s absorbs 3 bullets / 6 if cobalt)
+    if (input.q && !this.ward && this.game.quills >= this.b.P2_WARD_COST) {
+      if (this.game.spendQuills(this.b.P2_WARD_COST)) {
+        this.game.traits.add('ward');
+        this.ward = {
+          x: this.x,
+          y: this.y,
+          r: 58,
+          life: this.b.P2_WARD_S,
+          absorbLeft: this.game.selectedColor === 'cobalt' ? this.b.P2_WARD_ABSORB_COBALT : this.b.P2_WARD_ABSORB,
+          color: this.game.selectedColor,
+        };
+        this.game.particles.ring(this.x, this.y, 58, this.game.selectedColor, 0.35);
+      }
+    }
+    // Right Click: Far-Close (1 quill, connects open trail up to 400px)
+    if (input.rightPressed && this.game.quills >= this.b.P2_FARCLOSE_COST) {
+      this._tryFarClose();
+    }
+
+    // Calculate speed (Gray dots attached slow player 15% each)
+    const attachedGrays = this.enemies.filter((e) => e.type === 'gray' && e.stuck).length;
+    const weightMult = Math.max(0.55, 1 - attachedGrays * 0.15);
+
+    const prevX = this.x;
+    const prevY = this.y;
+
+    if (this.lungeTimer > 0) {
+      this.lungeTimer = Math.max(0, this.lungeTimer - dt);
+      this.vx = this.lungeDirX * this.b.P2_LUNGE_SPEED;
+      this.vy = this.lungeDirY * this.b.P2_LUNGE_SPEED;
+      this.afterimages.push({ x: this.x, y: this.y, angle: this.angle, life: 0.18, maxLife: 0.18 });
+      if (this.afterimages.length > 5) this.afterimages.shift();
+    } else if (ix !== 0 || iy !== 0) {
+      this.vx = ix * this.b.P2_TRI_SPEED * weightMult;
+      this.vy = iy * this.b.P2_TRI_SPEED * weightMult;
+
+      // 3-beat rolling rotation (§3.7.1: P2_ROLL_DPS ~ 5.7 rad/s)
+      const sign = ix >= 0 ? 1 : -1;
+      const dRot = this.b.P2_ROLL_DPS * weightMult * dt;
+      this.angle += sign * dRot;
+      this.rollPhase += dRot;
+      const beatStep = (Math.PI * 2) / 3;
+      if (this.rollPhase >= beatStep) {
+        this.rollPhase -= beatStep;
+        this.rollLockTimer = this.b.P2_ROLL_LOCK_S;
+        this.squashTimer = 0.09;
+        this.game.audio.playRollBeat();
+        this.game.particles.burst(this.x, this.y + 10, 2, 'pencil', 45, 'dot', 0.22);
+      }
+    } else {
+      this.vx *= Math.exp(-16 * dt);
+      this.vy *= Math.exp(-16 * dt);
+    }
+
+    this.x = clamp(this.x + this.vx * dt, 44, this.W - 44);
+    this.y = clamp(this.y + this.vy * dt, 46, this.H - 48);
+
+    // Smooth wall collision & auto-pushout (no damage, §3.4 & §8.6)
+    const wallR = this.b.P2_TRI_R * 0.72;
+    for (const w of this.b.P2_WALLS) {
+      const hit = distToWall(this.x, this.y, w);
+      if (hit.dist < wallR) {
+        const push = wallR - hit.dist + 1;
+        const dx = this.x - hit.cx;
+        const dy = this.y - hit.cy;
+        const d = Math.hypot(dx, dy) || 1;
+        this.x = clamp(this.x + (dx / d) * push, 44, this.W - 44);
+        this.y = clamp(this.y + (dy / d) * push, 46, this.H - 48);
+      }
+    }
+
+    // Update trail & detect face closing!
+    this._updateTrailAndClose(dt, prevX, prevY);
+
+    // Update afterimages, slashes, ward
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      this.afterimages[i].life -= dt;
+      if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
+    }
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      this.slashes[i].life -= dt;
+      if (this.slashes[i].life <= 0) this.slashes.splice(i, 1);
+    }
+    if (this.ward) {
+      this.ward.life -= dt;
+      if (this.ward.life <= 0 || this.ward.absorbLeft <= 0) this.ward = null;
+    }
+
+    // Update drops, enemies, bullets
+    this._updateDrops();
+    this._updateEnemies(dt);
+    this._updateBullets(dt);
+
+    // Check Vermilion Dot activation & contact (§3.8)
+    if (!this.redDotActive && this.game.completeness >= this.b.P2_PROTOTYPE_RED_DOT_COMPLETE) {
+      this.redDotActive = true;
+      const rd = this.b.P2_RED_DOT_POS;
+      this.game.particles.ring(rd.x, rd.y, 120, 'vermilion', 0.65);
+      this.game.hud.queueToast('reddot', '주홍점이 열렸다 — 우상단 주홍점에 닿아라', this.game.timeMs / 1000, this.game.audio);
+    }
+
+    if (this.redDotActive) {
+      const rd = this.b.P2_RED_DOT_POS;
+      if (Math.hypot(this.x - rd.x, this.y - rd.y) <= this.b.P2_TRI_R + 18) {
+        this.done = true;
+        this.game.audio.playEvolve('A5');
+        this.game.on2DComplete();
+        return;
+      }
+    }
+
+    this.game.eyeX = this.x;
+    this.game.eyeY = this.y;
+  }
+
+  _updateTrailAndClose(dt, prevX, prevY) {
+    // Age existing trail points (5s life, §8.4)
+    for (let i = 0; i < this.trail.length; i++) {
+      this.trail[i].age += dt;
+    }
+    while (this.trail.length > 2 && this.trail[0].age > this.b.P2_TRAIL_LIFE) {
+      const p0 = this.trail.shift();
+      this.trailLen = Math.max(0, this.trailLen - Math.hypot(this.trail[0].x - p0.x, this.trail[0].y - p0.y));
+    }
+
+    const last = this.trail[this.trail.length - 1];
+    const stepDist = last ? Math.hypot(this.x - last.x, this.y - last.y) : 999;
+    if (stepDist < 12) return;
+
+    const newPt = { x: this.x, y: this.y, age: 0 };
+    if (last) {
+      this.trailLen += stepDist;
+      // Enforce max trail length 2400px (§8.4)
+      while (this.trail.length > 2 && this.trailLen > this.b.P2_TRAIL_MAX) {
+        const p0 = this.trail.shift();
+        this.trailLen = Math.max(0, this.trailLen - Math.hypot(this.trail[0].x - p0.x, this.trail[0].y - p0.y));
+      }
+
+      // 1) Check exact segment self-intersection against older trail segments
+      const n = this.trail.length;
+      if (n >= 5) {
+        for (let i = 0; i < n - 3; i++) {
+          const hit = segIntersect(
+            last.x, last.y, newPt.x, newPt.y,
+            this.trail[i].x, this.trail[i].y, this.trail[i + 1].x, this.trail[i + 1].y,
+          );
+          if (hit) {
+            const loop = [hit, ...this.trail.slice(i + 1)];
+            if (this._tryCommitFace(loop)) {
+              this.trail = [{ x: this.x, y: this.y, age: 0 }];
+              this.trailLen = 0;
+              return;
+            }
+          }
+        }
+
+        // 2) Endpoint auto-snap within P2_CLOSE_SNAP (40px, §3.7.2 & §8.4)
+        for (let i = 0; i < n - 5; i++) {
+          if (Math.hypot(newPt.x - this.trail[i].x, newPt.y - this.trail[i].y) <= this.b.P2_CLOSE_SNAP) {
+            const loop = [...this.trail.slice(i), newPt];
+            if (this._tryCommitFace(loop)) {
+              this.trail = [{ x: this.x, y: this.y, age: 0 }];
+              this.trailLen = 0;
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    this.trail.push(newPt);
+  }
+
+  _tryFarClose() {
+    if (this.trail.length < 5) return false;
+    // Find earliest trail point within P2_FARCLOSE_MAX (400px) that yields a valid face >= 4000px²
+    const cur = { x: this.x, y: this.y };
+    for (let i = 0; i < this.trail.length - 4; i++) {
+      const p = this.trail[i];
+      if (Math.hypot(cur.x - p.x, cur.y - p.y) <= this.b.P2_FARCLOSE_MAX) {
+        const loop = [...this.trail.slice(i), cur];
+        const { area } = polygonAreaAndCentroid(loop);
+        if (area >= this.b.P2_CLOSE_MIN) {
+          if (this.game.spendQuills(this.b.P2_FARCLOSE_COST)) {
+            this._tryCommitFace(loop);
+            this.trail = [{ x: this.x, y: this.y, age: 0 }];
+            this.trailLen = 0;
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  _tryCommitFace(loopPts) {
+    if (loopPts.length < 3) return false;
+    const { area, cx, cy } = polygonAreaAndCentroid(loopPts);
+    if (area < this.b.P2_CLOSE_MIN) return false;
+
+    const effArea = Math.min(area, this.b.P2_CLOSE_MAX);
+    const simplePts = simplifyPolygon(loopPts, 8);
+
+    // Determine fill color & spend drops if available (0 drops STILL allows closing! §9.1 #13)
+    const desiredCost = effArea > this.b.P2_PAINT_LARGE_AREA ? this.b.P2_PAINT_COST_LARGE : this.b.P2_PAINT_COST;
+    let faceColor = 'ink';
+    if ((this.game.dropsByColor[this.game.selectedColor] || 0) > 0) {
+      faceColor = this.game.selectedColor;
+      this.game.dropsByColor[faceColor] = Math.max(0, this.game.dropsByColor[faceColor] - desiredCost);
+      this.game.ensureValidSelectedColor();
+    } else if (this.game.totalDropsRemaining > 0) {
+      this.game.ensureValidSelectedColor();
+      faceColor = this.game.selectedColor;
+      this.game.dropsByColor[faceColor] = Math.max(0, this.game.dropsByColor[faceColor] - desiredCost);
+      this.game.ensureValidSelectedColor();
+    }
+
+    // Score formula (§3.7.2 & §6.1): floor(area / 100) * 3 * multiplier
+    this.game.addCombo(3);
+    const facePts = Math.round(Math.floor(effArea / 100) * 3 * this.game.multiplier);
+    this.game.score += facePts;
+    this.game.scoreBreakdown.faces += facePts;
+    this.game.completeness = clamp(this.game.completeness + this.compB.COMPLETE_PER_CLOSE, 0, 100);
+    this.game.addQuills(this.b.P2_QUILL_FROM_CLOSE);
+
+    this.game.facesTotal += 1;
+    this.game.facesByColor[faceColor] = (this.game.facesByColor[faceColor] || 0) + 1;
+    if (this.game.firstFaceCloseMs === null) {
+      this.game.firstFaceCloseMs = this.game.timeMs;
+    }
+
+    // Every 3 closed faces -> +1 Ink up to INK_MAX (§3.7.2)
+    if (this.game.facesTotal % 3 === 0 && this.game.ink < this.game.balance.common.INK_MAX) {
+      this.game.ink += 1;
+    }
+    // Every 5 closed faces -> +1 Vertex (§8.6)
+    if (this.game.facesTotal % 5 === 0) {
+      this.game.addVertex(cx, cy);
+    }
+
+    // Tier for 3D handoff (§3.9.3 & §7.2)
+    const tier = effArea < 15000 ? 'shield' : effArea <= 30000 ? 'dart' : 'popup';
+    const faceRecord = {
+      id: `f${this.game.facesTotal}`,
+      areaPx2: Math.round(effArea),
+      elementColor: faceColor,
+      vertices: simplePts.length,
+      closedAtMs: Math.round(this.game.timeMs),
+      pos: { x: Math.round(cx), y: Math.round(cy) },
+      tier,
+      points: simplePts, // kept for artwork archive rendering
+    };
+    this.game.collectedFaces.unshift(faceRecord);
+    if (this.game.collectedFaces.length > this.b.P2_FACE_CAP) {
+      this.game.collectedFaces.length = this.b.P2_FACE_CAP;
+    }
+
+    // Visual polygon retained on graph paper
+    this.closedPolys.push({
+      pts: simplePts,
+      color: faceColor,
+      cx, cy,
+      flash: 0.35,
+      gen: this.game.generation,
+    });
+    if (this.closedPolys.length > 16) this.closedPolys.shift();
+
+    // Consume all enemies inside polygon (plus attached gray dots!)
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      const inside = pointInPolygon(e.x, e.y, loopPts) ||
+        (e.type === 'gray' && e.stuck) ||
+        (faceColor === 'vermilion' && Math.hypot(e.x - cx, e.y - cy) <= 80 + Math.sqrt(effArea) * 0.4);
+      if (inside) {
+        this.enemies.splice(i, 1);
+        this.game.addEnemyScore(e.x, e.y);
+        this.game.particles.burst(e.x, e.y, 10, faceColor, 160, 'scrap', 0.45);
+      }
+    }
+
+    // Absorb all drops inside polygon (and 120px extra if ochre!)
+    const extraPull = faceColor === 'ochre' ? 120 : 0;
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      if (pointInPolygon(d.x, d.y, loopPts) || (extraPull > 0 && Math.hypot(d.x - cx, d.y - cy) <= extraPull + 60)) {
+        this.drops.splice(i, 1);
+        this.game.collectInkDrop(d.color, d.x, d.y);
+      }
+    }
+
+    // Cobalt clears nearby enemy bullets (§2.5)
+    if (faceColor === 'cobalt') {
+      for (let i = this.bullets.length - 1; i >= 0; i--) {
+        if (Math.hypot(this.bullets[i].x - cx, this.bullets[i].y - cy) <= 160) {
+          this.bullets.splice(i, 1);
+        }
+      }
+    }
+
+    // Graphic Generation upgrade (at most +1 generation per closed face per §4.2)
+    this._checkGenerationUpgrade(cx, cy);
+
+    this.lastFaceAt = this.elapsed;
+    this.game.audio.playFaceClose(effArea >= 20000);
+    this.game.particles.burst(cx, cy, 22, faceColor, 180, 'scrap', 0.5);
+    this.game.particles.ring(cx, cy, Math.min(200, Math.sqrt(effArea) * 0.8), faceColor, 0.45);
+    this.game.particles.floatText(cx, cy, `+${facePts}`, faceColor, 0.9);
+    this.game.flashTimer = 0.14;
+    this.game.flashColor = PALETTE.paper;
+    return true;
+  }
+
+  _checkGenerationUpgrade(cx, cy) {
+    const f = this.game.facesTotal;
+    if (this.game.generation === 1 && f >= this.b.P2_GEN2) {
+      this.game.generation = 2;
+      this.game.triggerEvolution('E5', null, cx, cy);
+    } else if (this.game.generation === 2 && f >= this.b.P2_GEN3) {
+      this.game.generation = 3;
+      this.game.triggerEvolution('G5', null, cx, cy);
+      this.game.hud.queueToast('colorpencil', '색연필 — 닫은 면이 색종이 파츠가 됩니다', this.game.timeMs / 1000, this.game.audio);
+    } else if (this.game.generation === 3 && f >= this.b.P2_GEN4) {
+      this.game.generation = 4;
+      this.game.triggerEvolution('A5', null, cx, cy);
+      this.game.hud.queueToast('layer', '레이어 — 페이퍼컷 그림자가 켜졌습니다', this.game.timeMs / 1000, this.game.audio);
+    }
+  }
+
+  _doSlash() {
+    if (!this.game.spendQuills(this.b.P2_SLASH_COST)) return;
+    this.slashCd = this.b.P2_SLASH_CD;
+    this.game.traits.add('slash');
+    const dirX = this.facingX;
+    const dirY = this.facingY;
+    const x2 = this.x + dirX * this.b.P2_SLASH_RANGE;
+    const y2 = this.y + dirY * this.b.P2_SLASH_RANGE;
+    this.slashes.push({ x1: this.x, y1: this.y, x2, y2, life: 0.22, color: this.game.selectedColor });
+    this.game.audio.playCut();
+
+    // Damage enemies in 300x40 beam
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      const hit = distToWall(e.x, e.y, { x1: this.x, y1: this.y, x2, y2 });
+      if (hit.dist <= this.b.P2_SLASH_WIDTH * 0.5 + e.r) {
+        this.enemies.splice(i, 1);
+        this.game.addEnemyScore(e.x, e.y);
+        this.game.particles.burst(e.x, e.y, 10, this.game.selectedColor, 150, 'scrap', 0.35);
+      }
+    }
+  }
+
+  _updateDrops() {
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      if (Math.hypot(d.x - this.x, d.y - this.y) <= this.b.P2_TRI_R + 6) {
+        this.drops.splice(i, 1);
+        this.game.collectInkDrop(d.color, d.x, d.y);
+      }
+    }
+  }
+
+  _updateEnemies(dt) {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+
+      // Lunge pierce hit
+      if (this.lungeTimer > 0 && this.lungePierceLeft > 0 &&
+          Math.hypot(e.x - this.x, e.y - this.y) <= this.b.P2_TRI_R + e.r) {
+        this.lungePierceLeft--;
+        this.enemies.splice(i, 1);
+        this.game.addEnemyScore(e.x, e.y);
+        this.game.particles.burst(e.x, e.y, 10, 'ink', 150, 'scrap', 0.35);
+        if (this.quillCutCd <= 0) {
+          this.game.addQuills(this.b.P2_QUILL_FROM_CUT);
+          this.quillCutCd = this.b.P2_QUILL_CUT_CD;
+        }
+        continue;
+      }
+
+      if (e.type === 'watcher') {
+        if (e.cooldown > 0) e.cooldown = Math.max(0, e.cooldown - dt);
+        const dx = this.x - e.x;
+        const dy = this.y - e.y;
+        const dist = Math.hypot(dx, dy);
+        const angleToPlayer = Math.atan2(dy, dx);
+        let diff = angleToPlayer - e.coneAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        const inCone = dist < e.coneLen && Math.abs(diff) < e.coneSpread;
+        if (inCone && e.cooldown <= 0) {
+          e.telegraph += dt;
+          if (e.telegraph >= 0.8) {
+            e.telegraph = 0;
+            e.cooldown = 2.0;
+            for (const spread of [-0.22, 0, 0.22]) {
+              const a = angleToPlayer + spread;
+              this.bullets.push({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * 280,
+                vy: Math.sin(a) * 280,
+                r: 5,
+                life: 3.5,
+              });
+            }
+          }
+        } else {
+          e.telegraph = Math.max(0, e.telegraph - dt * 2);
+          e.coneAngle += e.coneSpeed * dt;
+        }
+      } else if (e.type === 'gray') {
+        if (e.stuck) {
+          e.x = this.x + e.offX;
+          e.y = this.y + e.offY;
+        } else {
+          const dx = this.x - e.x;
+          const dy = this.y - e.y;
+          const d = Math.hypot(dx, dy) || 1;
+          e.x += (dx / d) * 68 * dt;
+          e.y += (dy / d) * 68 * dt;
+          if (d < this.b.P2_TRI_R + e.r * 0.5) {
+            e.stuck = true;
+            const a = this.game.rand() * Math.PI * 2;
+            e.offX = Math.cos(a) * (this.b.P2_TRI_R * 0.7);
+            e.offY = Math.sin(a) * (this.b.P2_TRI_R * 0.7);
+          }
+        }
+      }
+    }
+  }
+
+  _updateBullets(dt) {
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.life -= dt;
+      if (b.life <= 0 || b.x < 20 || b.x > this.W - 20 || b.y < 20 || b.y > this.H - 20) {
+        this.bullets.splice(i, 1);
+        continue;
+      }
+
+      // Ward absorbs bullets & refunds +1 drop (§3.7.4)
+      if (this.ward && Math.hypot(b.x - this.ward.x, b.y - this.ward.y) <= this.ward.r) {
+        this.bullets.splice(i, 1);
+        this.ward.absorbLeft--;
+        this.game.addDropToInventory(this.ward.color, 1);
+        this.game.particles.burst(b.x, b.y, 4, this.ward.color, 80, 'dot', 0.25);
+        continue;
+      }
+
+      // Only the center 6px eye hurtbox takes damage (§0.1, §8.4)!
+      if (Math.hypot(b.x - this.x, b.y - this.y) <= this.b.P2_EYE_R + b.r) {
+        this.bullets.splice(i, 1);
+        this.game.damageEye(this.x, this.y, () => {
+          this.game.completeness = Math.max(0, this.game.completeness + this.compB.COMPLETE_HIT);
+        });
+      }
+    }
+  }
+
+  getHudInfo() {
+    let hint = 'WASD 구르기 · 원을 그려 면 닫기 · Space 찌르기';
+    if (this.redDotActive) {
+      hint = '우상단 주홍점에 닿아 3D로!';
+    } else if (this.elapsed - this.lastFaceAt > 14) {
+      hint = '궤적이 겹치게 한 바퀴 굴러 면을 닫아라';
+    }
+    return {
+      gaugeText: `${Math.floor(this.game.completeness)}%`,
+      dimLabel: `2D · 삼각 (G${this.game.generation})`,
+      hint,
+    };
+  }
+
+  getDebug() {
+    return {
+      x: Math.round(this.x),
+      y: Math.round(this.y),
+      angle: Number(this.angle.toFixed(2)),
+      trailPts: this.trail.length,
+      closedFaces: this.game.facesTotal,
+      completeness: Math.round(this.game.completeness),
+      generation: this.game.generation,
+      redDotActive: this.redDotActive,
+      enemies: this.enemies.length,
+    };
+  }
+
+  getEntities() {
+    return {
+      player: { x: this.x, y: this.y },
+      redDot: this.redDotActive ? this.b.P2_RED_DOT_POS : null,
+      drops: this.drops.map((d) => ({ x: d.x, y: d.y })),
+      enemies: this.enemies.map((e) => ({ x: e.x, y: e.y, type: e.type })),
+    };
+  }
+
+  render(ctx) {
+    // 2D 40px Graph Paper Grid (§2.4.3)
+    if (this.game.bgHiddenTimer <= 0) {
+      ctx.save();
+      ctx.strokeStyle = PALETTE.pencil;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1;
+      for (let x = 40; x < this.W; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, 22);
+        ctx.lineTo(x, this.H - 24);
+        ctx.stroke();
+      }
+      for (let y = 40; y < this.H; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(22, y);
+        ctx.lineTo(this.W, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Closed colored paper faces on the graph paper (§2.4.3 & §4)
+    for (const poly of this.closedPolys) {
+      if (poly.flash > 0) poly.flash = Math.max(0, poly.flash - 0.016);
+      ctx.save();
+      const hex = getElementHex(poly.color);
+      // Gen 4 papercut drop shadow (2-step solid, no blur)
+      if (this.game.generation >= 4) {
+        ctx.fillStyle = 'rgba(20, 20, 20, 0.14)';
+        ctx.beginPath();
+        poly.pts.forEach((p, idx) => {
+          if (idx === 0) ctx.moveTo(p.x + 4, p.y + 4);
+          else ctx.lineTo(p.x + 4, p.y + 4);
+        });
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      poly.pts.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.closePath();
+
+      // White/tinted paper fill (Gen 1-2 light, Gen 3+ colored pencil/watercolor)
+      ctx.fillStyle = this.game.generation >= 3 ? hex : PALETTE.paperShade;
+      ctx.globalAlpha = this.game.generation >= 3 ? (0.24 + poly.flash * 0.5) : (0.35 + poly.flash * 0.4);
+      ctx.fill();
+
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = this.game.generation >= 2 ? hex : PALETTE.pencil;
+      ctx.lineWidth = this.game.generation >= 2 ? 2.4 : 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Fixed Pencil Sketch Walls (§8.6)
+    ctx.save();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    for (const w of this.b.P2_WALLS) {
+      ctx.globalAlpha = 0.18;
+      drawWobbleLine(ctx, w.x1 + 3, w.y1 + 3, w.x2 + 3, w.y2 + 3, w.x1, 1.4);
+      ctx.globalAlpha = 0.75;
+      drawWobbleLine(ctx, w.x1, w.y1, w.x2, w.y2, w.x1 + 5, 1.2);
+    }
+    ctx.restore();
+
+    // Ward circle
+    if (this.ward) {
+      ctx.save();
+      ctx.strokeStyle = getElementHex(this.ward.color);
+      ctx.fillStyle = getElementHex(this.ward.color);
+      ctx.globalAlpha = 0.1;
+      ctx.beginPath();
+      ctx.arc(this.ward.x, this.ward.y, this.ward.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Multi-stroke pencil trail (§2.4.3)
+    if (this.trail.length > 1) {
+      const trailHex = this.game.totalDropsRemaining > 0 && this.game.generation >= 3
+        ? getElementHex(this.game.selectedColor)
+        : PALETTE.pencil;
+      ctx.save();
+      ctx.strokeStyle = trailHex;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let pass = 0; pass < 3; pass++) {
+        ctx.globalAlpha = pass === 0 ? 0.55 : 0.24;
+        ctx.lineWidth = pass === 0 ? 2.2 : 1.2;
+        ctx.beginPath();
+        const ox = (pass - 1) * 1.4;
+        const oy = (pass === 2 ? 1.2 : -0.8);
+        for (let i = 0; i < this.trail.length; i++) {
+          const p = this.trail[i];
+          if (i === 0) ctx.moveTo(p.x + ox, p.y + oy);
+          else ctx.lineTo(p.x + ox, p.y + oy);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Slashes
+    for (const s of this.slashes) {
+      ctx.save();
+      ctx.strokeStyle = getElementHex(s.color);
+      ctx.globalAlpha = s.life / 0.22;
+      ctx.lineWidth = this.b.P2_SLASH_WIDTH * (s.life / 0.22);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x2, s.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Field ink drops
+    for (const d of this.drops) {
+      drawDropShape(ctx, d.x, d.y, 4.5, d.color, 0.95);
+    }
+
+    // 2D Enemies
+    for (const e of this.enemies) {
+      if (e.type === 'watcher') {
+        ctx.save();
+        // Vision cone
+        ctx.fillStyle = e.telegraph > 0.05 ? 'rgba(228,69,31,0.22)' : 'rgba(140,134,120,0.14)';
+        ctx.strokeStyle = e.telegraph > 0.05 ? PALETTE.vermilion : PALETTE.pencil;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.arc(e.x, e.y, e.coneLen, e.coneAngle - e.coneSpread, e.coneAngle + e.coneSpread);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Hexagonal sketch body
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.fillStyle = PALETTE.paper;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + e.coneAngle;
+          const px = e.x + Math.cos(a) * e.r;
+          const py = e.y + Math.sin(a) * e.r;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = e.telegraph > 0.05 ? PALETTE.vermilion : PALETTE.ink;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (e.type === 'gray') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(140, 134, 120, 0.55)';
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Enemy bullets
+    for (const b of this.bullets) {
+      ctx.save();
+      ctx.fillStyle = PALETTE.ink;
+      ctx.strokeStyle = PALETTE.vermilion;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Vermilion Dot (2D -> 3D Gate, §3.8)
+    if (this.redDotActive) {
+      const rd = this.b.P2_RED_DOT_POS;
+      const pulse = 1 + 0.18 * Math.sin(this.elapsed * 5);
+      ctx.save();
+      for (let r = 0; r < 2; r++) {
+        const ph = (this.elapsed * 0.9 + r * 0.5) % 1;
+        ctx.strokeStyle = PALETTE.vermilion;
+        ctx.globalAlpha = (1 - ph) * 0.65;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rd.x, rd.y, 14 + ph * 46, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = PALETTE.vermilion;
+      ctx.beginPath();
+      ctx.arc(rd.x, rd.y, 12 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Lunge afterimages
+    for (const af of this.afterimages) {
+      this._drawTriangle(ctx, af.x, af.y, af.angle, this.b.P2_TRI_R, (af.life / af.maxLife) * 0.3, true);
+    }
+
+    // Player Triangle (visual evolution Gen 1..4!)
+    const blinkHide = this.game.invulnTimer > 0 && Math.floor(this.game.invulnTimer * 12) % 2 === 0;
+    if (!blinkHide) {
+      this._drawTriangle(ctx, this.x, this.y, this.angle, this.b.P2_TRI_R, 1, false);
+    }
+  }
+
+  _drawTriangle(ctx, x, y, angle, r, alpha, ghost) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+
+    // Subtle squash on 3-beat vertex landing (§4.1.4)
+    if (!ghost && this.squashTimer > 0) {
+      ctx.scale(1.12, 0.9);
+    }
+
+    const verts = [];
+    for (let i = 0; i < 3; i++) {
+      const a = angle + (i * Math.PI * 2) / 3;
+      verts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+    }
+
+    // Gen 4 papercut shadow
+    if (!ghost && this.game.generation >= 4) {
+      ctx.fillStyle = 'rgba(20, 20, 20, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(verts[0].x + 4, verts[0].y + 4);
+      ctx.lineTo(verts[1].x + 4, verts[1].y + 4);
+      ctx.lineTo(verts[2].x + 4, verts[2].y + 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(verts[0].x, verts[0].y);
+    ctx.lineTo(verts[1].x, verts[1].y);
+    ctx.lineTo(verts[2].x, verts[2].y);
+    ctx.closePath();
+
+    // Gen 1: white paper wireframe; Gen 2: crisp white + thick ink; Gen 3+: colored tint
+    if (!ghost) {
+      if (this.game.generation >= 3) {
+        ctx.fillStyle = PALETTE.paper;
+        ctx.fill();
+        ctx.save();
+        ctx.fillStyle = getElementHex(this.game.selectedColor);
+        ctx.globalAlpha = 0.2;
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+      }
+    }
+
+    ctx.strokeStyle = this.game.generation >= 2 ? PALETTE.ink : PALETTE.pencil;
+    ctx.lineWidth = this.game.generation >= 2 ? 3.5 : 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Center black eye hurtbox + vermilion ember + Gen 3 expression (§2.3, §4.1.3)
+    if (!ghost) {
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      if (this.game.generation >= 3 && this.game.eyeExpression === 'dash') {
+        // Closed eye line on lunge
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = 2.5;
+        ctx.moveTo(-6, 0);
+        ctx.lineTo(6, 0);
+        ctx.stroke();
+      } else {
+        ctx.arc(0, 0, this.b.P2_EYE_R + 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = PALETTE.vermilion;
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+}
