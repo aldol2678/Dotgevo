@@ -62,8 +62,8 @@ export function fitImprint(points, color) {
   };
 }
 
-/** progress 0 is the standing stair. At 1 its eye coincides with the live player's position. */
-export function drawOpening(ctx, center, eye, progress, direction = { x: 0, y: 0 }, imprint = null) {
+/** Fold the stair around the live eye, including the ready frame before the first input. */
+export function drawOpening(ctx, layout, eye, progress, direction = { x: 0, y: 0 }, imprint = null) {
   const t = Math.max(0, Math.min(1, progress));
   const unfold = ramp(0.045, 0.49, t);
   const edge = ramp(0.39, 0.73, t);
@@ -73,27 +73,31 @@ export function drawOpening(ctx, center, eye, progress, direction = { x: 0, y: 0
   const lean = lift * 0.115 * direction.x;
   const flatten = 1 - edge;
   const stretch = 1 - point;
-  const objectScale = center.scale ?? 1;
+  const objectScale = layout.scale ?? 1;
   const rise = 76 * Math.sin(theta);
   const span = 76 * Math.cos(theta);
-  const cx = mix(center.x, eye.x, ramp(0.20, 0.97, t));
-  const cy = mix(center.y + 28 * objectScale, eye.y, ramp(0.08, 0.94, t));
 
-  function project(x, z, y) {
-    const px = (x * mix(1, 0.84, edge) - z * mix(0.68, 0.36, edge)) * stretch;
-    const py = (-x * 0.23 - z * 0.48 - y + direction.y * lift * 0.14 * z) * flatten;
-    return {
-      x: cx + (px - py * lean) * objectScale,
-      y: cy + (py + px * lean) * objectScale
-    };
-  }
   // Each plane shares its hinge with the next. v is measured from front to back.
   const planes = [
     { z: -121, dz: 101, y: 0, dy: 0, paint: '#e4d3ad' },
     { z: -20, dz: span, y: 0, dy: rise, paint: '#ad9c7f' },
     { z: -20 + span, dz: 106, y: rise, dy: 0, paint: '#fcf3db' },
   ];
-  const at = (plane, u, v) => project((u - 0.5) * 189, plane.z + plane.dz * v, plane.y + plane.dy * v);
+  function projectPanel(plane, u, v, originX, originY) {
+    const x = (u - 0.5) * 189;
+    const z = plane.z + plane.dz * v;
+    const y = plane.y + plane.dy * v;
+    const px = (x * mix(1, 0.84, edge) - z * mix(0.68, 0.36, edge)) * stretch;
+    const py = (-x * 0.23 - z * 0.48 - y + direction.y * lift * 0.14 * z) * flatten;
+    return {
+      x: originX + (px - py * lean) * objectScale,
+      y: originY + (py + px * lean) * objectScale
+    };
+  }
+  const anchor = projectPanel(planes[0], 0.63, 0.53, 0, 0);
+  const cx = eye.x - anchor.x;
+  const cy = eye.y - anchor.y;
+  const at = (plane, u, v) => projectPanel(plane, u, v, cx, cy);
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -164,10 +168,10 @@ export function drawOpening(ctx, center, eye, progress, direction = { x: 0, y: 0
       line(ctx, at(panel, 0.018, 0.045), at(panel, 0.982, 0.045));
       ctx.restore();
     }
-  const bead = at(planes[0], 0.63, 0.53);
   const radius = mix(9 * objectScale, eye.r ?? 8, point);
-  dot(ctx, bead.x, bead.y, radius, PALETTE.ink);
-  dot(ctx, bead.x + radius * 0.18, bead.y - radius * 0.12, Math.max(1.4, radius * 0.28), PALETTE.vermilion);
+  dot(ctx, eye.x, eye.y, radius, PALETTE.ink);
+  dot(ctx, eye.x + stretch * radius * 0.18, eye.y - stretch * radius * 0.12,
+    Math.max(1.4, radius * 0.28), PALETTE.vermilion);
   ctx.restore();
 }
 

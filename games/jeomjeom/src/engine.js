@@ -1201,26 +1201,25 @@ export class GameEngine {
     }
 
     if (this.mode === 'ready') {
+      const center = { x: this.W / 2, y: this.H / 2, scale: 1.22 };
       if (this.paperOpening) {
-        const center = { x: this.W / 2, y: this.H / 2, scale: 1.22 };
         drawOpening(ctx, center, center, 0, this.openingDirection, this.previousImprint);
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.fillStyle = PALETTE.ink;
-        ctx.font = '18px system-ui, sans-serif';
-        ctx.fillText('방향키 또는 클릭으로 시작', center.x, center.y + 150);
-        ctx.restore();
       } else {
         this.stage0d.renderReady(ctx);
       }
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = PALETTE.ink;
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.fillText('클릭 시작 · WASD 이동 · 방울을 모아 면을 닫는다', center.x, center.y + 150);
+      ctx.restore();
     } else if (this.mode === '0d') {
       const progress = this.timeMs / (OPENING_SECONDS * 1000);
       const unfolding = this.paperOpening && progress < 1 && !this.reducedMotion?.matches;
-      this.stage0d.render(ctx, !unfolding);
       if (unfolding) {
-        const center = { x: this.W / 2, y: this.H / 2, scale: 1.22 };
-        drawOpening(ctx, center, this.stage0d, progress, this.openingDirection, this.previousImprint);
+        drawOpening(ctx, { scale: 1.22 }, this.stage0d, progress, this.openingDirection, this.previousImprint);
       }
+      this.stage0d.render(ctx, !unfolding);
     } else if (this.mode === '1d' && this.stage1d) {
       this.stage1d.render(ctx);
       if (!this.reducedMotion?.matches) {
