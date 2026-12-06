@@ -1165,6 +1165,7 @@ export class GameEngine {
       promptText: stageInfo.promptText,
       promptProgress: stageInfo.promptProgress,
       tools: stageInfo.tools,
+      keyCue: stageInfo.keyCue,
     });
   }
 
@@ -1175,6 +1176,7 @@ export class GameEngine {
     if (gl3d) {
       ctx.clearRect(0, 0, this.W, this.H);
       this.stage3d.render();
+      if (this.mode === '3d' && this.stage3d.renderOverlay) this.stage3d.renderOverlay(ctx);
       if (this.mode === '3d') this.particles.render(ctx);
       if (this.flashTimer > 0) {
         ctx.save();

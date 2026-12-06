@@ -28,6 +28,9 @@ export class HudController {
     this.elHint = document.getElementById('hud-hint');
     this.elPromptText = document.getElementById('hud-prompt-text');
     this.elPromptFill = document.getElementById('hud-prompt-fill');
+    this.elKeyCue = document.getElementById('hud-key-cue');
+    this.elKeyCueKey = document.getElementById('hud-key-cue-key');
+    this.elKeyCueLabel = document.getElementById('hud-key-cue-label');
     this.elAiTools = Array.from(document.querySelectorAll('#hud-ai-tools .ai-tool'));
     this.elToast = document.getElementById('unlock-toast');
     this.elMuteBtn = document.getElementById('mute-btn');
@@ -278,6 +281,17 @@ export class HudController {
     if (this._cache.promptFill !== fill) {
       this.elPromptFill.style.width = fill < 0 ? '0%' : `${fill}%`;
       this._cache.promptFill = fill;
+    }
+    // First-use key callout next to the count it explains (3D: F beside the glider count).
+    const cue = state.keyCue ? `${state.keyCue.key}|${state.keyCue.label}` : '';
+    if (this._cache.keyCue !== cue && this.elKeyCue) {
+      this._cache.keyCue = cue;
+      this.elKeyCue.classList.toggle('show', !!cue);
+      this.elGaugeText.classList.toggle('cued', !!cue);
+      if (state.keyCue) {
+        this.elKeyCueKey.textContent = state.keyCue.key;
+        this.elKeyCueLabel.textContent = state.keyCue.label;
+      }
     }
     if (state.tools) {
       state.tools.forEach((tool, i) => {
