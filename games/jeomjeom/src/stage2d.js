@@ -406,11 +406,6 @@ export class Stage2D {
       }
     }
 
-    if (this.lasso) {
-      this.lasso.step(dt, this);
-      if (this.game.mode !== '2d') return; // A fatal snap already ended the run.
-    }
-
     // Update trail & detect face closing!
     this._updateTrailAndClose(dt, prevX, prevY);
 
@@ -439,6 +434,14 @@ export class Stage2D {
       const rd = this.b.P2_RED_DOT_POS;
       this.game.particles.ring(rd.x, rd.y, 120, 'vermilion', 0.65);
       this.game.hud.queueToast('reddot', '주홍점이 열렸다 — 우상단 주홍점에 닿아라', this.game.timeMs / 1000, this.game.audio);
+    }
+
+    // Give the normal exit priority in the same simulation tick it opens.
+    if (this.lasso) {
+      if (this.game.mode !== '2d') return;
+      if (this.redDotActive) this.lasso.retire();
+      else this.lasso.step(dt, this);
+      if (this.game.mode !== '2d') return; // A fatal snap already ended the run.
     }
 
     if (this.redDotActive) {

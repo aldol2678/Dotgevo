@@ -30,8 +30,10 @@ export class MagneticLasso {
   }
 
   _warn(stage) {
-    const x = Math.max(146, Math.min(stage.W - 146, stage.x));
-    const y = Math.max(130, Math.min(stage.H - 134, stage.y));
+    // Keep the polygon just inside the paper, but include the sampled eye even
+    // at the legal player corners (44px / 46–48px from the edge).
+    const x = Math.max(104, Math.min(stage.W - 104, stage.x));
+    const y = Math.max(80, Math.min(stage.H - 80, stage.y));
     this.outline = SHAPE.map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
     this.attempts++;
     this.phase = 'warn';
@@ -63,7 +65,7 @@ export class MagneticLasso {
   }
 
   step(dt, stage) {
-    if (this.phase === 'clear' || this.phase === 'spent') return;
+    if (this.phase === 'clear' || this.phase === 'spent' || this.phase === 'retired') return;
     this.left = Math.max(0, this.left - dt);
     if (this.left > 0) return;
     if (this.phase === 'breath') {
@@ -91,6 +93,16 @@ export class MagneticLasso {
     }
   }
 
+  retire() {
+    // Preserve a recorded victory; other outcomes stop immediately without
+    // firing the remaining snap or accepting an outstanding counter.
+    if (this.phase === 'clear' || this.phase === 'retired') return;
+    this.phase = 'retired';
+    this.left = 0;
+    this.outline = null;
+    this.handle = null;
+  }
+
   onFace(loop) {
     if (this.phase !== 'counter' || !this.handle || !contains(this.handle.x,this.handle.y,loop)) return false;
     this.lastHit = this.handle;
@@ -112,7 +124,7 @@ export class MagneticLasso {
   }
 
   render(ctx, reduced = false) {
-    if (this.phase === 'spent' || this.phase === 'clear') return;
+    if (this.phase === 'spent' || this.phase === 'clear' || this.phase === 'retired') return;
     ctx.save();
     if (this.outline) {
       ctx.beginPath();
@@ -127,7 +139,7 @@ export class MagneticLasso {
       ctx.stroke();
       ctx.setLineDash([]);
       const x = (this.outline[0].x + this.outline[1].x)/2;
-      const y = this.outline[0].y;
+      const y = Math.max(16, this.outline[0].y);
       ctx.fillStyle = PAPER;
       ctx.fillRect(x-44,y-12,88,24);
       ctx.textAlign='center';

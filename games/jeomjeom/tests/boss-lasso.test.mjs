@@ -72,3 +72,55 @@ test('a missed counter window resets without damage or a hit', () => {
   assert.equal(boss.onFace(loop), false);
   assert.equal(stage.damage, 0);
 });
+
+test('legal edges and corners still require movement before the outline closes', () => {
+  const points = [
+    [44, 360], [1236, 360], [640, 46], [640, 672],
+    [44, 46], [1236, 46], [44, 672], [1236, 672],
+  ];
+  for (const [x, y] of points) {
+    const stage = fixture(), boss = new MagneticLasso();
+    Object.assign(stage, { x, y });
+    warn(boss, stage);
+    assert.ok(boss.outline.every(p => p.x >= 0 && p.x <= stage.W && p.y >= 0 && p.y <= stage.H));
+    boss.step(2.5, stage);
+    assert.equal(stage.damage, 1, `stationary at ${x},${y}`);
+    assert.equal(boss.dodges, 0);
+    assert.equal(boss.handle, null);
+  }
+  const stage = fixture(), boss = new MagneticLasso();
+  Object.assign(stage, { x: 44, y: 46 });
+  warn(boss, stage);
+  stage.x = 230;
+  boss.step(2.5, stage);
+  assert.equal(stage.damage, 0);
+  assert.equal(boss.phase, 'counter');
+});
+
+test('an exit cancels both a pending snap and an open handle without dealing damage', () => {
+  for (const counter of [false, true]) {
+    const stage = fixture(), boss = new MagneticLasso();
+    warn(boss, stage);
+    if (counter) dodge(boss, stage);
+    const loop = box(boss.handle ?? stage);
+    boss.retire();
+    boss.step(9, stage);
+    assert.equal(boss.phase, 'retired');
+    assert.equal(boss.outline, null);
+    assert.equal(boss.handle, null);
+    assert.equal(stage.damage, 0);
+    assert.equal(boss.onFace(loop), false);
+  }
+});
+
+test('retiring after victory preserves the two recorded counters', () => {
+  const boss = new MagneticLasso(), stage = fixture();
+  for (let i = 0; i < 2; i++) {
+    warn(boss, stage);
+    dodge(boss, stage);
+    assert.equal(boss.onFace(box(boss.handle)), true);
+  }
+  boss.retire();
+  assert.equal(boss.phase, 'clear');
+  assert.equal(boss.hits, 2);
+});
