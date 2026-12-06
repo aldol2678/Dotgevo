@@ -441,15 +441,16 @@ export class Stage3D {
     this.enemies = [];
     const tGeo = pyramidGeo(4, 0.44, 0.88);
     const stGeo = starGeo(4, 0.46, 0.17, 0.13);
-    const addEnemy = (type, def) => {
+    // Ids are fixed per type in balance order (turret_0…, star_0…) so a QA hit record names the same enemy every run.
+    const addEnemy = (type, def, index) => {
       const mesh = new THREE.Mesh(type === 'turret' ? tGeo : stGeo, this.matEnemy);
       mesh.castShadow = true;
       addCreaseLines(mesh, this.matLineDark, 12);
       this.scene.add(mesh);
-      this.enemies.push({ type, mesh, home: def, x: 0, y: 0, z: 0, alive: false, pop: 0, deathT: 0, stun: 0, timer: 0, pause: 0, spin: 0 });
+      this.enemies.push({ type, id: `${type}_${index}`, mesh, home: def, x: 0, y: 0, z: 0, alive: false, pop: 0, deathT: 0, stun: 0, timer: 0, pause: 0, spin: 0 });
     };
-    this.b.P3_TURRETS.forEach((d) => addEnemy('turret', d));
-    this.b.P3_STARS.forEach((d) => addEnemy('star', d));
+    this.b.P3_TURRETS.forEach((d, i) => addEnemy('turret', d, i));
+    this.b.P3_STARS.forEach((d, i) => addEnemy('star', d, i));
 
     this.bullets = [];
     const wadGeo = new THREE.IcosahedronGeometry(0.13, 0);
@@ -457,7 +458,7 @@ export class Stage3D {
       const mesh = new THREE.Mesh(wadGeo, this.matEnemyHot);
       mesh.visible = false;
       this.scene.add(mesh);
-      this.bullets.push({ mesh, active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
+      this.bullets.push({ mesh, active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, src: '' });
     }
 
     // Vermilion supply diamonds (+2 parts each, fixed spawns — §3.9.3).
@@ -504,6 +505,7 @@ export class Stage3D {
     this.camBlend = 0;
     this.foldStepFired = 0;
     this.kills = 0;
+    this.hits = 0;
     this.stepsUp = 0;
     this.diamondsTaken = 0;
     this.unfoldK = -1;
@@ -1187,11 +1189,36 @@ export class Stage3D {
     }
   }
 
-  _hurtPlayer() {
+  /**
+   * One valid hit: a shield plate or an ink cell. Contacts ignored by invulnerability are not hits.
+   * @param {'star_contact'|'turret_bullet'} cause
+   * @param {string} sourceId the star that touched you, or the turret that folded the wad
+   */
+  _hurtPlayer(cause, sourceId) {
     if (this.game.invulnTimer > 0 || this.phase !== 'play') return;
     const p = this.player;
     const s = this.toScreen(p.x, p.y + 0.36, p.z);
-    if (this.shields.length > 0) {
+    const shielded = this.shields.length > 0;
+    const ink = this.game.ink;
+    this.hits += 1;
+    // Recorded before the damage lands: the last ink cell ends the run inside damageEye().
+    this.game.track('3d_hit', {
+      cause,
+      sourceId,
+      x: Number(p.x.toFixed(2)),
+      y: Number(p.y.toFixed(2)),
+      z: Number(p.z.toFixed(2)),
+      stageMs: Math.round(this.playT * 1000),
+      timeMs: Math.round(this.game.timeMs),
+      outcome: shielded ? 'shield' : 'ink',
+      inkBefore: ink,
+      inkAfter: shielded ? ink : Math.max(0, ink - 1),
+      shieldsBefore: this.shields.length,
+      shieldsAfter: this.shields.length - (shielded ? 1 : 0),
+      diamondsTaken: this.diamondsTaken,
+      stepsUp: this.stepsUp,
+    });
+    if (shielded) {
       const part = this.shields.shift();
       this.game.grantInvuln(0.5);
       this.shieldFlash = 0.25;
@@ -1274,7 +1301,7 @@ export class Stage3D {
           if (this._groundAt(e.x, nz) < 0.2) e.z = nz;
         }
         if (p.y < 0.6 && Math.hypot(p.x - e.x, p.z - e.z) < b.P3_HURT_R + 0.3) {
-          this._hurtPlayer();
+          this._hurtPlayer('star_contact', e.id);
           e.pause = 1.4;
           e.x = clamp(e.x - (dx / (d || 1)) * 0.6, -this.halfW + 0.4, this.Xc - 0.45);
           e.z = clamp(e.z - (dz / (d || 1)) * 0.6, -this.halfD + 0.4, this.halfD - 0.4);
@@ -1293,6 +1320,7 @@ export class Stage3D {
     const dz = p.z - e.z;
     const d = Math.hypot(dx, dy, dz) || 1;
     bu.active = true;
+    bu.src = e.id; // pooled: rewritten on every shot
     bu.x = e.x;
     bu.y = oy;
     bu.z = e.z;
@@ -1313,7 +1341,7 @@ export class Stage3D {
       bu.life -= dt;
       let dead = bu.life <= 0 || bu.y < this._groundAt(bu.x, bu.z) - 0.02;
       if (!dead && Math.hypot(bu.x - p.x, bu.y - (p.y + 0.36), bu.z - p.z) <= this.b.P3_HURT_R) {
-        this._hurtPlayer();
+        this._hurtPlayer('turret_bullet', bu.src);
         dead = true;
       }
       if (dead) {
@@ -1628,6 +1656,7 @@ export class Stage3D {
       diamondsTaken: this.diamondsTaken,
       enemiesAlive: this.enemies.filter((e) => e.alive).length,
       kills: this.kills,
+      hits: this.hits,
       toolCd: this.toolCd.map((v) => Number(v.toFixed(2))),
       stageS: Number(this.playT.toFixed(2)),
       geometries: this.renderer.info.memory.geometries,
@@ -1646,8 +1675,8 @@ export class Stage3D {
       player: { x: p.x, y: p.y, z: p.z },
       goal: { ...this.goal },
       diamonds: this.diamonds.filter((d, i) => !d.taken && i === this.diamondsTaken && d.pop >= 0.6).map((d) => ({ x: d.x, y: d.y, z: d.z })),
-      enemies: this.enemies.filter((e) => e.alive).map((e) => ({ x: e.x, y: e.y, z: e.z, type: e.type, telegraph: e.type === 'turret' && e.timer <= this.b.P3_TURRET_TELEGRAPH })),
-      bullets: this.bullets.filter((bu) => bu.active).map((bu) => ({ x: bu.x, y: bu.y, z: bu.z, vx: bu.vx, vy: bu.vy, vz: bu.vz })),
+      enemies: this.enemies.filter((e) => e.alive).map((e) => ({ id: e.id, x: e.x, y: e.y, z: e.z, type: e.type, telegraph: e.type === 'turret' && e.timer <= this.b.P3_TURRET_TELEGRAPH })),
+      bullets: this.bullets.filter((bu) => bu.active).map((bu) => ({ sourceId: bu.src, x: bu.x, y: bu.y, z: bu.z, vx: bu.vx, vy: bu.vy, vz: bu.vz })),
       steps: this.steps.map((s) => ({ x0: s.x0, x1: s.x1, z0: s.z0, z1: s.z1, top: s.top, base: s.base, up: s.up > 0.9 })),
       cliff: { x: this.Xc, top: this.cliffH },
     };
