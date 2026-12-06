@@ -1,3 +1,4 @@
+import { MagneticLasso } from './boss-lasso.js';
 import {
   PALETTE,
   pickDropColor,
@@ -177,6 +178,10 @@ export class Stage2D {
     this.lastFaceAt = 0;
     this.redDotActive = false;
     this.done = false;
+
+    // Explicit URL opt-in: ordinary runs retain the original 2D progression.
+    this.lasso = new URLSearchParams(window.location.search).get('boss') === 'lasso'
+      ? new MagneticLasso() : null;
 
     this.game.generation = 1;
     this.game.completeness = 0;
@@ -399,6 +404,11 @@ export class Stage2D {
         this.x = clamp(this.x + (dx / d) * push, 44, this.W - 44);
         this.y = clamp(this.y + (dy / d) * push, 46, this.H - 48);
       }
+    }
+
+    if (this.lasso) {
+      this.lasso.step(dt, this);
+      if (this.game.mode !== '2d') return; // A fatal snap already ended the run.
     }
 
     // Update trail & detect face closing!
@@ -706,6 +716,9 @@ export class Stage2D {
     this.game.particles.floatText(cx, cy, `+${facePts}`, faceColor, 0.9);
     this.game.flashTimer = 0.14;
     this.game.flashColor = PALETTE.paper;
+    if (this.lasso?.onFace(loopPts)) {
+      this.game.particles.floatText(cx, cy - 28, '반격 ' + this.lasso.hits + '/2', 'vermilion', 1.2);
+    }
     return true;
   }
 
@@ -866,8 +879,11 @@ export class Stage2D {
     } else if (this.elapsed - this.lastFaceAt > 14) {
       hint = '궤적이 겹치게 한 바퀴 굴러 면을 닫아라';
     }
+    if (this.lasso && !this.redDotActive) hint = this.lasso.hint();
     return {
-      gaugeText: `${Math.floor(this.game.completeness)}%`,
+      gaugeText: this.lasso && !this.redDotActive
+        ? `올가미 ${this.lasso.hits}/2 · ${Math.floor(this.game.completeness)}%`
+        : `${Math.floor(this.game.completeness)}%`,
       dimLabel: `2D · 삼각 (G${this.game.generation})`,
       hint,
     };
@@ -885,6 +901,7 @@ export class Stage2D {
       redDotActive: this.redDotActive,
       enemies: this.enemies.length,
       lungeCd: Number(this.lungeCd.toFixed(2)),
+      ...(this.lasso ? { lasso: this.lasso.state() } : {}),
     };
   }
 
@@ -1143,6 +1160,8 @@ export class Stage2D {
       ctx.stroke();
       ctx.restore();
     }
+
+    this.lasso?.render(ctx, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     // Lunge afterimages
     for (const af of this.afterimages) {
