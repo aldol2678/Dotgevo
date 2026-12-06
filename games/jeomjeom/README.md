@@ -22,7 +22,8 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 - **Placeholders to swap**: origami meshes (`src/origami3d.js`), paper grain and the retexture wash are procedural, and the voice wave is a synth tone. Generated GLB / texture / audio assets can replace them without touching stage logic.
 - **Fallback**: without WebGL2 the old Canvas2D fold + placeholder (`fold3d.js`, `stage3d_fallback.js`) still runs.
 - **Tuning**: every 3D number lives in `balance.json` → `d3`. `track('3d_enter' | '3d_clear')` fires as `jeomjeom:track` events.
-- **QA**: open with `?qa` and call `JeomJeom.debugSkipTo3D({ drops, loops })` to jump to the fold; `getDebugState().stage3d` and `getWorldEntities()` expose the 3D state.
+- **Lost WebGL context**: if the context is lost during the 3D stage the run pauses behind a notice instead of showing a blank stage. When the browser restores it the stage resumes; after `GL_RESTORE_WAIT_S` (3s) without it the run carries on in the Canvas2D stage with the same handoff. `track('gl_context_lost' | 'gl_context_restored' | 'gl_fallback')` records which happened.
+- **QA**: open with `?qa` and call `JeomJeom.debugSkipTo3D({ drops, loops })` to jump to the fold; `getDebugState().stage3d` and `getWorldEntities()` expose the 3D state. A loop is `[{x,y},...]` or the handoff outline form `[[x,y],...]`, optionally wrapped as `{ color, pts }`; anything else returns `{ ok:false, reason:'invalid_loop' }` and leaves the run untouched.
 
 ### Stage length (60–90s target, GDD §7.4)
 

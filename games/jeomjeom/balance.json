@@ -14,7 +14,8 @@
     "WORLD_H": 720,
     "PARTICLE_CAP": 300,
     "RESTART_DELAY_S": 2.0,
-    "EVOLVE_INPUT_LOCK_S": 0.3
+    "EVOLVE_INPUT_LOCK_S": 0.3,
+    "GL_RESTORE_WAIT_S": 3.0
   },
   "colors": {
     "paper": "#F4EFE4",

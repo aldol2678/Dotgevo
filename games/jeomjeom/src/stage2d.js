@@ -572,7 +572,10 @@ export class Stage2D {
    */
   _tryCommitFace(loopPts) {
     if (loopPts.length < 3) return false;
+    // Never commit a face from malformed points: a NaN area would poison score and completeness.
+    for (const pt of loopPts) if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return false;
     const { area, cx, cy, closedArea, newArea, free } = this._measureLoop(loopPts);
+    if (!Number.isFinite(area) || !Number.isFinite(cx) || !Number.isFinite(cy)) return false;
     if (area < this.b.P2_CLOSE_MIN) return false;
     if (newArea < this.b.P2_CLOSE_MIN) {
       this.game.particles.burst(cx, cy, 6, 'pencil', 70, 'scrap', 0.3);

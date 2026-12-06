@@ -115,6 +115,20 @@ export class Stage3D {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this._sizeKey = '';
 
+    // A lost context (GPU reset, driver crash, tab eviction) must not leave a blank stage: the engine pauses the
+    // run until the browser restores it, and falls back to the Canvas2D stage if it does not.
+    this.contextLost = false;
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault(); // required, or the browser never restores it
+      this.contextLost = true;
+      this.game.onGLContextLost(this);
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this._sizeKey = '';
+      this.game.onGLContextRestored(this);
+    });
+
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
     this._m4 = new THREE.Matrix4();
@@ -549,7 +563,10 @@ export class Stage3D {
     }
     for (const f of this.faceLifts) {
       this.scene.remove(f.mesh);
-      f.mesh.geometry.dispose();
+      // The outline child owns its own EdgesGeometry; materials are shared and stay.
+      f.mesh.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+      });
     }
     this.faceLifts = [];
     this.washMesh.visible = false;
@@ -1607,6 +1624,8 @@ export class Stage3D {
       kills: this.kills,
       toolCd: this.toolCd.map((v) => Number(v.toFixed(2))),
       stageS: Number(this.playT.toFixed(2)),
+      geometries: this.renderer.info.memory.geometries,
+      contextLost: this.contextLost,
       unfold: Number(this.unfoldK.toFixed(2)),
       fled: this.fled,
       drawCalls: this.renderer.info.render.calls,
@@ -1788,7 +1807,7 @@ export class Stage3D {
   }
 
   render() {
-    if (this.phase === 'idle') return;
+    if (this.phase === 'idle' || this.contextLost) return;
     this._resize();
     this.renderer.render(this.scene, this.camera);
     if (this.phase === 'play') this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);

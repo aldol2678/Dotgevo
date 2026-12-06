@@ -38,6 +38,10 @@ export class GameEngine {
     );
 
     this.pauseOverlay = document.getElementById('pause-overlay');
+    this.glLostOverlay = document.getElementById('gl-lost-overlay');
+    this.glLost = false;
+    this.glLostAt = 0;
+    this.lastHandoffState = null;
     this.resultOverlay = document.getElementById('result-overlay');
 
     // Input state
@@ -168,6 +172,9 @@ export class GameEngine {
     this.actionLockTimer = 0;
     this.heldLatch = { space: false, f: false, mouse: false, right: false };
     this.timeCapUsed = { d0: false, d1: false };
+    this.glLost = false;
+    this.lastHandoffState = null;
+    if (this.glLostOverlay) this.glLostOverlay.classList.add('hidden');
     if (this.stage3d && this.stage3d.exit) this.stage3d.exit();
     this.stage3d = null;
 
@@ -351,6 +358,43 @@ export class GameEngine {
     window.dispatchEvent(new CustomEvent('jeomjeom:track', { detail: entry }));
   }
 
+  get _glReady() {
+    return !!this.stage3dGL && !this.stage3dGL.contextLost;
+  }
+
+  /** WebGL context lost while the GL stage is on screen: freeze the run instead of showing a blank stage. */
+  onGLContextLost(stage) {
+    if (this.mode !== '3d' || this.stage3d !== stage) return; // prewarmed or result screen: nothing to freeze
+    this.glLost = true;
+    this.glLostAt = performance.now();
+    if (this.glLostOverlay) this.glLostOverlay.classList.remove('hidden');
+    this.track('gl_context_lost', { timeMs: Math.round(this.timeMs) });
+  }
+
+  onGLContextRestored(stage) {
+    if (!this.glLost || this.stage3d !== stage) return;
+    this.glLost = false;
+    if (this.glLostOverlay) this.glLostOverlay.classList.add('hidden');
+    this.hud.showNotice('화면을 복구했습니다', this.timeMs / 1000, this.audio);
+    this.track('gl_context_restored', { timeMs: Math.round(this.timeMs) });
+  }
+
+  /** The context did not come back in time: carry the run on in the Canvas2D stage with the same handoff. */
+  _fallbackFromLostGL() {
+    this.glLost = false;
+    if (this.glLostOverlay) this.glLostOverlay.classList.add('hidden');
+    if (this.stage3d && this.stage3d.exit) this.stage3d.exit();
+    this.track('gl_fallback', { timeMs: Math.round(this.timeMs) });
+    if (this.stageFactories.create3D && this.lastHandoffState) {
+      this.stage3d = this.stageFactories.create3D(this);
+      this.stage3d.enter(this.lastHandoffState);
+      this.hud.showNotice('3D 화면을 되살리지 못해 간이 화면으로 이어갑니다', this.timeMs / 1000, this.audio);
+    } else {
+      this.stage3d = null;
+      this.finishRun(true);
+    }
+  }
+
   /** Called by main.js once the WebGL stage module has loaded. Builds and prewarms it off the critical path. */
   install3D(Stage3DClass) {
     if (this.stage3dGL || !Stage3DClass || !Stage3DClass.isSupported()) return false;
@@ -475,7 +519,7 @@ export class GameEngine {
     this.time2dEndMs = this.timeMs;
     this.completeness = Math.max(90, this.completeness);
     this.generation = 5;
-    if (this.stage3dGL) {
+    if (this._glReady) {
       // Real 3D: the handoff happens the moment the fold starts (§7.1) and the 3D scene owns the 2.6s fold.
       // The last 2D frame becomes the paper texture, so nothing is cut.
       const sctx = this.foldSnapshot.getContext('2d');
@@ -835,7 +879,8 @@ export class GameEngine {
           return { ok: false, reason: 'invalid_schema' };
         }
         if (this.mode === '3d') return { ok: true }; // already accepted (retry safety)
-        if (this.stage3dGL) {
+        this.lastHandoffState = state;
+        if (this._glReady) {
           this.mode = '3d';
           this.reachedDimension = '3D';
           this.stage3d = this.stage3dGL;
@@ -859,6 +904,7 @@ export class GameEngine {
       getDebugState: () => ({
         mode: this.mode,
         paused: this.paused,
+        glLost: this.glLost,
         timeMs: Math.round(this.timeMs),
         time0dEndMs: this.time0dEndMs ? Math.round(this.time0dEndMs) : null,
         time1dEndMs: this.time1dEndMs ? Math.round(this.time1dEndMs) : null,
@@ -906,9 +952,22 @@ export class GameEngine {
       },
       // QA only (enabled with ?qa in the URL): jump straight to the 2D→3D fold.
       // opts.loops = [[{x,y},...]] closed loops committed through the normal 2D face path; opts.drops = colour stock.
+      // A loop is [{x,y},...] or the handoff outline form [[x,y],...], optionally wrapped as { color, pts }.
+      // Anything else is rejected before the run is touched.
       debugSkipTo3D: (opts = {}) => {
         if (!new URLSearchParams(window.location.search).has('qa')) return { ok: false, reason: 'qa_only' };
         if (!this.stageFactories.create2D) return { ok: false, reason: 'no_2d' };
+        const loops = [];
+        for (const [index, loop] of (opts.loops || []).entries()) {
+          const raw = Array.isArray(loop) ? loop : loop && loop.pts;
+          const pts = Array.isArray(raw)
+            ? raw.map((p) => (Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : { x: Number(p && p.x), y: Number(p && p.y) }))
+            : [];
+          if (pts.length < 3 || !pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) {
+            return { ok: false, reason: 'invalid_loop', index };
+          }
+          loops.push({ color: Array.isArray(loop) ? null : loop.color, pts });
+        }
         if (this.mode === 'ready' || this.mode === 'result') this.restart(true);
         this.mode = '2d';
         this.reachedDimension = '2D';
@@ -918,9 +977,9 @@ export class GameEngine {
         this.eyeY = this.stage2d.y;
         if (opts.drops) this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, ...opts.drops };
         this.ensureValidSelectedColor();
-        for (const loop of opts.loops || []) {
+        for (const loop of loops) {
           if (loop.color) this.selectColor(loop.color);
-          this.stage2d._tryCommitFace(loop.pts || loop);
+          this.stage2d._tryCommitFace(loop.pts);
         }
         this._render();
         this.on2DComplete();
@@ -958,7 +1017,10 @@ export class GameEngine {
       this.fpsTimer = 0;
     }
 
-    if (!this.paused) {
+    if (this.glLost && performance.now() - this.glLostAt >= this.balance.common.GL_RESTORE_WAIT_S * 1000) {
+      this._fallbackFromLostGL();
+    }
+    if (!this.paused && !this.glLost) {
       this.accum += rawDt;
       while (this.accum >= this.FIXED_DT) {
         this._fixedUpdate(this.FIXED_DT);
