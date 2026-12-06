@@ -23,3 +23,13 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 - **Fallback**: without WebGL2 the old Canvas2D fold + placeholder (`fold3d.js`, `stage3d_fallback.js`) still runs.
 - **Tuning**: every 3D number lives in `balance.json` → `d3`. `track('3d_enter' | '3d_clear')` fires as `jeomjeom:track` events.
 - **QA**: open with `?qa` and call `JeomJeom.debugSkipTo3D({ drops, loops })` to jump to the fold; `getDebugState().stage3d` and `getWorldEntities()` expose the 3D state.
+
+## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
+
+- **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill.
+- **Input lock after evolution**: actions are ignored for 0.3s (`EVOLVE_INPUT_LOCK_S`) after 0D→1D and 1D→2D, and a key held across the transition stays ignored until it is released. Movement is not locked.
+- **Overlapping faces**: a loop only counts for the area not already covered by closed faces (4px mask). Under 4,000px² of new area it is not closed, no ink is spent and the trail is cleared.
+- **Completeness**: each face gives `floor(6 + new area / 5,000)`, capped at 16 (`COMPLETE_PER_CLOSE_BASE`, `COMPLETE_AREA_DIV`, `COMPLETE_PER_CLOSE_MAX`). Score, tier and the handoff outline still use the closed area.
+- **Settled faces**: a closed face fades from solid to 20% over 1.5s (`P2_CLOSE_SETTLE_S`, `P2_CLOSE_SETTLE_ALPHA`) and settled faces are flattened into one layer, so stacked faces no longer turn into a black blob. Coloured faces keep a small colour stamp.
+- **QA**: with `?qa`, `JeomJeom.debugEngine` exposes the engine for automated tests.
+- Not changed: `P2_TRAIL_LIFE` stays at the GDD value of 5.0s.

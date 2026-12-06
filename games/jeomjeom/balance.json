@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0-3d",
+  "version": "1.2.2-3d",
   "common": {
     "LOGIC_HZ": 60,
     "RUN_PAR_S": 170,
@@ -13,7 +13,8 @@
     "WORLD_W": 1280,
     "WORLD_H": 720,
     "PARTICLE_CAP": 300,
-    "RESTART_DELAY_S": 2.0
+    "RESTART_DELAY_S": 2.0,
+    "EVOLVE_INPUT_LOCK_S": 0.3
   },
   "colors": {
     "paper": "#F4EFE4",
@@ -69,7 +70,8 @@
     ],
     "P0_STAIN_TIMES": [
       20
-    ]
+    ],
+    "P0_TIME_CAP_S": 30
   },
   "d1": {
     "P1_LENGTH": 140,
@@ -107,7 +109,8 @@
     "P1_ENEMY_GEARS": 3,
     "P1_ENEMY_ANCHORS": 2,
     "P1_VERTEX_PER_DROPS": 8,
-    "P1_VERTEX_CAP": 3
+    "P1_VERTEX_CAP": 3,
+    "P1_TIME_CAP_S": 28
   },
   "d2": {
     "P2_TRI_R": 32,
@@ -176,7 +179,10 @@
     "P2_RED_DOT_POS": {
       "x": 1180,
       "y": 96
-    }
+    },
+    "P2_CLOSE_OVERLAP_EXCLUDE": true,
+    "P2_CLOSE_SETTLE_S": 1.5,
+    "P2_CLOSE_SETTLE_ALPHA": 0.2
   },
   "d3": {
     "P3_UNIT_PER_PX": 0.01,
@@ -356,13 +362,15 @@
     "P3_DIAMOND_POP_DELAY_S": 0.8
   },
   "completeness": {
-    "COMPLETE_PER_CLOSE": 12,
     "COMPLETE_PER_DROP": 0.1,
     "COMPLETE_HIT": -10,
     "COMPLETE_BOSS": 18,
     "BOSS_ENTER_COMPLETE": 70,
     "BOSS_HP": 3,
-    "BOSS_BONUS_SCORE": 3000
+    "BOSS_BONUS_SCORE": 3000,
+    "COMPLETE_PER_CLOSE_BASE": 6,
+    "COMPLETE_AREA_DIV": 5000,
+    "COMPLETE_PER_CLOSE_MAX": 16
   },
   "effects": {
     "TOAST_SHOW_S": 1.2,

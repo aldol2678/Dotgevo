@@ -63,6 +63,11 @@ export class GameEngine {
     this.firstFrameRenderedAt = null;
     this.bootTime = performance.now();
 
+    // Post-evolution action lock (§5.1): Space/F/click are ignored for a moment after a dimension change,
+    // and anything held across the change stays ignored until it is released.
+    this.actionLockTimer = 0;
+    this.heldLatch = { space: false, f: false, mouse: false, right: false };
+
     // Global visual juice
     this.hitstopTimer = 0;
     this.slowmoTimer = 0;
@@ -160,6 +165,9 @@ export class GameEngine {
     this.handoffPayload = null;
     this.resultReadyTimer = 0;
     this.trackLog = [];
+    this.actionLockTimer = 0;
+    this.heldLatch = { space: false, f: false, mouse: false, right: false };
+    this.timeCapUsed = { d0: false, d1: false };
     if (this.stage3d && this.stage3d.exit) this.stage3d.exit();
     this.stage3d = null;
 
@@ -381,7 +389,59 @@ export class GameEngine {
     }
   }
 
+  _lockActions() {
+    this.actionLockTimer = this.balance.common.EVOLVE_INPUT_LOCK_S;
+  }
+
+  /** Hide action inputs from the stage while locked; returns the real held state to restore afterwards. */
+  _maskActions(dt) {
+    const inp = this.input;
+    const latch = this.heldLatch;
+    const locked = this.actionLockTimer > 0;
+    if (locked) {
+      this.actionLockTimer = Math.max(0, this.actionLockTimer - dt);
+      if (inp.spaceDown) latch.space = true;
+      if (inp.fDown) latch.f = true;
+      if (inp.mouseDown) latch.mouse = true;
+      if (inp.rightDown) latch.right = true;
+      inp.spacePressed = false;
+      inp.fPressed = false;
+      inp.shiftPressed = false;
+      inp.mousePressed = false;
+      inp.mouseClickQuick = false;
+      inp.rightPressed = false;
+      inp.toolPressed = 0;
+    }
+    if (!locked && !latch.space && !latch.f && !latch.mouse && !latch.right) return null;
+    const real = { spaceDown: inp.spaceDown, fDown: inp.fDown, mouseDown: inp.mouseDown, rightDown: inp.rightDown };
+    if (locked || latch.space) inp.spaceDown = false;
+    if (locked || latch.f) inp.fDown = false;
+    if (locked || latch.mouse) inp.mouseDown = false;
+    if (locked || latch.right) inp.rightDown = false;
+    return real;
+  }
+
+  /** Safety net (§3.3, v1.2.2): 0D after 30s and 1D after 28s move on regardless of gauge. */
+  _checkTimeCaps() {
+    const nowS = this.timeMs / 1000;
+    if (this.mode === '0d' && !this.timeCapUsed.d0 && nowS >= this.balance.d0.P0_TIME_CAP_S) {
+      this.timeCapUsed.d0 = true;
+      this.hud.showNotice('시간 초과 — 다음 차원으로', nowS, this.audio);
+      this.track('time_cap', { dim: '0D', timeMs: Math.round(this.timeMs) });
+      this.stage0d.completeByTimeCap();
+    } else if (
+      this.mode === '1d' && this.stage1d && !this.timeCapUsed.d1 &&
+      nowS - (this.time0dEndMs ?? 0) / 1000 >= this.balance.d1.P1_TIME_CAP_S
+    ) {
+      this.timeCapUsed.d1 = true;
+      this.hud.showNotice('시간 초과 — 다음 차원으로', nowS, this.audio);
+      this.track('time_cap', { dim: '1D', timeMs: Math.round(this.timeMs) });
+      this.stage1d.completeByTimeCap();
+    }
+  }
+
   on0DComplete() {
+    this._lockActions();
     this.time0dEndMs = this.timeMs;
     this.triggerEvolution('G4', 'PAINT_1D.BMP', this.eyeX, this.eyeY);
     this.audio.setMusicLayer(2);
@@ -397,6 +457,7 @@ export class GameEngine {
   }
 
   on1DComplete() {
+    this._lockActions();
     this.time1dEndMs = this.timeMs;
     this.triggerEvolution('D5', 'CANVAS_2D.PSD', this.eyeX, this.eyeY);
     this.audio.setMusicLayer(3);
@@ -626,10 +687,12 @@ export class GameEngine {
       if (code === 'Space') {
         if (down && !this.input.spaceDown) this.input.spacePressed = true;
         this.input.spaceDown = down;
+        if (!down) this.heldLatch.space = false;
       }
       if (code === 'KeyF') {
         if (down && !this.input.fDown) this.input.fPressed = true;
         this.input.fDown = down;
+        if (!down) this.heldLatch.f = false;
       }
     };
 
@@ -736,8 +799,14 @@ export class GameEngine {
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.input.mouseDown = false;
-      if (e.button === 2) this.input.rightDown = false;
+      if (e.button === 0) {
+        this.input.mouseDown = false;
+        this.heldLatch.mouse = false;
+      }
+      if (e.button === 2) {
+        this.input.rightDown = false;
+        this.heldLatch.right = false;
+      }
     });
 
     const btnRestart = document.getElementById('btn-restart');
@@ -757,7 +826,10 @@ export class GameEngine {
   }
 
   _exposeContract() {
+    const qa = new URLSearchParams(window.location.search).has('qa');
     window.JeomJeom = {
+      // QA only (?qa): direct engine access for automated tests.
+      debugEngine: qa ? this : null,
       handoff: (state) => {
         if (!state || state.schema !== 'jeomjeom.handoff/v2') {
           return { ok: false, reason: 'invalid_schema' };
@@ -799,6 +871,7 @@ export class GameEngine {
         fps: Math.round(this.fps),
         fpsSamples: this.fpsSamples.slice(-10),
         firstFrameMs: this.firstFrameRenderedAt !== null ? Math.round(this.firstFrameRenderedAt - this.bootTime) : null,
+        actionLock: Number(this.actionLockTimer.toFixed(2)),
         dropsByColor: { ...this.dropsByColor },
         totalDrops: this.totalDropsRemaining,
         quills: this.quills,
@@ -956,6 +1029,7 @@ export class GameEngine {
       if (this.comboTimer <= 0) this.combo = 0;
     }
 
+    const realHeld = this._maskActions(dt);
     if (this.mode === '0d') {
       this.stage0d.update(simDt, this.input);
     } else if (this.mode === '1d' && this.stage1d) {
@@ -967,6 +1041,8 @@ export class GameEngine {
     } else if (this.mode === '3d' && this.stage3d) {
       this.stage3d.update(simDt, this.input);
     }
+    if (realHeld) Object.assign(this.input, realHeld);
+    this._checkTimeCaps();
 
     this.particles.update(simDt);
     this._syncHud();

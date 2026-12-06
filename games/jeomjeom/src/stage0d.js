@@ -414,6 +414,14 @@ export class Stage0D {
     }
   }
 
+  /** Time cap (§3.3, v1.2.2): move on with only what was picked up; drops left on the field are lost. */
+  completeByTimeCap() {
+    if (this.done) return;
+    this.done = true;
+    this.drops.length = 0;
+    this.game.on0DComplete();
+  }
+
   _complete0D() {
     this.done = true;
     // §3.5 & §3.9.1: auto-absorb remaining field drops into 1D ammo (up to P0_DROP_CAP)
