@@ -22,6 +22,7 @@ test('shape ratios count every face; the four largest cleansed faces survive the
   const legacy = readLegacy(game);
   const state = { collectedFaces: Array.from({ length: 12 }, (_, i) => face(26+i)), legacy };
   assert.deepEqual(terrainFaces(state).map(f => f.id), ['f7', 'f6', 'f5', 'f4']);
+  assert.deepEqual(game.faceHistory.purifiedFaces.map(f => f.id), ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']);
   assert.equal(legacy.dominantShape, 'triangle');
   assert.equal(legacy.purifiedCount, 8);
   legacy.purifiedFaces[0].outline[0][0] = 0;

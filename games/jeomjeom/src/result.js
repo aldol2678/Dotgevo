@@ -6,6 +6,35 @@ import { readResultLegacy, drawPurifiedStamp, terrainFaces } from './legacy.js';
 const STORAGE_BEST_KEY = 'jeomjeom_best_v110';
 const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
 
+function archiveFaces(game, legacy) {
+  const handoff = game.lastHandoffState;
+  const inherited = game.collectedFaces.length ? game.collectedFaces : handoff?.collectedFaces || [];
+  const first = handoff?.graphics?.firstFace || game.firstArtworkFace;
+  const faces = new Map();
+  if (first?.id && Array.isArray(first.outline) && first.outline.length >= 3 &&
+      first.outline.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) {
+    faces.set(first.id, first);
+  }
+  for (const face of inherited) {
+    const key = face.id ?? face;
+    // Retain the first face's full-precision contour and the part's purification data.
+    const original = faces.get(key);
+    faces.set(key, original ? {
+      ...face, ...original, purified: face.purified === true || original.purified === true,
+    } : face);
+  }
+  const cleanLists = [game.purifiedArtworkFaces, handoff?.graphics?.purifiedFaces,
+    legacy?.purifiedFaces ?? handoff?.legacy?.purifiedFaces];
+  for (const list of cleanLists) {
+    if (!Array.isArray(list)) continue;
+    for (const face of list) {
+      const key = face.id ?? face;
+      faces.set(key, { ...face, ...faces.get(key), purified: true });
+    }
+  }
+  return Array.from(faces.values());
+}
+
 /**
  * Renders the completed run's unique Artwork Archive (§3.10, §8.9) onto any target canvas.
  * The paper, frame and signature remain visible even when the run has no marks.
@@ -96,15 +125,10 @@ export function renderArtworkCanvas(game, targetCanvas) {
   }
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
-  const inherited = game.collectedFaces.length ? game.collectedFaces : game.lastHandoffState?.collectedFaces || [];
-  const first = game.lastHandoffState?.graphics?.firstFace || game.firstArtworkFace;
-  const validFirst = first?.id && Array.isArray(first.outline) && first.outline.length >= 3 &&
-    first.outline.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
-  // Older first-face imprints carry only the outline. Keep the actual face's purification data.
-  const firstRecord = validFirst && inherited.find(face => face.id === first.id);
-  const archivedFaces = validFirst ? [firstRecord || first, ...inherited.filter(face => face.id !== first.id)] : inherited;
+  const legacy = readResultLegacy(game);
+  const archivedFaces = archiveFaces(game, legacy);
   for (const f of archivedFaces) {
-    const pts = f.points || f.outline?.map(([x, y]) => ({ x, y })) || [];
+    const pts = f.points?.length >= 3 ? f.points : f.outline?.map(([x, y]) => ({ x, y })) || [];
     if (pts.length < 3) continue;
     const uncolored = f.elementColor === 'none';
     ctx.save();
@@ -139,27 +163,14 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.restore();
   }
 
-  // Keep the cleansed face even when it fell below the attack inventory's area cutoff.
-  const legacy = readResultLegacy(game);
-  const terrain = terrainFaces({ legacy, collectedFaces: archivedFaces });
+  const [firstPlatform] = terrainFaces({ legacy, collectedFaces: archivedFaces });
   const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
   ctx.save();
   ctx.scale(sx, sy);
-  for (const [i, face] of terrain.entries()) {
-    if (face.outline?.length >= 3 && !archivedFaces.some(f => f.id === face.id)) {
-      ctx.strokeStyle = PALETTE.pencil;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      face.outline.forEach(([x,y], k) => k ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
-      ctx.closePath();
-      ctx.stroke();
-    }
-    drawPurifiedStamp(ctx, face, i === 0 && cleanseCard, PALETTE.vermilion);
-  }
-  // A recorded purification also belongs in the print when it did not create a 3D platform.
   for (const face of archivedFaces) {
-    if (face.purified === true && !terrain.some(platform => platform.id === face.id)) {
-      drawPurifiedStamp(ctx, face, false, PALETTE.vermilion);
+    if (face.purified === true) {
+      const highlight = cleanseCard && firstPlatform && face.id === firstPlatform.id;
+      drawPurifiedStamp(ctx, face, highlight, PALETTE.vermilion);
     }
   }
   ctx.restore();

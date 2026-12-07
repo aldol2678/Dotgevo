@@ -10,10 +10,7 @@ export function makeFaceHistory() {
 
 export function recordFace(history, face) {
   history.shapes[shapeClass(face.vertices)]++;
-  if (face.purified !== true) return;
-  history.purifiedFaces.push(face);
-  history.purifiedFaces.sort((a, b) => b.areaPx2 - a.areaPx2 || b.closedAtMs - a.closedAtMs);
-  if (history.purifiedFaces.length > PLATFORM_LIMIT) history.purifiedFaces.pop();
+  if (face.purified === true) history.purifiedFaces.push(face);
 }
 
 export function readLegacy(game) {
@@ -32,9 +29,12 @@ export function readLegacy(game) {
     style0D, style1D, purifiedCount, dominantShape,
     lineageTitle: `${first} → ${second} → ${last}`,
     // These can be smaller than all twelve attack parts. Keep their source coordinates.
-    purifiedFaces: purifiedFaces.map(({ id, pos, elementColor, areaPx2, outline }) => ({
-      id, pos: { ...pos }, elementColor, areaPx2, outline: outline.map(pt => [...pt]),
-    })),
+    purifiedFaces: purifiedFaces.slice()
+      .sort((a, b) => b.areaPx2 - a.areaPx2 || b.closedAtMs - a.closedAtMs)
+      .slice(0, PLATFORM_LIMIT)
+      .map(({ id, pos, elementColor, areaPx2, outline }) => ({
+        id, pos: { ...pos }, elementColor, areaPx2, outline: outline.map(pt => [...pt]),
+      })),
   };
 }
 
