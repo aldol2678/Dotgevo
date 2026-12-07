@@ -194,7 +194,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.font = `600 ${Math.max(11, Math.round(16 * sx))}px ui-monospace, monospace`;
   ctx.textAlign = 'right';
   ctx.fillText(
-    `DOTGEVO · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString()} #opengamejam`,
+    `DOTGEVO · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString('en-US')} #opengamejam`,
     w - 72 * sx,
     h - 48 * sy,
   );
@@ -232,16 +232,24 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.strokeRect(14 * sx, 14 * sy, w - 28 * sx, h - 28 * sy);
 }
 
+const DIMENSION_HEADINGS = {
+  '0D': 'You became a dot',
+  '1D': 'You became a line',
+  '2D': 'You became a plane',
+  '3D': 'You became a solid',
+};
+
+export function resultHeading(dimension, won) {
+  const heading = DIMENSION_HEADINGS[dimension] || (won ? 'Run complete' : 'Run ended');
+  return won ? heading : `${heading} · Out of ink`;
+}
+
+export function restartLabel(seconds) {
+  return seconds > 0 ? `Restart available in ${Math.ceil(seconds)}s` : 'R · Restart';
+}
+
 export function showResultScreen(game, won) {
-  const dimTitle = {
-    '0D': 'You became a dot',
-    '1D': 'You became a line',
-    '2D': 'You became a plane',
-    '3D': 'You folded into 3D',
-  };
-  document.getElementById('result-heading').textContent = won
-    ? dimTitle[game.reachedDimension] || 'You folded into 3D'
-    : `${dimTitle[game.reachedDimension] || 'Run over'} (out of ink)`;
+  document.getElementById('result-heading').textContent = resultHeading(game.reachedDimension, won);
 
   // Local persistence (§9.1 #8, localStorage only)
   let best = Math.round(game.score);
@@ -253,15 +261,15 @@ export function showResultScreen(game, won) {
     // ignore storage errors
   }
 
-  document.getElementById('res-score').textContent = Math.round(game.score).toLocaleString();
+  document.getElementById('res-score').textContent = Math.round(game.score).toLocaleString('en-US');
   document.getElementById('res-time').textContent = formatTime(game.timeMs);
   document.getElementById('res-combo').textContent = `×${game.comboMax.toFixed(1)}`;
-  document.getElementById('res-best').textContent = best.toLocaleString();
+  document.getElementById('res-best').textContent = best.toLocaleString('en-US');
   document.getElementById('result-breakdown').textContent =
     `Drops ${game.dotsCollectedTotal} (+${game.scoreBreakdown.drops}) · ` +
     `Vertices ${game.vertices} (+${game.scoreBreakdown.vertices}) · ` +
-    `Faces ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
-    `Enemies +${game.scoreBreakdown.enemies} · Bonuses +${game.scoreBreakdown.bonuses}`;
+    `Faces closed ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
+    `Enemy points +${game.scoreBreakdown.enemies} · Bonus +${game.scoreBreakdown.bonuses}`;
 
   const legacy = readResultLegacy(game);
   const lineage = document.getElementById('result-lineage');
@@ -291,8 +299,8 @@ export function showResultScreen(game, won) {
   }
 
   const btnRestart = document.getElementById('btn-restart');
-  btnRestart.disabled = true;
-  btnRestart.textContent = 'Restart in 2s…';
+  btnRestart.disabled = game.resultReadyTimer > 0;
+  btnRestart.textContent = restartLabel(game.resultReadyTimer);
   document.getElementById('result-details').open = false;
   game.resultOverlay.classList.remove('hidden');
   document.getElementById('result-heading').focus({ preventScroll: true });
@@ -306,7 +314,7 @@ export function downloadArchivePng(game) {
 
   const now = new Date();
   const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const filename = `dotgevo_${game.seed}_${ymd}.png`;
+  const filename = `jeomjeom_${game.seed}_${ymd}.png`;
   const dataUrl = full.toDataURL('image/png');
 
   const a = document.createElement('a');

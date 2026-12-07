@@ -81,7 +81,7 @@ function isOnRaisedStep(step, x, z) {
 
 const DESK_HEX = '#211F1B';
 const ENEMY_PAPER_HEX = '#D9CEB6';
-const COLOR_LABEL = { ink: 'Ink', vermilion: 'Vermilion', cobalt: 'Cobalt', ochre: 'Ochre', none: 'Pencil' };
+const COLOR_LABEL = { ink: 'Ink Black', vermilion: 'Vermilion', cobalt: 'Cobalt', ochre: 'Ochre', none: 'Pencil Outline' };
 
 export class Stage3D {
   static isSupported() {
@@ -1007,8 +1007,8 @@ export class Stage3D {
         this.diamonds[0].pop = 1;
         for (const f of this.faceLifts) f.mesh.visible = false;
         const now = this.game.timeMs / 1000;
-        this.game.hud.queueToast('parts3d', 'F throws a glider · Space in midair places a block · Shields block hits', now, this.game.audio);
-        this.game.hud.queueToast('aitools', 'Paper tools · 5 Summon · 6 Wash · 7 Pulse', now, this.game.audio);
+        this.game.hud.queueToast('parts3d', 'Parts ready · F Throw glider · Space in midair to place a block · Shields block hits automatically', now, this.game.audio);
+        this.game.hud.queueToast('aitools', 'AI tools — 5 Generate · 6 Texture · 7 Sound Wave', now, this.game.audio);
       }
       this._syncVisuals(dt);
       return;
@@ -1204,7 +1204,7 @@ export class Stage3D {
     this.flee = { t: 0, fx: this.goal.x, fz: this.goal.z, tx: to.x, tz: to.z };
     const s = this.toScreen(this.goal.x, this.goal.y, this.goal.z);
     this.game.particles.ring(s.x, s.y, 70, 'vermilion', 0.5);
-    this.game.particles.floatText(s.x, Math.max(70, s.y + 44), 'The red dot got away!', 'vermilion', 1.6);
+    this.game.particles.floatText(s.x, Math.max(70, s.y + 44), 'The vermilion dot is getting away!', 'vermilion', 1.6);
     this.game.audio.playMagnet();
   }
 
@@ -1256,7 +1256,7 @@ export class Stage3D {
     if (this.fireCd > 0) return;
     const p = this.player;
     if (this.gliders.length === 0) {
-      this.promptNote = 'No gliders. Stand on a red diamond.';
+      this.promptNote = 'Out of gliders. Stand on a vermilion diamond.';
       this.promptHold = 1.2;
       return;
     }
@@ -1543,10 +1543,12 @@ export class Stage3D {
         this.game.audio.playPickup(6);
         const s = this.toScreen(d.x, d.y + 0.4, d.z);
         this.game.particles.burst(s.x, s.y, 10, 'vermilion', 120, 'scrap', 0.4);
+        const count = this.b.P3_DIAMOND_PARTS;
+        const pickup = `+${count} ${count === 1 ? 'glider' : 'gliders'}`;
         this.game.particles.floatText(
           s.x,
           s.y - 18,
-          raised ? `Gliders +${this.b.P3_DIAMOND_PARTS} · Steps ${this.stepsUp}/${this.steps.length}` : `Gliders +${this.b.P3_DIAMOND_PARTS}`,
+          raised ? `${pickup} · Steps ${this.stepsUp}/${this.steps.length}` : pickup,
           'vermilion',
           1.1,
         );
@@ -1709,7 +1711,7 @@ export class Stage3D {
       // Summon costs one part (§8.8 AI_MESHY_COST); spend the most plentiful tier first.
       const pool = [this.shields, this.blocks, this.gliders].sort((a, c) => c.length - a.length)[0];
       if (!pool || pool.length === 0) {
-        this.promptNote = 'Collect 1 part to summon a crane';
+        this.promptNote = 'Need 1 part to summon a paper crane';
         this.promptHold = 1.4;
         return;
       }
@@ -1719,7 +1721,7 @@ export class Stage3D {
     } else if (idx === 1) {
       text = ['watercolor wash', 'warm lamp paper'][this.washStage % 2];
     } else {
-      text = 'Paper remembers every fold';
+      text = 'Once folded, paper never lies flat again.';
     }
     this.tool = { idx, t: 0, typing: this.b.AI_UI_TYPING_S, progress: this.b.AI_UI_PROGRESS_S[idx], text, part };
     this.game.audio.playToast();
@@ -1912,7 +1914,7 @@ export class Stage3D {
   // ---------------------------------------------------------------- HUD / debug
 
   getHudInfo() {
-    let promptText = this.stepsUp < this.steps.length ? 'Stand on a red diamond' : 'Cross the bridge to the red dot';
+    let promptText = this.stepsUp < this.steps.length ? 'Stand on a vermilion diamond' : 'Cross the bridge to the vermilion dot';
     let promptProgress = -1;
     if (this.tool) {
       const tl = this.tool;
@@ -1925,13 +1927,13 @@ export class Stage3D {
     } else if (this.promptHold > 0) {
       promptText = this.promptNote;
     } else if (this.phase === 'intro') {
-      promptText = 'Folding paper…';
+      promptText = 'The paper folds…';
     }
     const cds = [this.b.AI_MESHY_CD, this.b.AI_FAL_CD, this.b.AI_ELEVEN_CD];
     return {
       gaugeText: `Gliders ${this.gliders.length} · Shields ${this.shields.length} · Blocks ${this.blocks.length}`,
       dimLabel: `3D · Steps ${this.stepsUp}/${this.steps.length}`,
-      hint: 'WASD move · Space jump · F throw',
+      hint: 'WASD Move · Space Jump · F Throw glider',
       keyCue: this.fCueOn ? { key: 'F', label: 'Throw glider' } : null,
       promptText,
       promptProgress,

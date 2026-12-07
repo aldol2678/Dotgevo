@@ -121,7 +121,7 @@ export class Stage1D {
     this.game.hud.setFrame('paint', 'PAINT_1D.BMP');
     this.game.hud.queueToast(
       'bullet',
-      '1–4 pick ink · Click or F to fire · Q/E to slash',
+      'Ink shots — 1–4 to load a color · Click or F to fire · Q/E to pivot and cut',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -259,7 +259,7 @@ export class Stage1D {
     this.game.triggerEvolution('C5', null, this.x, this.y);
     this.game.particles.ring(this.circuit.plus.x, this.circuit.plus.y, 90, 'vermilion', 0.6);
     this.game.particles.ring(this.circuit.minus.x, this.circuit.minus.y, 90, 'cobalt', 0.6);
-    this.game.hud.showNotice('Touch +, then − to close the circuit', this.game.timeMs / 1000, this.game.audio, 'Unlock');
+    this.game.hud.showNotice('Circuit — Touch +, then reach −', this.game.timeMs / 1000, this.game.audio, 'Unlocked');
     this.game.track('evolve_1d', { stage: 3, timeMs: Math.round(this.game.timeMs) });
   }
 
@@ -857,19 +857,19 @@ export class Stage1D {
 
   getHudInfo() {
     const c = this.circuit;
-    let hint = 'F or click to fire · Q/E to pivot · 1–4 pick ink';
+    let hint = 'Click or F to fire · Q/E to pivot · 1–4 for color';
     if (this.latch) {
-      hint = 'Caught on an anchor. Press Q or E to break free.';
+      hint = 'Caught! Twist free with Q/E';
     } else if (c.state === 'armed') {
-      hint = 'Reach the − terminal!';
+      hint = 'Reach −';
     } else if (c.state === 'idle') {
-      hint = 'Touch +, then −';
+      hint = 'Touch +, then reach −';
     } else if (this.game.totalDropsRemaining <= 0) {
-      hint = 'Out of ink shots. Slice enemies to refill.';
+      hint = 'Out of ammo. Cut enemies for drops.';
     } else if (this.stage === 2 && this.launches === 0) {
-      hint = 'Hold Space, then release to lunge';
+      hint = 'Hold Space to charge. Release to launch.';
     } else if (this.elapsed - this.lastProgressAt > 12) {
-      hint = 'Slice enemies to recover drops';
+      hint = 'Cut enemies to recover drops';
     }
     let gaugeText = `${Math.floor(this.gauge)}/${this.stage === 1 ? this.b.P1_EVOLVE_2 : this.b.P1_EVOLVE_3}`;
     if (c.state === 'armed') gaugeText = `${c.timeLeft.toFixed(1)}s`;
@@ -877,7 +877,7 @@ export class Stage1D {
     return {
       gaugeText,
       circuitStep: c.state === 'armed' ? 'minus' : c.state === 'idle' ? 'plus' : null,
-      dimLabel: ['', '1D · Line', '1D · Spring', '1D · Circuit'][this.stage],
+      dimLabel: ['', '1D · Line', '1D · Elastic', '1D · Circuit'][this.stage],
       hint,
     };
   }

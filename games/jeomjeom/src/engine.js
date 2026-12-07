@@ -11,6 +11,7 @@ import { AugmentChoice, showAugmentResult } from './augment-ui.js';
 import { AudioSystem } from './audio.js';
 import { ParticlePool } from './particles.js';
 import { HudController } from './hud.js';
+import { resultHeading, restartLabel } from './result.js';
 import { Stage0D } from './stage0d.js';
 import { makeFaceHistory, readLegacy, recordFace } from './legacy.js';
 import { OPENING_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle } from './paper-motion.js';
@@ -507,7 +508,7 @@ export class GameEngine {
     if (this.stageFactories.create3D && this.lastHandoffState) {
       this.stage3d = this.stageFactories.create3D(this);
       this.stage3d.enter(this.lastHandoffState, remaining);
-      this.hud.showNotice('Continuing in the simpler view', this.timeMs / 1000, this.audio);
+      this.hud.showNotice('Continuing in a simpler view', this.timeMs / 1000, this.audio);
     } else {
       this.stage3d = null;
       this.finishRun(true);
@@ -902,29 +903,21 @@ export class GameEngine {
     if (!button) return;
     const seconds = Math.ceil(this.resultReadyTimer);
     button.disabled = seconds > 0;
-    const label = seconds > 0 ? `Restart in ${seconds}s…` : 'R · Restart';
+    const label = restartLabel(seconds);
     if (button.textContent !== label) button.textContent = label;
   }
 
   _showBasicResult(won) {
-    const dimTitle = {
-      '0D': 'You became a dot',
-      '1D': 'You became a line',
-      '2D': 'You became a plane',
-      '3D': 'You folded into 3D',
-    };
-    document.getElementById('result-heading').textContent = won
-      ? dimTitle[this.reachedDimension] || 'Run complete'
-      : dimTitle[this.reachedDimension];
-    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('result-heading').textContent = resultHeading(this.reachedDimension, won);
+    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('res-time').textContent = `${(this.timeMs / 1000).toFixed(2)}s`;
     document.getElementById('res-combo').textContent = `×${this.comboMax.toFixed(1)}`;
-    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('result-breakdown').textContent =
-      `Drops ${this.dotsCollectedTotal} · Line scraps ${this.quillsTotal} · Faces ${this.facesTotal}`;
+      `Drops ${this.dotsCollectedTotal} · Line fragments ${this.quillsTotal} · Faces closed ${this.facesTotal}`;
     const btnRestart = document.getElementById('btn-restart');
-    btnRestart.disabled = true;
-    btnRestart.textContent = 'Restart in 2s…';
+    btnRestart.disabled = this.resultReadyTimer > 0;
+    btnRestart.textContent = restartLabel(this.resultReadyTimer);
     this.resultOverlay.classList.remove('hidden');
   }
 
@@ -1406,7 +1399,7 @@ export class GameEngine {
     if (this.mode === '0d') stageInfo = this.stage0d.getHudInfo();
     else if (this.mode === '1d' && this.stage1d) stageInfo = this.stage1d.getHudInfo();
     else if (this.mode === '2d' && this.stage2d) stageInfo = this.stage2d.getHudInfo();
-    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'Folding the paper' };
+    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'The paper folds' };
     else if (this.mode === '3d' && this.stage3d) stageInfo = this.stage3d.getHudInfo();
 
     this.hud.sync({

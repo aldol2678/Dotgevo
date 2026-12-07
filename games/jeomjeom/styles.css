@@ -943,6 +943,26 @@ html, body {
   #hud-prompt-bar { width: min(20vw, 225px); }
   #hud-hint { max-width: 14vw; }
 }
+/* The shell fits both viewport axes. Stack the toolbar when either makes a single row too narrow. */
+@media (max-width: 1230px), (max-height: 691px) {
+  #app[data-state="playing"] #frame-bottom {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    height: auto;
+    min-height: 37px;
+    padding-block: 3px;
+    gap: 3px 6px;
+  }
+  .bottom-left { grid-area: 1 / 1; }
+  .bottom-center { grid-area: 2 / 1 / 3 / -1; }
+  .bottom-right { display: contents; }
+  #hud-hint { grid-area: 1 / 2; justify-self: end; max-width: none; white-space: normal; }
+  #mute-btn { grid-area: 1 / 3; }
+  #pause-btn { grid-area: 1 / 4; }
+  #hud-prompt-bar { width: auto; flex: 0 1 340px; }
+  #app[data-frame="terminal"] .bottom-center,
+  #app[data-frame="blender"]:not([data-gl="on"]) .bottom-center { display: none; }
+}
 @media (max-width: 620px) and (orientation: portrait) {
   #app[data-state="ready"] { background: var(--paper); }
   #app[data-state="ready"] #stage-shell { box-shadow: none; }
@@ -971,17 +991,26 @@ html, body {
   #mute-btn { grid-area: 1 / 2; margin-right: 39px; }
   #pause-btn { grid-area: 1 / 2; justify-self: end; }
   #mute-btn, #pause-btn { min-width: 34px; min-height: 34px; }
-  #hud-hint { grid-area: 3 / 1 / 4 / 3; max-width: none; white-space: normal; margin-block: 2px; }
+  #hud-hint { grid-area: 3 / 1 / 4 / 3; justify-self: stretch; max-width: none; white-space: normal; margin-block: 2px; }
   #hud-key-cue { bottom: auto; top: -44px; }
   #hud-palette { flex-wrap: wrap; }
   .swatch { min-height: 33px; min-width: 38px; padding-inline: 4px; }
-  #hud-prompt-bar { flex: 1 1 95px; width: auto; }
+  #hud-prompt-bar { flex: 1 1 100%; width: auto; }
   #hud-ai-tools { flex: 0 0 auto; gap: 3px; }
   .ai-tool { padding: 3px 4px; }
   #hud-dim-label { font-size: 10px; }
-  #app[data-frame="blender"] #hud-dim-label { order: -1; }
+  #app[data-state="playing"][data-frame="blender"] #frame-bottom { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #app[data-frame="blender"] :is(.bottom-left, .bottom-center) { display: contents; }
+  #app[data-frame="blender"] #hud-gauge-ring { display: none; }
+  #app[data-frame="blender"] #hud-dim-label { grid-area: 1 / 1; }
+  #app[data-frame="blender"] #mute-btn { grid-area: 1 / 2; margin: 0; }
+  #app[data-frame="blender"] #pause-btn { grid-area: 1 / 3; }
+  #app[data-frame="blender"] #hud-progress { grid-area: 2 / 1 / 3 / -1; }
+  #app[data-frame="blender"] #hud-ai-tools { grid-area: 3 / 1 / 4 / -1; }
+  #app[data-frame="blender"] #hud-prompt-bar { grid-area: 4 / 1 / 5 / -1; }
+  #app[data-frame="blender"] #hud-hint { grid-area: 5 / 1 / 6 / -1; }
   /* The shell is translated for HUD breathing room, but modals still belong to the viewport. */
-  #app[data-state="playing"]:has(#result-overlay:not(.hidden), #pause-overlay:not(.hidden), #gl-lost-overlay:not(.hidden)) #stage-shell { transform: none; }
+  #app[data-state="playing"]:has(#result-overlay:not(.hidden), #pause-overlay:not(.hidden), #gl-lost-overlay:not(.hidden), #augment-dialog:not(.hidden)) #stage-shell { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ink-pip.lost, #hud-key-cue kbd, #frame-cursor, #stage-shell.jiggle { animation: none; }
@@ -1027,3 +1056,20 @@ html, body {
 #augment-archive-content { max-height: 6rem; overflow: auto; }
 #augment-archive-content p,#augment-archive-content ol { margin: .3em 0; }
 #result-overlay .result-card { max-height: 96%; overflow-y: auto; }
+
+@media (max-width: 620px) and (orientation: portrait) {
+  #augment-dialog { position: fixed; padding: 12px; place-items: safe center; }
+  .augment-panel { width: 100%; max-width: 450px; padding: 12px; }
+  #augment-cards { grid-template-columns: 1fr; gap: 7px; }
+  #augment-cards button {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+    padding: 7px 10px;
+    gap: 2px 6px;
+    font-size: 13px;
+  }
+  #augment-cards .augment-mark { grid-column: 1; grid-row: 1 / span 3; }
+  #augment-cards button > :not(.augment-mark) { grid-column: 2; }
+  #augment-help { font-size: 11px; }
+}

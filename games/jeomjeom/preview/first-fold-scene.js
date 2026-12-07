@@ -3,7 +3,7 @@ import { OPENING_SECONDS, LIFT_SECONDS, drawOpening, drawFirstLine, drawFirstTri
   fitImprint } from '../src/paper-motion.js';
 
 const segments = ['ready', 'opening', 'dot', 'line', 'plane', 'result'];
-export const phaseLabels = ['입체', '입체', '점', '선', '면', '면'];
+export const phaseLabels = ['Solid', 'Solid', 'Dot', 'Line', 'Plane', 'Plane'];
 
 function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
@@ -127,13 +127,13 @@ export class FirstFoldScene {
     const p = this.stroke;
     this.stroke = [];
     if (p.length < 3 || distance(p[0], p[p.length - 1]) > 23 || polygonArea(p) < 900) {
-      this.message = '출발한 곳까지 선을 이어 보세요';
+      this.message = 'Bring the line back to where you started';
       this.messageTime = 1.8;
       return;
     }
     const caught = this.marks.filter(m => contains(p, m));
     if (!caught.length) {
-      this.message = '이번엔 잉크 점을 고리 안에 담아 보세요';
+      this.message = 'Try enclosing an ink dot this time';
       this.messageTime = 1.8;
       return;
     }
@@ -157,12 +157,15 @@ export class FirstFoldScene {
   }
   instruction() {
     if (this.messageTime > 0) return this.message;
-    if (this.phase === 'ready') return '종이를 터치하거나 방향키를 눌러 펼치세요';
-    if (this.phase === 'opening') return '누른 방향으로 점이 움직입니다';
-    if (this.phase === 'dot') return '방울을 따라 움직여 보세요 · ' + this.picked.length + '/4';
-    if (this.phase === 'line') return this.node ? '이제 − 단자까지 선을 이으세요' : '먼저 + 단자에 닿으세요';
-    if (this.phase === 'result') return '두 번째 고리에 ' + this.faces[1].count + '개를 담았어요';
-    return this.faces.length ? '가까운 한 점, 멀리 있는 두 점. 어디까지 감쌀까요?' : '점 주위를 그려 출발한 곳에서 닫으세요';
+    if (this.phase === 'ready') return 'Tap the paper or press an arrow key to unfold it';
+    if (this.phase === 'opening') return 'The dot moves in the direction you press';
+    if (this.phase === 'dot') return `Follow the drops · ${this.picked.length}/4`;
+    if (this.phase === 'line') return this.node ? 'Now draw the line to the − terminal' : 'Touch the + terminal first';
+    if (this.phase === 'result') {
+      const count = this.faces[1].count;
+      return `Your second loop caught ${count} ${count === 1 ? 'dot' : 'dots'}`;
+    }
+    return this.faces.length ? 'One dot nearby, two farther away. How many can you enclose?' : 'Draw around a dot and close the loop where you started';
   }
   advanceDemo(dt) {
     if (this.phase === 'opening') this.target = this.ink[0];

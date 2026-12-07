@@ -270,7 +270,7 @@ export class Stage2D {
     this.game.hud.setFrame('photoshop', 'CANVAS_2D.PSD');
     this.game.hud.queueToast(
       'face',
-      'Roll a loop and cross your trail to fill a face',
+      'Plane — Roll in a loop to fill a face',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -956,7 +956,7 @@ export class Stage2D {
       this.bullets.length = 0;
       const { x, y } = this.b.P2_RED_DOT_POS;
       this.game.particles.ring(x, y, 120, 'vermilion', 0.65);
-      this.game.hud.queueToast('reddot', 'Touch the red dot in the upper right to unfold', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('reddot', 'Reach the upper-right vermilion dot to enter 3D', this.game.timeMs / 1000, this.game.audio);
     }
     return true;
   }
@@ -975,11 +975,11 @@ export class Stage2D {
     } else if (this.game.generation === 2 && f >= this.b.P2_GEN3) {
       this.game.generation = 3;
       this.game.triggerEvolution('G5', null, cx, cy);
-      this.game.hud.queueToast('colorpencil', 'Color pencil unlocked. Closed faces become paper parts.', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('colorpencil', 'Colored pencil — Closed faces become paper parts', this.game.timeMs / 1000, this.game.audio);
     } else if (this.game.generation === 3 && f >= this.b.P2_GEN4) {
       this.game.generation = 4;
       this.game.triggerEvolution('A5', null, cx, cy);
-      this.game.hud.queueToast('layer', 'Shadow layer unlocked', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('layer', 'Layers — Paper cutouts now cast shadows', this.game.timeMs / 1000, this.game.audio);
     } else if (this.game.generation === 4 && this.game.completeness >= this.b.P2_GEN5_COMPLETE) {
       this.game.generation = 5;
       this.game.triggerEvolution('A5', null, cx, cy);
@@ -1171,13 +1171,13 @@ export class Stage2D {
   }
 
   getHudInfo() {
-    let hint = 'WASD to roll · Loop to fill · Space to jab';
+    let hint = 'WASD Roll · Close a loop · Space Lunge';
     if (this.redDotActive) {
-      hint = 'Touch the red dot in the upper right to unfold';
+      hint = 'Reach the upper-right vermilion dot to enter 3D';
     } else if (this.eraser) {
       hint = this.eraser.hint();
     } else if (this.elapsed - this.lastFaceAt > 14) {
-      hint = 'Loop back across your trail to fill a face';
+      hint = 'Roll across your trail to close a loop';
     }
     return {
       gaugeText: `${Math.floor(this.game.completeness)}%`,
