@@ -99,7 +99,7 @@ export class Stage1D {
     this.game.hud.setFrame('paint', 'PAINT_1D.BMP');
     this.game.hud.queueToast(
       'bullet',
-      '탄환 — 1~4로 색 장전, 클릭/F 발사 · Q/E 회전 절단',
+      'Ink shots — 1–4 to load a color · Click or F to fire · Q/E to pivot and cut',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -214,7 +214,7 @@ export class Stage1D {
     this.game.triggerEvolution('C5', null, this.x, this.y);
     this.game.particles.ring(this.circuit.plus.x, this.circuit.plus.y, 90, 'vermilion', 0.6);
     this.game.particles.ring(this.circuit.minus.x, this.circuit.minus.y, 90, 'cobalt', 0.6);
-    this.game.hud.showNotice('회로 — ＋ 단자를 스친 뒤 － 단자로', this.game.timeMs / 1000, this.game.audio, '해금');
+    this.game.hud.showNotice('Circuit — Touch +, then reach −', this.game.timeMs / 1000, this.game.audio, 'Unlocked');
     this.game.track('evolve_1d', { stage: 3, timeMs: Math.round(this.game.timeMs) });
   }
 
@@ -438,7 +438,7 @@ export class Stage1D {
     this.game.particles.burst(c.minus.x, c.minus.y, 12, 'ochre', 170, 'scrap', 0.5);
     this.game.recordLineStroke(c.plus.x, c.plus.y, c.minus.x, c.minus.y, 'ochre');
     if (auto) {
-      this.game.hud.showNotice('회로가 스스로 이어졌다', this.game.timeMs / 1000, this.game.audio, '보조');
+      this.game.hud.showNotice('Circuit closed automatically', this.game.timeMs / 1000, this.game.audio, 'Assist');
     }
     this.game.track('circuit', {
       by: auto ? 'auto' : 'direct',
@@ -763,26 +763,27 @@ export class Stage1D {
 
   getHudInfo() {
     const c = this.circuit;
-    let hint = 'F/클릭 탄환 · Q/E 피벗 회전 · 1~4 색';
+    let hint = 'Click or F to fire · Q/E to pivot · 1–4 for color';
     if (this.latch) {
-      hint = '앵커에 붙잡혔다 — Q/E로 비틀어 끊어라';
+      hint = 'Caught! Twist free with Q/E';
     } else if (c.state === 'armed') {
-      hint = '－ 단자로!';
+      hint = 'Reach −';
     } else if (c.state === 'idle') {
-      hint = '＋ 단자를 스친 뒤 － 단자로';
+      hint = 'Touch +, then reach −';
     } else if (this.game.totalDropsRemaining <= 0) {
-      hint = '탄약 0 — 선으로 적을 베어 회수!';
+      hint = 'Out of ammo. Cut enemies for drops.';
     } else if (this.stage === 2 && this.launches === 0) {
-      hint = 'Space 홀드 → 놓으면 탄성 돌진';
+      hint = 'Hold Space to charge. Release to launch.';
     } else if (this.elapsed - this.lastProgressAt > 12) {
-      hint = '적을 베면 방울이 돌아온다';
+      hint = 'Cut enemies to recover drops';
     }
     let gaugeText = `${Math.floor(this.gauge)}/${this.stage === 1 ? this.b.P1_EVOLVE_2 : this.b.P1_EVOLVE_3}`;
     if (c.state === 'armed') gaugeText = `${c.timeLeft.toFixed(1)}s`;
     else if (this.stage === 3) gaugeText = '＋→－';
     return {
       gaugeText,
-      dimLabel: ['', '1D · 선분', '1D · 탄성', '1D · 회로'][this.stage],
+      circuitStep: c.state === 'armed' ? 'minus' : c.state === 'idle' ? 'plus' : null,
+      dimLabel: ['', '1D · Line', '1D · Elastic', '1D · Circuit'][this.stage],
       hint,
     };
   }

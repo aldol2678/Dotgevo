@@ -15,7 +15,7 @@ const noop = () => {};
  * minimal fake engine state (Object.create on the prototype), following the
  * stub style of the other tests.
  */
-function makeFinishRunFake() {
+function makeFinishRunFake(t) {
   const showResultCalls = [];
   const fake = Object.create(GameEngine.prototype);
   Object.assign(fake, {
@@ -30,7 +30,7 @@ function makeFinishRunFake() {
     collectedFaces: [{}, {}, {}],
     score: 1000,
     scoreBreakdown: { bonuses: 0 },
-    resultReadyTimer: 0,
+    restartReadyAt: 0,
     audio: { setMusicLayer: noop },
     balance: {
       common: { RUN_PAR_S: 150, RESTART_DELAY_S: 2 },
@@ -40,11 +40,12 @@ function makeFinishRunFake() {
       showResult: (_engine, won) => { showResultCalls.push(won); },
     },
   });
+  t.after(() => clearTimeout(fake.restartButtonTimeout));
   return { fake, showResultCalls };
 }
 
-test('finishRun: second call in the same tick is ignored (M2 X1)', () => {
-  const { fake, showResultCalls } = makeFinishRunFake();
+test('finishRun: second call in the same tick is ignored (M2 X1)', t => {
+  const { fake, showResultCalls } = makeFinishRunFake(t);
   // First call: lost run (lethal hit). bonus = 0 + 800 + 1900 + 900 = 3600.
   GameEngine.prototype.finishRun.call(fake, false);
   // Second call: red-dot completion trying to flip it to a win.
@@ -57,8 +58,8 @@ test('finishRun: second call in the same tick is ignored (M2 X1)', () => {
   assert.deepEqual(showResultCalls, [false], 'result screen shown once');
 });
 
-test('finishRun: a single normal call still settles the run', () => {
-  const { fake, showResultCalls } = makeFinishRunFake();
+test('finishRun: a single normal call still settles the run', t => {
+  const { fake, showResultCalls } = makeFinishRunFake(t);
   GameEngine.prototype.finishRun.call(fake, true);
 
   assert.equal(fake.mode, 'result');

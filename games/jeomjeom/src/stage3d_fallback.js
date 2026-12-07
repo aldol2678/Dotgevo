@@ -70,7 +70,7 @@ export class Stage3DPlaceholder {
     this.game.hud.setFrame('blender', 'VIEWPORT_3D.BLEND');
     this.game.hud.queueToast(
       'parts3d',
-      '입체 — WASD로 정육면체를 굴려 주홍점에 닿아라',
+      'Solid — Roll the cube with WASD to reach the vermilion dot',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -213,9 +213,9 @@ export class Stage3DPlaceholder {
 
   getHudInfo() {
     return {
-      gaugeText: `파츠 ${this.parts.length}`,
-      dimLabel: '3D · 입체',
-      hint: 'WASD 이동 · Space 파츠 발사 · 주홍점에 닿으면 완료',
+      gaugeText: `Parts ${this.parts.length}`,
+      dimLabel: '3D · Solid',
+      hint: 'WASD Move · Space Throw part · Reach the vermilion dot',
     };
   }
 
