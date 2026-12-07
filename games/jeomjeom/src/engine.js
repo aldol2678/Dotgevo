@@ -665,6 +665,7 @@ export class GameEngine {
     this._lockActions();
     this.time0dEndMs = this.timeMs;
     this.triggerEvolution('G4', 'PAINT_1D.BMP', this.eyeX, this.eyeY);
+    this.audio.playNarration('n1'); // "A dot learns to draw a line." (Option A: plays over the 1.5 s stun)
     this.audio.setMusicLayer(2);
     if (this.stageFactories.create1D) {
       this.mode = '1d';
@@ -686,6 +687,7 @@ export class GameEngine {
     this._lockActions();
     this.time1dEndMs = this.timeMs;
     this.triggerEvolution('D5', 'CANVAS_2D.PSD', this.eyeX, this.eyeY);
+    this.audio.playNarration('n2'); // "A line learns to close a face."
     this.audio.setMusicLayer(3);
     if (this.stageFactories.create2D) {
       this.mode = '2d';
@@ -704,6 +706,7 @@ export class GameEngine {
 
   _beginFold() {
     this._lockActions();
+    this.audio.playNarration('n3'); // "A flat face learns to fold."
     this._render();
     this.time2dEndMs = this.timeMs;
     this.completeness = Math.max(90, this.completeness);
@@ -888,6 +891,7 @@ export class GameEngine {
     this.previousImprint = this.firstImprint;
     this.mode = 'result';
     this.audio.setMusicLayer(0);
+    if (won) this.audio.playNarration('n4'); // "The dot becomes a world." (ending only)
 
     // Apply end-of-run bonuses (§6.1)
     const time2dSec = (this.time2dEndMs ?? this.timeMs) / 1000;
