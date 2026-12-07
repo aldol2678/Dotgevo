@@ -65,6 +65,8 @@ export class AudioSystem {
     this._mp3Ok = {};
     this._activeClips = new Map(); // Audio element -> base volume
     this._narrClip = null;
+    this.paused = false;
+    this._heldClips = new Set(); // clips stopped by a game pause, to carry on afterwards
     this._preloadMp3s();
   }
 
@@ -153,6 +155,35 @@ export class AudioSystem {
     if (this.muted && this._narrClip) {
       try { this._narrClip.pause(); } catch { /* ignore */ }
     }
+  }
+
+  /**
+   * Hold the clips that are sounding while the game is paused (or its tab is
+   * hidden) and let them carry on afterwards. `resume: false` drops them
+   * instead: a run restarted from the pause menu must not finish the old
+   * run's narration.
+   */
+  setPaused(flag, { resume = true } = {}) {
+    const paused = !!flag;
+    if (paused === this.paused) return;
+    this.paused = paused;
+    if (paused) {
+      for (const el of this._activeClips.keys()) {
+        if (el.paused) continue; // already stopped by mute; not ours to restart
+        try { el.pause(); } catch { /* ignore */ }
+        this._heldClips.add(el);
+      }
+      return;
+    }
+    const drop = (el) => {
+      this._activeClips.delete(el);
+      if (this._narrClip === el) this._narrClip = null;
+    };
+    for (const el of this._heldClips) {
+      if (resume && !this.muted && this._activeClips.has(el)) el.play().catch(() => drop(el));
+      else drop(el);
+    }
+    this._heldClips.clear();
   }
 
   toggleMute() {

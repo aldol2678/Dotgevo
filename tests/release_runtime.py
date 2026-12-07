@@ -86,7 +86,7 @@ class ReleaseRuntime(TestCase):
         self.assertTrue(game.evaluate("JeomJeom.debugEngine.audio.muted"))
 
     def test_pause_isolates_gameplay_input(self):
-        page = self.page(["--disable-webgl"])
+        page = self.page(["--disable-webgl", "--autoplay-policy=no-user-gesture-required"])
         page.goto(self.url + "?qa&augments=off")
         page.wait_for_function(f"{STATE}?.mode === 'ready'")
         handoff = page.evaluate("""JeomJeom.debugSkipTo3D({
@@ -97,9 +97,16 @@ class ReleaseRuntime(TestCase):
         parts = f"{STATE}.stage3d?.partsRemaining"
         page.wait_for_function(f"{parts} === 1 && {STATE}.actionLock === 0")
 
+        # A line being spoken stops with the game and carries on with it.
+        line = "JeomJeom.debugEngine.audio._narrClip"
+        page.evaluate("JeomJeom.debugEngine.audio.playNarration('n3')")
+        page.wait_for_function(f"{line} && !{line}.paused && {line}.currentTime > 0")
+
         page.keyboard.press("p")
         resume = page.locator("#btn-resume")
         expect(resume).to_be_focused()
+        self.assertTrue(page.evaluate(f"{line}.paused"), "narration kept playing behind the pause menu")
+        held_at = page.evaluate(f"{line}.currentTime")
         frozen = page.evaluate(f"{STATE}.timeMs")
         x = page.evaluate("JeomJeom.getWorldEntities().player.x")
         page.keyboard.press("f")
@@ -109,6 +116,7 @@ class ReleaseRuntime(TestCase):
         page.keyboard.press("Shift+Tab")
         expect(resume).to_be_focused()
         page.keyboard.press("Enter")
+        page.wait_for_function(f"t => {line} && !{line}.paused && {line}.currentTime > t", arg=held_at)
         page.keyboard.down("ArrowRight")  # Still held across Resume.
         page.wait_for_function(f"time => {STATE}.timeMs > time + 100", arg=frozen)
         self.assertEqual(page.evaluate("JeomJeom.getWorldEntities().player.x"), x)
@@ -122,13 +130,18 @@ class ReleaseRuntime(TestCase):
         page.keyboard.press("f")
         page.wait_for_function(f"{parts} === 0")
 
+        page.evaluate("JeomJeom.debugEngine.audio.playNarration('n1')")
+        page.wait_for_function(f"{line} && !{line}.paused && {line}.currentTime > 0")
         page.keyboard.down("p")
         page.keyboard.down("p")  # Browser key repeat without releasing P.
         page.keyboard.up("p")
         expect(page.locator("#pause-overlay")).to_be_visible()
+        self.assertTrue(page.evaluate(f"{line}.paused"))
         previous_run = page.evaluate("JeomJeom.debugEngine.runId")
         page.keyboard.down("r")
         page.wait_for_function(f"{STATE}.mode === '0d'")
+        self.assertTrue(page.evaluate(f"{line} === null && JeomJeom.debugEngine.audio._heldClips.size === 0"),
+                        "a run restarted from the pause menu went on with the old run's narration")
         restarted_run = page.evaluate("JeomJeom.debugEngine.runId")
         self.assertNotEqual(previous_run, restarted_run)
         page.keyboard.down("r")
