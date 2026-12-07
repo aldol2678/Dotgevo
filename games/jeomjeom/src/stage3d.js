@@ -139,6 +139,9 @@ export class Stage3D {
     this._q = new THREE.Quaternion();
 
     this._buildMaterials();
+    this._loadFoldReverse();
+    this._reverseMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
     this._buildScene();
     this._buildActors();
     this._resetState();
@@ -165,18 +168,22 @@ export class Stage3D {
     this.paperTex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
     this.matEdge = new THREE.MeshBasicMaterial({ color: '#CFC5AD' });
-    this.matBack = new THREE.MeshBasicMaterial({ color: '#BDB39B' });
+    this.matBack = new THREE.MeshBasicMaterial({ color: '#FFFFFF', side: THREE.FrontSide });
     this.matLineLight = new THREE.LineBasicMaterial({ color: PALETTE.paper, transparent: true, opacity: 0.6 });
     this.matLineDark = new THREE.LineBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.55 });
     this.matPencil = new THREE.MeshBasicMaterial({ color: PALETTE.pencil, transparent: true, opacity: 0.85 });
 
     this.paperMats = {};
+    this.foldFrontMats = {};
     for (const key of ['ink', 'vermilion', 'cobalt', 'ochre', 'none']) {
       this.paperMats[key] = new THREE.MeshLambertMaterial({
         color: paperHex(key),
         map: this.grainTex,
         side: THREE.DoubleSide,
       });
+      // The lifted polygon's visible printed side starts opposite its vertex normal.
+      this.foldFrontMats[key] = this.paperMats[key].clone();
+      this.foldFrontMats[key].side = THREE.BackSide;
     }
     this.matEnemy = new THREE.MeshLambertMaterial({ color: ENEMY_PAPER_HEX, map: this.grainTex, side: THREE.DoubleSide });
     this.matEnemyHot = new THREE.MeshLambertMaterial({ color: PALETTE.pencil, map: this.grainTex, side: THREE.DoubleSide });
@@ -184,6 +191,20 @@ export class Stage3D {
     this.matEyeInk = new THREE.MeshBasicMaterial({ color: PALETTE.ink, depthTest: false });
     this.matEyeEmber = new THREE.MeshBasicMaterial({ color: PALETTE.vermilion, depthTest: false });
     this.matGoal = new THREE.MeshBasicMaterial({ color: PALETTE.vermilion });
+  }
+
+  _loadFoldReverse() {
+    new THREE.TextureLoader().load(
+      new URL('../assets/fal-fold-reverse.webp', import.meta.url).href,
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.needsUpdate = true;
+        this.matBack.map = texture;
+        this.matBack.needsUpdate = true;
+      },
+      undefined,
+      () => {}, // the original animation remains available without the local texture
+    );
   }
 
   _makePanel(width, u0, u1, castShadow = true) {
@@ -816,12 +837,27 @@ export class Stage3D {
       const geo = new THREE.ShapeGeometry(shape);
       geo.rotateX(Math.PI / 2); // shape y → world z
       const color = f.elementColor || 'none';
-      const mesh = new THREE.Mesh(geo, this.paperMats[color] || this.paperMats.none);
+      const showReverse = i === 0 && !!this.matBack.map && !this._reverseMotion.matches;
+      const mats = showReverse ? this.foldFrontMats : this.paperMats;
+      const mesh = new THREE.Mesh(geo, mats[color] || mats.none);
+      if (showReverse) {
+        // Reuse the player's actual outline. Only the reverse gets full-range UVs.
+        const back = geo.clone();
+        back.computeBoundingBox();
+        const { min, max } = back.boundingBox;
+        const uv = back.attributes.uv;
+        const pos = back.attributes.position;
+        for (let v = 0; v < uv.count; v++) {
+          uv.setXY(v, (pos.getX(v) - min.x) / Math.max(0.001, max.x - min.x),
+            (pos.getZ(v) - min.z) / Math.max(0.001, max.z - min.z));
+        }
+        mesh.add(new THREE.Mesh(back, this.matBack)); // culled on the opposite side to the print
+      }
       mesh.castShadow = true;
       mesh.visible = false;
       mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), color === 'none' ? this.matLineDark : this.matLineLight));
       this.scene.add(mesh);
-      this.faceLifts.push({ mesh, px: cx, py: cy, start: 0.04 * i, done: false, color, spin: (i % 2 ? 1 : -1) * (1.6 + (i % 3) * 0.5) });
+      this.faceLifts.push({ mesh, px: cx, py: cy, start: 0.04 * i, done: false, color, showReverse, spin: (i % 2 ? 1 : -1) * (1.6 + (i % 3) * 0.5) });
     });
   }
 
@@ -898,7 +934,10 @@ export class Stage3D {
         base.y + 0.8 * up + (p.y + 0.4 - base.y - 0.8) * go,
         base.z + (p.z - base.z) * go,
       );
-      f.mesh.rotation.set(up * 0.9, up * f.spin, 0);
+      // A brief turnover, not an extra phase: the original trajectory and 2.6s clock stay intact.
+      const flipT = clamp((ft - 0.04) / 0.48, 0, 1);
+      const flip = f.showReverse && !this._reverseMotion.matches ? Math.sin(Math.PI * flipT) ** 2 : 0;
+      f.mesh.rotation.set(up * 0.9 - 3.10 * flip, up * f.spin, 0);
       f.mesh.scale.set(fold, 1, Math.max(0.12, fold * fold));
     }
 
