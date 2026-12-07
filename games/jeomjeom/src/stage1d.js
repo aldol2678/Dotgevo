@@ -6,6 +6,7 @@ import {
   getElementHex,
   clamp,
 } from './rng.js';
+import { Circuit } from './circuit.js';
 
 function distToSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
@@ -24,18 +25,24 @@ export class Stage1D {
     this.W = game.balance.common.WORLD_W;
     this.H = game.balance.common.WORLD_H;
 
+    this.halfLen = this.b.P1_LENGTH / 2;
     this.x = this.W / 2;
     this.y = this.H / 2;
+    this._reset();
+  }
+
+  _reset() {
     this.vx = 0;
     this.vy = 0;
     this.angle = 0; // rad, forward muzzle is +angle
-    this.halfLen = this.b.P1_LENGTH / 2;
 
     // Pivot axis state: -1 = tail end, 0 = center, +1 = head end
     this.pivotTarget = 0;
     this.pivotPos = 0;
-    this.latchedAnchor = null;
 
+    // 1: line, 2: elastic (Space launch), 3: circuit (terminals on stage). The gauge never drops below an unlock.
+    this.stage = 1;
+    this.stageFloor = 0;
     this.gauge = 0;
     this.elapsed = 0;
     this.lastProgressAt = 0;
@@ -46,6 +53,19 @@ export class Stage1D {
     this.verticesPinned = 0;
     this.cutsCount = 0;
     this.shotsFired = 0;
+
+    // Elastic launch: `pull` seconds of Space held, then `launchTimer` seconds of flight.
+    this.pull = 0;
+    this.launchTimer = 0;
+    this.launchVx = 0;
+    this.launchVy = 0;
+    this.launchBounced = false;
+    this.launches = 0;
+
+    // An anchor holding the line: { anchor, t, turned, along } (along = grip point, px from the centre).
+    this.latch = null;
+    this.circuit = this._makeCircuit();
+    this.circuitFlash = 0;
 
     this.bullets = [];
     this.enemies = [];
@@ -55,31 +75,25 @@ export class Stage1D {
     this.done = false;
   }
 
+  _makeCircuit() {
+    const [px, py] = this.b.P1_TERMINAL_PLUS;
+    const [mx, my] = this.b.P1_TERMINAL_MINUS;
+    return new Circuit({
+      plus: { x: px, y: py },
+      minus: { x: mx, y: my },
+      touchR: this.b.P1_CIRCUIT_TOUCH_R,
+      seqS: this.b.P1_CIRCUIT_SEQ_S,
+      guideS: this.b.P1_CIRCUIT_GUIDE_S,
+      guideShowS: this.b.P1_CIRCUIT_GUIDE_SHOW_S,
+      autoS: this.b.P1_CIRCUIT_AUTO_S,
+      holdPause: this.b.P1_CIRCUIT_HOLD_PAUSE,
+    });
+  }
+
   enter(startX, startY) {
+    this._reset();
     this.x = clamp(startX || this.W / 2, 120, this.W - 120);
     this.y = clamp(startY || this.H / 2, 120, this.H - 120);
-    this.vx = 0;
-    this.vy = 0;
-    this.angle = 0;
-    this.pivotTarget = 0;
-    this.pivotPos = 0;
-    this.latchedAnchor = null;
-    this.gauge = 0;
-    this.elapsed = 0;
-    this.lastProgressAt = 0;
-    this.shotCd = 0;
-    this.quillCd = 0;
-    this.muzzleWarnTimer = 0;
-    this.dropsRecoveredIn1D = 0;
-    this.verticesPinned = 0;
-    this.cutsCount = 0;
-    this.shotsFired = 0;
-    this.bullets = [];
-    this.enemies = [];
-    this.looseDrops = [];
-    this.sparks = [];
-    this.respawnQueue = [];
-    this.done = false;
 
     this.game.ensureValidSelectedColor();
     this.game.hud.setFrame('paint', 'PAINT_1D.BMP');
@@ -96,8 +110,7 @@ export class Stage1D {
     this._spawnGearAt(clamp(this.x + faceDir * 240, 120, this.W - 120), this.y, -faceDir);
     this._spawnGearAt(clamp(this.x + faceDir * 390, 140, this.W - 140), clamp(this.y - 90, 100, this.H - 100), faceDir);
     this._spawnGearAt(clamp(this.x - faceDir * 240, 120, this.W - 120), clamp(this.y + 120, 100, this.H - 100), faceDir);
-    this._spawnAnchorAt(260, 240);
-    this._spawnAnchorAt(this.W - 260, this.H - 220);
+    // The two anchors arrive with the terminals they guard (§8.6).
   }
 
   _spawnGearAt(x, y, dir = 1) {
@@ -121,11 +134,23 @@ export class Stage1D {
     });
   }
 
-  _spawnAnchorAt(x, y) {
+  /** Where the anchor of a terminal stands: on the far side from the other terminal, so the way across stays open. */
+  _anchorHome(side) {
+    const t = side === 'plus' ? this.circuit.plus : this.circuit.minus;
+    const o = side === 'plus' ? this.circuit.minus : this.circuit.plus;
+    const d = Math.hypot(t.x - o.x, t.y - o.y) || 1;
+    const off = this.b.P1_ANCHOR_OFFSET;
+    return { x: t.x + ((t.x - o.x) / d) * off, y: t.y + ((t.y - o.y) / d) * off };
+  }
+
+  _spawnAnchor(side) {
+    const { x, y } = this._anchorHome(side);
     const color = pickDropColor(this.game.rand, this.game.balance.d0.P0_DROP_MIX);
     this.enemies.push({
       type: 'anchor',
+      side,
       x, y,
+      spawnT: this.b.P1_ANCHOR_SPAWN_S, // fades in; cannot grab or be cut until it has landed
       r: 18,
       hp: 2,
       maxHp: 2,
@@ -138,18 +163,16 @@ export class Stage1D {
     });
   }
 
-  _spawnReplacementEnemy(type) {
+  _spawnReplacementGear() {
     for (let tries = 0; tries < 10; tries++) {
       const x = 130 + this.game.rand() * (this.W - 260);
       const y = 110 + this.game.rand() * (this.H - 220);
       if (Math.hypot(x - this.x, y - this.y) >= 200) {
-        if (type === 'gear') this._spawnGearAt(x, y, this.game.rand() < 0.5 ? 1 : -1);
-        else this._spawnAnchorAt(x, y);
+        this._spawnGearAt(x, y, this.game.rand() < 0.5 ? 1 : -1);
         return;
       }
     }
-    if (type === 'gear') this._spawnGearAt(this.W - 150, 200, -1);
-    else this._spawnAnchorAt(240, 520);
+    this._spawnGearAt(this.W - 150, 200, -1);
   }
 
   getEndpoints() {
@@ -161,6 +184,38 @@ export class Stage1D {
       x2: this.x + ca * this.halfLen,
       y2: this.y + sa * this.halfLen,
     };
+  }
+
+  /** The body as segments, for anything that tests contact with it. */
+  getSegments() {
+    return [this.getEndpoints()];
+  }
+
+  _addGauge(amount) {
+    this.gauge += amount;
+    this.lastProgressAt = this.elapsed;
+    if (this.stage === 1 && this.gauge >= this.b.P1_EVOLVE_2) this._unlockElastic();
+    if (this.stage === 2 && this.gauge >= this.b.P1_EVOLVE_3) this._unlockCircuit();
+  }
+
+  _unlockElastic() {
+    this.stage = 2;
+    this.stageFloor = this.b.P1_EVOLVE_2;
+    this.game.triggerEvolution('A4', null, this.x, this.y);
+    this.game.track('evolve_1d', { stage: 2, timeMs: Math.round(this.game.timeMs) });
+  }
+
+  _unlockCircuit() {
+    this.stage = 3;
+    this.stageFloor = this.b.P1_EVOLVE_3;
+    this.circuit.activate();
+    this._spawnAnchor('plus');
+    this._spawnAnchor('minus');
+    this.game.triggerEvolution('C5', null, this.x, this.y);
+    this.game.particles.ring(this.circuit.plus.x, this.circuit.plus.y, 90, 'vermilion', 0.6);
+    this.game.particles.ring(this.circuit.minus.x, this.circuit.minus.y, 90, 'cobalt', 0.6);
+    this.game.hud.showNotice('회로 — ＋ 단자를 스친 뒤 － 단자로', this.game.timeMs / 1000, this.game.audio, '해금');
+    this.game.track('evolve_1d', { stage: 3, timeMs: Math.round(this.game.timeMs) });
   }
 
   _currentShotCd() {
@@ -177,10 +232,15 @@ export class Stage1D {
     if (this.quillCd > 0) this.quillCd = Math.max(0, this.quillCd - dt);
     if (this.muzzleWarnTimer > 0) this.muzzleWarnTimer = Math.max(0, this.muzzleWarnTimer - dt);
 
-    // Gauge decay (§8.3: 0.3/s)
-    if (this.gauge > 0) {
-      this.gauge = Math.max(0, this.gauge - this.b.P1_DECAY * dt);
+    if (this.circuitFlash > 0) this.circuitFlash = Math.max(0, this.circuitFlash - dt);
+
+    // Gauge decay (§8.3: 0.3/s), never below what is already unlocked
+    if (this.gauge > this.stageFloor) {
+      this.gauge = Math.max(this.stageFloor, this.gauge - this.b.P1_DECAY * dt);
     }
+
+    if (this.latch && !this.enemies.includes(this.latch.anchor)) this.latch = null;
+    const charging = this.stage >= 2 && input.spaceDown && this.launchTimer <= 0;
 
     // Center movement with 0.25s inertia (§3.6, §8.3)
     let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -190,8 +250,10 @@ export class Stage1D {
       ix /= l;
       iy /= l;
     }
-    const targetVx = ix * this.b.P1_MOVE_SPEED;
-    const targetVy = iy * this.b.P1_MOVE_SPEED;
+    // An anchor holds the body in place; pulling back for a launch slows it.
+    const moveMul = this.latch ? 0 : charging ? this.b.P1_PULL_MOVE_MUL : 1;
+    const targetVx = ix * this.b.P1_MOVE_SPEED * moveMul;
+    const targetVy = iy * this.b.P1_MOVE_SPEED * moveMul;
     const blend = clamp(dt / this.b.P1_INERTIA_S, 0, 1);
     this.vx += (targetVx - this.vx) * blend;
     this.vy += (targetVy - this.vy) * blend;
@@ -217,9 +279,10 @@ export class Stage1D {
     if (this.pivotPos < this.pivotTarget) this.pivotPos = Math.min(this.pivotTarget, this.pivotPos + swapRate * 2);
     else if (this.pivotPos > this.pivotTarget) this.pivotPos = Math.max(this.pivotTarget, this.pivotPos - swapRate * 2);
 
-    // Apply pivot rotation around the chosen end (or latched anchor!)
+    // Apply pivot rotation around the chosen end, or around the grip of the anchor that holds the line
     if (Math.abs(dAngle) > 0.00001) {
-      const pivotOffset = this.pivotPos * this.halfLen * 0.75;
+      const pivotOffset = this.latch ? this.latch.along : this.pivotPos * this.halfLen * 0.75;
+      if (this.latch) this.latch.turned += Math.abs(dAngle);
       const px = this.x + Math.cos(this.angle) * pivotOffset;
       const py = this.y + Math.sin(this.angle) * pivotOffset;
       this.angle += dAngle;
@@ -233,9 +296,19 @@ export class Stage1D {
       }
     }
 
+    this._updateLatch(dt);
+    this._updateLaunch(dt, charging, ix, iy);
+
     // Apply translation
-    this.x = clamp(this.x + this.vx * dt, 40, this.W - 40);
-    this.y = clamp(this.y + this.vy * dt, 44, this.H - 44);
+    if (this.latch) {
+      this.vx = 0;
+      this.vy = 0;
+    } else if (this.launchTimer > 0) {
+      this._flyLaunch(dt);
+    } else {
+      this.x = clamp(this.x + this.vx * dt, 40, this.W - 40);
+      this.y = clamp(this.y + this.vy * dt, 44, this.H - 44);
+    }
 
     // Firing Ink Bullets: F or Left Click (§3.6, §3.9.1)
     if ((input.fDown || input.mouseDown) && this.shotCd <= 0) {
@@ -246,6 +319,9 @@ export class Stage1D {
     this._updateBullets(dt);
     this._updateEnemiesAndCuts(dt);
     this._updateLooseDrops(dt);
+    if (this.done) return;
+    this._updateCircuit(dt);
+    if (this.done) return;
 
     // Decay electric sparks
     for (let i = this.sparks.length - 1; i >= 0; i--) {
@@ -258,12 +334,116 @@ export class Stage1D {
       this.respawnQueue[i].timer -= dt;
       if (this.respawnQueue[i].timer <= 0) {
         const item = this.respawnQueue.splice(i, 1)[0];
-        this._spawnReplacementEnemy(item.type);
+        if (item.type === 'gear') this._spawnReplacementGear();
+        else this._spawnAnchor(item.side);
       }
     }
 
     this.game.eyeX = this.x;
     this.game.eyeY = this.y;
+  }
+
+  /** Twist far enough and the anchor snaps at once; otherwise it gives way after P1_ANCHOR_HOLD_S. Nobody stays stuck. */
+  _updateLatch(dt) {
+    const l = this.latch;
+    if (!l) return;
+    l.t += dt;
+    if (l.turned >= (this.b.P1_ANCHOR_TWIST_DEG * Math.PI) / 180 || l.t >= this.b.P1_ANCHOR_HOLD_S) {
+      this.latch = null;
+      this._killEnemy(this.enemies.indexOf(l.anchor), true);
+    }
+  }
+
+  /** Space: hold to pull back (up to P1_PULL_MAX_S), release to fly. The whole body is the blade while it flies. */
+  _updateLaunch(dt, charging, ix, iy) {
+    if (charging) {
+      this.pull = Math.min(this.b.P1_PULL_MAX_S, this.pull + dt);
+      return;
+    }
+    if (this.pull <= 0) return;
+    const power = this.pull / this.b.P1_PULL_MAX_S;
+    this.pull = 0;
+    if (this.stage < 2 || this.launchTimer > 0) return;
+
+    // Towards the held direction, or straight ahead along the line.
+    const dx = ix || iy ? ix : Math.cos(this.angle);
+    const dy = ix || iy ? iy : Math.sin(this.angle);
+    this.launchVx = dx * this.b.P1_LAUNCH_SPEED;
+    this.launchVy = dy * this.b.P1_LAUNCH_SPEED;
+    this.launchTimer = this.b.P1_LAUNCH_S * (this.b.P1_LAUNCH_MIN_POWER + (1 - this.b.P1_LAUNCH_MIN_POWER) * power);
+    this.launchBounced = false;
+    this.launches++;
+    this.game.audio.playLunge();
+    this.game.particles.burst(this.x, this.y, 6, 'pencil', 120, 'dot', 0.25);
+    if (this.latch) {
+      // Tearing free takes the anchor with it.
+      const anchor = this.latch.anchor;
+      this.latch = null;
+      this._killEnemy(this.enemies.indexOf(anchor), true);
+    }
+  }
+
+  _flyLaunch(dt) {
+    this.launchTimer = Math.max(0, this.launchTimer - dt);
+    let nx = this.x + this.launchVx * dt;
+    let ny = this.y + this.launchVy * dt;
+    const hitX = nx < 40 || nx > this.W - 40;
+    const hitY = ny < 44 || ny > this.H - 44;
+    if (hitX || hitY) {
+      if (this.launchBounced) {
+        this.launchTimer = 0; // one bounce only (§3.6)
+      } else {
+        this.launchBounced = true;
+        if (hitX) this.launchVx = -this.launchVx;
+        if (hitY) this.launchVy = -this.launchVy;
+      }
+      nx = clamp(nx, 40, this.W - 40);
+      ny = clamp(ny, 44, this.H - 44);
+    }
+    this.x = nx;
+    this.y = ny;
+    if (Math.random() < dt * 40) this.game.particles.burst(this.x, this.y, 1, 'pencil', 30, 'dot', 0.22);
+    if (this.launchTimer <= 0) {
+      // Land with ordinary walking speed in the same direction.
+      const k = this.b.P1_MOVE_SPEED / this.b.P1_LAUNCH_SPEED;
+      this.vx = this.launchVx * k;
+      this.vy = this.launchVy * k;
+    }
+  }
+
+  _updateCircuit(dt) {
+    const c = this.circuit;
+    const ev = c.update(dt, this.getSegments(), !!this.latch);
+    if (!ev) return;
+    if (ev === 'armed') {
+      this.circuitFlash = 0.3;
+      this.game.audio.playMagnet();
+      this.game.particles.ring(c.plus.x, c.plus.y, 60, 'vermilion', 0.4);
+    } else if (ev === 'expired') {
+      this.game.particles.burst(c.plus.x, c.plus.y, 4, 'pencil', 60, 'dot', 0.3);
+    } else {
+      this._closeCircuit(ev === 'auto');
+    }
+  }
+
+  /** The circuit is the only gate into 2D (§3.3). The assist closes it for a smaller reward. */
+  _closeCircuit(auto) {
+    const c = this.circuit;
+    this.gauge += this.b.P1_GATE_PER_CIRCUIT;
+    this.game.addQuills(auto ? this.b.P1_CIRCUIT_AUTO_REWARD : this.b.P1_QUILL_PER_CIRCUIT);
+    this.game.particles.burst(c.plus.x, c.plus.y, 12, 'ochre', 170, 'scrap', 0.5);
+    this.game.particles.burst(c.minus.x, c.minus.y, 12, 'ochre', 170, 'scrap', 0.5);
+    this.game.recordLineStroke(c.plus.x, c.plus.y, c.minus.x, c.minus.y, 'ochre');
+    if (auto) {
+      this.game.hud.showNotice('회로가 스스로 이어졌다', this.game.timeMs / 1000, this.game.audio, '보조');
+    }
+    this.game.track('circuit', {
+      by: auto ? 'auto' : 'direct',
+      attempts: c.attempts,
+      sinceUnlockMs: Math.round(c.sinceOn * 1000),
+      timeMs: Math.round(this.game.timeMs),
+    });
+    this._complete1D();
   }
 
   _tryFireBullet(useMouseAim, mx, my) {
@@ -389,9 +569,11 @@ export class Stage1D {
 
   _updateEnemiesAndCuts(dt) {
     const ep = this.getEndpoints();
+    const launching = this.launchTimer > 0;
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      if (e.spawnT > 0) e.spawnT = Math.max(0, e.spawnT - dt);
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
 
@@ -423,18 +605,37 @@ export class Stage1D {
         e.rot += dt * 0.8 * spMult;
       }
 
+      if (e.spawnT > 0 || (this.latch && this.latch.anchor === e)) continue;
+
       // Only the 6px center black eye is the hurtbox (§0.1); blades outside center cut enemies!
       const eyeDist = Math.hypot(e.x - this.x, e.y - this.y);
       const segDist = distToSegment(e.x, e.y, ep.x1, ep.y1, ep.x2, ep.y2);
-      if (segDist <= e.r + this.b.P1_THICKNESS * 0.55 && eyeDist > this.b.P1_EYE_R + 8) {
-        this._killEnemy(i, true);
-        if (this.done) return;
+      const touching = segDist <= e.r + this.b.P1_THICKNESS * 0.55;
+
+      if (e.type === 'anchor') {
+        // An anchor grabs the line instead of being cut (§3.6). A launch cuts it, and it cannot hold a line that is already held.
+        if (!touching) continue;
+        if (launching || this.latch) {
+          this._killEnemy(i, true);
+        } else {
+          const ca = Math.cos(this.angle);
+          const sa = Math.sin(this.angle);
+          const along = clamp((e.x - this.x) * ca + (e.y - this.y) * sa, -this.halfLen, this.halfLen);
+          this.latch = { anchor: e, t: 0, turned: 0, along };
+          this.game.audio.playRollBeat();
+          this.game.particles.burst(e.x, e.y, 5, 'pencil', 80, 'dot', 0.3);
+        }
         continue;
       }
 
-      if (eyeDist <= e.r * 0.5 + this.b.P1_EYE_R && this.game.invulnTimer <= 0) {
+      if (touching && (launching || eyeDist > this.b.P1_EYE_R + 8)) {
+        this._killEnemy(i, true);
+        continue;
+      }
+
+      if (!launching && eyeDist <= e.r * 0.5 + this.b.P1_EYE_R && this.game.invulnTimer <= 0) {
         this.game.damageEye(this.x, this.y, () => {
-          this.gauge = Math.max(0, this.gauge - 8);
+          this.gauge = Math.max(this.stageFloor, this.gauge - 8);
         });
       }
     }
@@ -444,7 +645,7 @@ export class Stage1D {
     const e = this.enemies[index];
     if (!e) return;
     this.enemies.splice(index, 1);
-    this.respawnQueue.push({ type: e.type, timer: 2.0 });
+    this.respawnQueue.push({ type: e.type, side: e.side, timer: e.type === 'anchor' ? this.b.P1_ANCHOR_RESPAWN_S : 2.0 });
 
     this.lastProgressAt = this.elapsed;
     this.game.addEnemyScore(e.x, e.y);
@@ -478,7 +679,14 @@ export class Stage1D {
           age: 0,
         });
       }
-      this.gauge += 2.0;
+
+      // A vertex is pinned on every second cut, up to two; the third comes from the circuit (§8.6).
+      if (this.verticesPinned < this.b.P1_VERTEX_CAP - 1 &&
+          this.cutsCount >= (this.verticesPinned + 1) * this.b.P1_VERTEX_PER_CUTS) {
+        this.verticesPinned++;
+        this.game.addVertex(this.x, this.y);
+      }
+      this._addGauge(this.b.P1_GATE_PER_CUT);
     } else {
       // Killed by ink bullet
       this.game.audio.playCut();
@@ -490,11 +698,7 @@ export class Stage1D {
         color: e.color,
         age: 0,
       });
-      this.gauge += 1.6;
-    }
-
-    if (this.gauge >= this.b.P1_PROTOTYPE_TO_2D) {
-      this._complete1D();
+      // A shot kill adds nothing by itself: the drop it leaves does when it comes back (§3.3).
     }
   }
 
@@ -521,38 +725,25 @@ export class Stage1D {
         this.looseDrops.splice(i, 1);
         this.game.collectInkDrop(d.color, this.x, this.y);
         this.dropsRecoveredIn1D++;
-        this.gauge += 0.5;
-        this.lastProgressAt = this.elapsed;
-
-        // Pin vertex every 8 drops up to 2 (3rd pinned on 1D completion, §8.6)
-        if (this.verticesPinned < this.b.P1_VERTEX_CAP - 1 &&
-            this.dropsRecoveredIn1D >= (this.verticesPinned + 1) * this.b.P1_VERTEX_PER_DROPS) {
-          this.verticesPinned++;
-          this.game.addVertex(this.x, this.y);
-        }
-
-        if (this.gauge >= this.b.P1_PROTOTYPE_TO_2D) {
-          this._complete1D();
-          return;
-        }
+        this._addGauge(this.b.P1_GATE_PER_DROP);
       }
     }
   }
 
   /** Time cap (§3.3, v1.2.2): 2D opens without the circuit, so there is no circuit quill bonus. */
   completeByTimeCap() {
-    this._complete1D(true);
+    this._complete1D();
   }
 
-  _complete1D(byTimeCap = false) {
+  _complete1D() {
     if (this.done) return;
     this.done = true;
-    // Pin final 1D vertex & award circuit-equivalent quill bonus
+    this.latch = null;
+    // The last 1D vertex is pinned as 2D opens, by the circuit or by the time cap
     if (this.verticesPinned < this.b.P1_VERTEX_CAP) {
       this.verticesPinned++;
       this.game.addVertex(this.x, this.y);
     }
-    if (!byTimeCap) this.game.addQuills(this.b.P1_QUILL_PER_CIRCUIT);
     // Absorb remaining loose drops
     for (const d of this.looseDrops) {
       this.game.addDropToInventory(d.color, 1);
@@ -562,15 +753,27 @@ export class Stage1D {
   }
 
   getHudInfo() {
+    const c = this.circuit;
     let hint = 'F/클릭 탄환 · Q/E 피벗 회전 · 1~4 색';
-    if (this.elapsed - this.lastProgressAt > 12) {
-      hint = '적을 베면 방울이 돌아온다';
+    if (this.latch) {
+      hint = '앵커에 붙잡혔다 — Q/E로 비틀어 끊어라';
+    } else if (c.state === 'armed') {
+      hint = '－ 단자로!';
+    } else if (c.state === 'idle') {
+      hint = '＋ 단자를 스친 뒤 － 단자로';
     } else if (this.game.totalDropsRemaining <= 0) {
       hint = '탄약 0 — 선으로 적을 베어 회수!';
+    } else if (this.stage === 2 && this.launches === 0) {
+      hint = 'Space 홀드 → 놓으면 탄성 돌진';
+    } else if (this.elapsed - this.lastProgressAt > 12) {
+      hint = '적을 베면 방울이 돌아온다';
     }
+    let gaugeText = `${Math.floor(this.gauge)}/${this.stage === 1 ? this.b.P1_EVOLVE_2 : this.b.P1_EVOLVE_3}`;
+    if (c.state === 'armed') gaugeText = `${c.timeLeft.toFixed(1)}s`;
+    else if (this.stage === 3) gaugeText = '＋→－';
     return {
-      gaugeText: `${Math.floor(this.gauge)}/${this.b.P1_PROTOTYPE_TO_2D}`,
-      dimLabel: '1D · 선분',
+      gaugeText,
+      dimLabel: ['', '1D · 선분', '1D · 탄성', '1D · 회로'][this.stage],
       hint,
     };
   }
@@ -581,6 +784,12 @@ export class Stage1D {
       y: Math.round(this.y),
       angle: Number(this.angle.toFixed(2)),
       gauge: Number(this.gauge.toFixed(2)),
+      stage: this.stage,
+      circuit: this.circuit.state,
+      circuitBy: this.circuit.closedBy,
+      circuitTimeLeft: Number(this.circuit.timeLeft.toFixed(2)),
+      latched: !!this.latch,
+      launching: this.launchTimer > 0,
       enemies: this.enemies.length,
       bullets: this.bullets.length,
       cutsCount: this.cutsCount,
@@ -593,7 +802,97 @@ export class Stage1D {
       player: { x: this.x, y: this.y, angle: this.angle },
       enemies: this.enemies.map((e) => ({ x: e.x, y: e.y, type: e.type, hp: e.hp })),
       drops: this.looseDrops.map((d) => ({ x: d.x, y: d.y, color: d.color })),
+      terminals: this.circuit.state === 'off' ? null : { plus: this.circuit.plus, minus: this.circuit.minus },
     };
+  }
+
+  /** Terminals, the guide line and the live `+ → −` window (§3.6). */
+  _renderCircuit(ctx) {
+    const c = this.circuit;
+    if (c.state === 'off') return;
+    const armed = c.state === 'armed';
+    const pulse = (this.elapsed * 1.6) % 1;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // Guide: a dotted line from `+` to `−` that blinks without getting in the way
+    if (c.guideOn && Math.floor(this.elapsed * 4) % 2 === 0) {
+      ctx.strokeStyle = PALETTE.pencil;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 10]);
+      ctx.beginPath();
+      ctx.moveTo(c.plus.x, c.plus.y);
+      ctx.lineTo(c.minus.x, c.minus.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Current running from `+` to the body while the window is open
+    if (armed) {
+      ctx.strokeStyle = PALETTE.ochre;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 2.5;
+      drawWobbleLine(ctx, c.plus.x, c.plus.y, this.x, this.y, Math.floor(this.elapsed * 30), 5);
+      ctx.globalAlpha = 1;
+    }
+
+    const drawTerminal = (t, sign, hex, isTarget, isDone) => {
+      if (isTarget) {
+        // Contact radius of the terminal to touch next, breathing outwards
+        ctx.strokeStyle = hex;
+        ctx.globalAlpha = 0.55 * (1 - pulse);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 15 + (c.touchR - 15) * pulse + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = isDone ? hex : PALETTE.paper;
+      ctx.strokeStyle = hex;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = isDone ? PALETTE.paper : hex;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(t.x - 7, t.y);
+      ctx.lineTo(t.x + 7, t.y);
+      if (sign === '+') {
+        ctx.moveTo(t.x, t.y - 7);
+        ctx.lineTo(t.x, t.y + 7);
+      }
+      ctx.stroke();
+    };
+    drawTerminal(c.plus, '+', PALETTE.vermilion, !armed, armed);
+    drawTerminal(c.minus, '-', PALETTE.cobalt, armed, false);
+
+    // The order to touch them in, readable without the toast
+    ctx.fillStyle = PALETTE.pencil;
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('1', c.plus.x, c.plus.y - 26);
+    ctx.fillText('2', c.minus.x, c.minus.y - 26);
+
+    // Time left to reach `−`, as a ring that empties around it
+    if (armed) {
+      ctx.strokeStyle = PALETTE.ochre;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(c.minus.x, c.minus.y, 23, -Math.PI / 2, -Math.PI / 2 + (c.timeLeft / c.seqS) * Math.PI * 2);
+      ctx.stroke();
+    }
+    if (this.circuitFlash > 0) {
+      ctx.strokeStyle = PALETTE.ochre;
+      ctx.globalAlpha = this.circuitFlash / 0.3;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(c.plus.x, c.plus.y, 15 + (1 - this.circuitFlash / 0.3) * 30, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   render(ctx) {
@@ -630,11 +929,25 @@ export class Stage1D {
       ctx.restore();
     }
 
+    this._renderCircuit(ctx);
+
     // 1D Enemies (pencil wireframe + hatching + colored ink core)
     for (const e of this.enemies) {
+      const held = !!this.latch && this.latch.anchor === e;
+      const landed = e.spawnT > 0 ? 1 - e.spawnT / this.b.P1_ANCHOR_SPAWN_S : 1;
       ctx.save();
       ctx.translate(e.x, e.y);
+      if (held) {
+        // How far the line has twisted towards snapping the anchor
+        const twist = clamp(this.latch.turned / ((this.b.P1_ANCHOR_TWIST_DEG * Math.PI) / 180), 0, 1);
+        ctx.strokeStyle = PALETTE.vermilion;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r + 12, -Math.PI / 2, -Math.PI / 2 + Math.max(0.05, twist) * Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.rotate(e.rot);
+      ctx.globalAlpha = landed;
       const colHex = getElementHex(e.color);
 
       if (e.type === 'gear') {
@@ -655,7 +968,7 @@ export class Stage1D {
         ctx.fill();
         ctx.stroke();
         // Diagonal pencil hatching
-        ctx.globalAlpha = 0.45;
+        ctx.globalAlpha = 0.45 * landed;
         ctx.beginPath();
         ctx.moveTo(-10, -10); ctx.lineTo(10, 10);
         ctx.moveTo(-10, 0); ctx.lineTo(0, 10);
@@ -663,7 +976,7 @@ export class Stage1D {
         ctx.stroke();
       } else {
         // Anchor: wireframe square + cross
-        ctx.strokeStyle = e.hitFlash > 0 ? PALETTE.vermilion : PALETTE.pencil;
+        ctx.strokeStyle = e.hitFlash > 0 || held ? PALETTE.vermilion : PALETTE.pencil;
         ctx.fillStyle = 'rgba(140,134,120,0.16)';
         ctx.lineWidth = 2;
         ctx.strokeRect(-e.r, -e.r, e.r * 2, e.r * 2);
@@ -675,7 +988,7 @@ export class Stage1D {
       }
 
       // Colored core drop showing recoverable ink color
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = landed;
       ctx.fillStyle = colHex;
       ctx.beginPath();
       ctx.arc(0, 0, 5, 0, Math.PI * 2);
@@ -694,6 +1007,21 @@ export class Stage1D {
     if (!blinkHide) {
       ctx.save();
       ctx.lineCap = 'round';
+      if (this.launchTimer > 0) {
+        // Afterimages trailing the launch
+        ctx.strokeStyle = PALETTE.pencil;
+        ctx.lineWidth = 9;
+        for (let g = 1; g <= 3; g++) {
+          const ox = -this.launchVx * 0.018 * g;
+          const oy = -this.launchVy * 0.018 * g;
+          ctx.globalAlpha = 0.3 - g * 0.08;
+          ctx.beginPath();
+          ctx.moveTo(ep.x1 + ox, ep.y1 + oy);
+          ctx.lineTo(ep.x2 + ox, ep.y2 + oy);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
       // Outer subtle ink bleed
       ctx.strokeStyle = 'rgba(20, 20, 20, 0.22)';
       ctx.lineWidth = 15;
@@ -702,6 +1030,16 @@ export class Stage1D {
       ctx.strokeStyle = PALETTE.ink;
       ctx.lineWidth = 11;
       drawWobbleLine(ctx, ep.x1, ep.y1, ep.x2, ep.y2, 7, 0.9);
+
+      // Pull gauge: the ring closes as Space is held
+      if (this.pull > 0) {
+        const power = this.pull / this.b.P1_PULL_MAX_S;
+        ctx.strokeStyle = PALETTE.vermilion;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 17, -Math.PI / 2, -Math.PI / 2 + power * Math.PI * 2);
+        ctx.stroke();
+      }
 
       // Pivot indicator ring when rotating
       if (Math.abs(this.pivotPos) > 0.15) {

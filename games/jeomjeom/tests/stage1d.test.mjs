@@ -1,0 +1,193 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { Stage1D } from '../src/stage1d.js';
+
+const balance = JSON.parse(fs.readFileSync(new URL('../balance.json', import.meta.url), 'utf8'));
+const DT = 1 / 60;
+const NO_INPUT = { mouseX: 0, mouseY: 0, rightDragX: 0, rightDragY: 0 };
+
+/** The slice of the engine that the 1D stage talks to, recording what it is asked for. */
+function makeGame() {
+  const noop = () => {};
+  const game = {
+    balance,
+    rand: () => 0.5,
+    timeMs: 0,
+    invulnTimer: 0,
+    hitstopTimer: 0,
+    selectedColor: 'ink',
+    dropsByColor: { ink: 10 },
+    totalDropsRemaining: 10,
+    quills: 0,
+    vertices: 0,
+    completed: 0,
+    notices: [],
+    tracked: [],
+    particles: { burst: noop, ring: noop, floatText: noop },
+    audio: { playCut: noop, playShot: noop, playLunge: noop, playMagnet: noop, playRollBeat: noop },
+    hud: {
+      setFrame: noop,
+      queueToast: noop,
+      showNotice: (text, _now, _audio, tag = '알림') => game.notices.push(`[${tag}]${text}`),
+    },
+    ensureValidSelectedColor: noop,
+    triggerEvolution: noop,
+    grantInvuln: noop,
+    addEnemyScore: noop,
+    recordLineStroke: noop,
+    collectInkDrop: noop,
+    addDropToInventory: noop,
+    damageEye: noop,
+    track: (name, detail) => game.tracked.push({ name, ...detail }),
+    addQuills: (n) => { game.quills += n; },
+    addVertex: () => { game.vertices += 1; },
+    on1DComplete: () => { game.completed += 1; },
+  };
+  return game;
+}
+
+/** A stage with nothing on it but the player at (x, y). */
+function makeStage(x = 640, y = 600) {
+  const game = makeGame();
+  const stage = new Stage1D(game);
+  stage.enter(x, y);
+  stage.enemies.length = 0;
+  stage.x = x;
+  stage.y = y;
+  return { game, stage };
+}
+
+function run(stage, seconds, input = NO_INPUT) {
+  for (let i = 0, n = Math.round(seconds / DT); i < n && !stage.done; i++) stage.update(DT, input);
+}
+
+/** Put a still gear on the line, off the eye, and let one frame cut it. */
+function cutGear(stage) {
+  stage._spawnGearAt(stage.x + 50, stage.y, 1);
+  stage.enemies[stage.enemies.length - 1].speed = 0;
+  stage.update(DT, NO_INPUT);
+}
+
+test('the 1D gauge: a cut adds 4, a returned drop adds 1, and it unlocks at 4 and 10', () => {
+  const { stage } = makeStage();
+  assert.equal(stage.stage, 1);
+  cutGear(stage);
+  assert.equal(stage.cutsCount, 1);
+  assert.ok(Math.abs(stage.gauge - 4) < 0.01, `gauge ${stage.gauge}`);
+  assert.equal(stage.stage, 2, 'one cut opens the elastic line');
+  assert.equal(stage.circuit.state, 'off');
+
+  run(stage, 1.5); // the two drops of the gear come back
+  assert.equal(stage.dropsRecoveredIn1D, 2);
+  cutGear(stage);
+  assert.equal(stage.stage, 2, 'decay has eaten into the 10: not yet');
+  run(stage, 1.5);
+  assert.equal(stage.stage, 3, 'two cuts and their drops open the circuit');
+  assert.equal(stage.circuit.state, 'idle');
+  assert.deepEqual(stage.enemies.filter((e) => e.type === 'anchor').map((e) => e.side).sort(), ['minus', 'plus']);
+});
+
+test('the gauge decays but never below an unlock', () => {
+  const { stage } = makeStage();
+  stage._addGauge(5);
+  run(stage, 10);
+  assert.equal(stage.gauge, balance.d1.P1_EVOLVE_2);
+  assert.equal(stage.stage, 2);
+});
+
+test('a shot kill adds nothing by itself', () => {
+  const { stage } = makeStage();
+  stage._spawnGearAt(200, 200, 1);
+  stage._killEnemy(0, false);
+  assert.equal(stage.gauge, 0);
+  assert.equal(stage.cutsCount, 0);
+});
+
+test('a vertex is pinned on every second cut, two at most', () => {
+  const { game, stage } = makeStage();
+  const pinned = [];
+  for (let i = 0; i < 6; i++) {
+    cutGear(stage);
+    stage.looseDrops.length = 0;
+    pinned.push(game.vertices);
+  }
+  assert.deepEqual(pinned, [0, 1, 1, 2, 2, 2]);
+});
+
+test('plus then minus opens 2D with 5 line pieces and the third vertex', () => {
+  const { game, stage } = makeStage();
+  stage._addGauge(10);
+  stage.enemies.length = 0;
+  const { plus, minus } = stage.circuit;
+  stage.x = plus.x; stage.y = plus.y;
+  stage.update(DT, NO_INPUT);
+  assert.equal(stage.circuit.state, 'armed');
+  assert.match(stage.getHudInfo().gaugeText, /^3\.[45]s$/);
+  assert.equal(game.completed, 0);
+  stage.x = minus.x; stage.y = minus.y;
+  stage.update(DT, NO_INPUT);
+  assert.equal(game.completed, 1);
+  assert.equal(game.quills, balance.d1.P1_QUILL_PER_CIRCUIT);
+  assert.equal(game.vertices, 1);
+  assert.deepEqual(game.tracked.filter((e) => e.name === 'circuit').map((e) => [e.by, e.attempts]), [['direct', 1]]);
+});
+
+test('left alone, the circuit closes itself after 12s for 3 line pieces and says so', () => {
+  const { game, stage } = makeStage();
+  stage._addGauge(10);
+  stage.enemies.length = 0;
+  run(stage, 11.9);
+  assert.equal(game.completed, 0);
+  run(stage, 0.3);
+  assert.equal(game.completed, 1);
+  assert.equal(game.quills, balance.d1.P1_CIRCUIT_AUTO_REWARD);
+  assert.deepEqual(game.notices.slice(-1), ['[보조]회로가 스스로 이어졌다']);
+  assert.equal(game.tracked.find((e) => e.name === 'circuit').by, 'auto');
+});
+
+test('the time cap opens 2D without circuit line pieces', () => {
+  const { game, stage } = makeStage();
+  stage.completeByTimeCap();
+  assert.equal(game.completed, 1);
+  assert.equal(game.quills, 0);
+  assert.equal(game.vertices, 1);
+  assert.equal(stage.circuit.closedBy, null);
+});
+
+test('Space does nothing before the elastic line and launches after it', () => {
+  const { stage } = makeStage(300, 360);
+  const hold = { ...NO_INPUT, spaceDown: true };
+  run(stage, 0.5, hold);
+  run(stage, 0.5);
+  assert.equal(stage.launches, 0);
+  assert.equal(stage.x, 300);
+
+  stage._addGauge(4);
+  run(stage, 0.5, hold);
+  assert.equal(stage.pull, balance.d1.P1_PULL_MAX_S);
+  run(stage, 0.5);
+  assert.equal(stage.launches, 1);
+  const full = balance.d1.P1_LAUNCH_SPEED * balance.d1.P1_LAUNCH_S;
+  assert.ok(stage.x - 300 > full && stage.x - 300 < full + 60, `flew ${stage.x - 300}px`);
+});
+
+test('an anchor holds the line and the circuit window; a twist or 1.2s frees it as a cut', () => {
+  const { stage } = makeStage();
+  stage._addGauge(10);
+  const anchor = stage.enemies.find((e) => e.side === 'plus');
+  stage.x = anchor.x; stage.y = anchor.y + 15;
+  run(stage, 0.3);
+  assert.equal(stage.latch, null, 'an anchor that is still landing does not grab');
+  run(stage, 0.4);
+  assert.equal(stage.latch.anchor, anchor);
+
+  const at = [stage.x, stage.y];
+  run(stage, 0.5, { ...NO_INPUT, right: true });
+  assert.deepEqual([stage.x, stage.y], at, 'held in place');
+  const cuts = stage.cutsCount;
+  run(stage, 0.8);
+  assert.equal(stage.latch, null);
+  assert.equal(stage.cutsCount, cuts + 1);
+  assert.equal(stage.enemies.includes(anchor), false);
+});

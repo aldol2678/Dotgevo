@@ -9,7 +9,7 @@ python3 -m http.server 8000
 
 Open http://localhost:8000/ in a desktop browser. JavaScript modules require HTTP; no install or build step is needed. Start with a key or click, move with WASD or arrow keys.
 
-The 1D→2D gauge-10 and 2D→3D 60% gates are temporary. This snapshot does not implement the later GDD 2D changes or the boss.
+The 2D→3D 60% gate is temporary. This snapshot does not implement the later GDD 2D changes or the boss.
 
 ## 3D stage (GDD v1.2.2 §3.8.1 · §3.9.3 · §7)
 
@@ -66,7 +66,7 @@ Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`
 
 ## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
 
-- **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill.
+- **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill. The 1D cap still applies when the circuit is on stage.
 - **Input lock after evolution**: actions are ignored for 0.3s (`EVOLVE_INPUT_LOCK_S`) after 0D→1D and 1D→2D, and a key held across the transition stays ignored until it is released. Movement is not locked.
 - **Overlapping faces**: a loop only counts for the area not already covered by closed faces (4px mask). The overlap is removed before the 60,000px² cap is applied, and the new area is computed as `area × free cells ÷ covered cells` so a strip of exactly 4,000px² still closes. Under 4,000px² of new area it is not closed, no ink is spent and the trail is cleared.
 - **Completeness**: each face gives `floor(6 + new area / 5,000)`, capped at 16 (`COMPLETE_PER_CLOSE_BASE`, `COMPLETE_AREA_DIV`, `COMPLETE_PER_CLOSE_MAX`). Score, tier and the handoff outline still use the closed area.
@@ -98,6 +98,19 @@ The tests cover the roadmap cases (36-point triangle → 3, 48-point square → 
 
 - **Spawn times**: stains at 0:08 and 0:18, one alive at a time (the second replaces the first, `P0_STAIN_MAX`). A cap of zero skips both stain spawns. Spitters at 0:21 and 0:27 (`P0_SPITTER_TIMES`), never before `P0_SPITTER_EXEMPT_S` (20s) whatever the table says, at most `P0_SPITTER_MAX` (2) alive.
 - **Aim line**: a spitter follows the player until its 0.35s telegraph starts, then the direction is fixed. A dotted line of `P0_SPITTER_AIM_LINE_LEN` (140px, alpha 0.45) shows it, and the shot leaves along that line even if the player moves during the warning. Before this the shot was aimed at the moment of firing and no line was drawn.
+
+## 1D circuit (GDD v1.2.2 §3.3 · §3.6 · §8.3 · §8.6)
+
+2D opens when the circuit closes. The gauge-10 gate is gone.
+
+- **Gauge**: a returned drop adds 1 and a cut adds 4 (`P1_GATE_PER_DROP`, `P1_GATE_PER_CUT`). A shot kill adds nothing by itself; the drop it leaves does. The gauge decays 0.3/s but never below an unlock.
+- **4 → elastic line**: hold Space up to 0.45s and release to fly at 900px/s for up to 0.3s, towards the held direction or straight along the line. A tap flies 40% as long (`P1_LAUNCH_MIN_POWER`). The whole body cuts while it flies, the eye takes no hit, and it bounces off a wall once.
+- **10 → circuit**: the terminals appear at (400,300) `+` and (880,420) `−`, numbered 1 and 2, with an anchor 80px behind each. Touch `+` with any part of the line, then `−` within 3.5s (`P1_CIRCUIT_SEQ_S`). The window starts when the line leaves `+`, a miss costs nothing, and `−` first does nothing. Closing gives 5 line pieces and the third vertex.
+- **Guide and assist**: 8s after the terminals appear a dotted line blinks from `+` to `−` for 3s; after 12s the circuit closes itself for 3 line pieces with a `[보조]` notice. The assist waits for an attempt that is still open.
+- **Anchors**: an anchor holds the line where it touches. Q/E turn the line around the grip and 60° snaps the anchor (`P1_ANCHOR_TWIST_DEG`); a launch tears free at once; otherwise it gives way after 1.2s (`P1_ANCHOR_HOLD_S`). All three count as a cut. The `+ → −` window does not run down while the line is held. Anchors do not hurt the eye and come back 4s later.
+- **Vertices**: one per two cuts, two at most; the third is pinned when 2D opens.
+- **Records**: `track('evolve_1d', { stage })` and `track('circuit', { by: 'direct' | 'auto', attempts, sinceUnlockMs })`; `getDebugState().stage1d` has `stage`, `circuit`, `circuitBy`, `latched`, and `getWorldEntities().terminals` gives the terminal positions.
+- **Not in this pass**: the joint (G) and the wrap cut, the blade/whip body styles, and the stage-2/3 unlock toasts beyond the circuit notice. Stage 2 is announced by the hint line only, because the run already queues more unlock toasts than `TOAST_MAX_PER_RUN` allows.
 
 ## Gameplay smoke CI
 
