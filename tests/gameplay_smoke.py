@@ -20,6 +20,94 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 class GameplaySmoke(TestCase):
+    def check_3d_budget(self, page):
+        # A rendering fixture. Advance the real fold and trigger the normal part handlers in a single browser turn.
+        measured = page.evaluate("""() => {
+            const engine = JeomJeom.debugEngine;
+            const stage = engine.stage3d;
+            const faces = ['shield', 'shield', 'glider', 'glider', 'block'].map((tier, i) => ({
+                id: 'budget-' + i, tier, elementColor: ['ink','cobalt','ink','vermilion','ochre'][i],
+            }));
+            const fullSheet = Array.from({length: 12}, (_, i) => ({
+                ...faces[i % faces.length], id: 'fold-' + i, elementColor: i % 2 ? 'none' : 'cobalt',
+                pos: {x: 120 + (i % 4) * 280, y: 100 + Math.floor(i / 4) * 220},
+            }));
+            stage.enter({...engine.lastHandoffState, collectedFaces: fullSheet}, engine.foldSnapshot);
+            let foldPeak = 0;
+            let visibleFaces = 0;
+            for (let i = 0; i < 240 && stage.phase === 'intro'; i++) {
+                stage.update(1 / 60, {});
+                if (i % 3 === 0) {
+                    stage.render();
+                    foldPeak = Math.max(foldPeak, stage.renderer.info.render.calls);
+                    visibleFaces = Math.max(visibleFaces, stage.faceLifts.filter(f => f.mesh.visible).length);
+                }
+            }
+            stage.enter({ ...engine.lastHandoffState, collectedFaces: faces }, engine.foldSnapshot);
+            for (let i = 0; i < 240 && stage.phase === 'intro'; i++) stage.update(1 / 60, {});
+            if (stage.phase !== 'play') throw Error('The fold did not reach play');
+            const draw = () => {
+                stage._syncVisuals(0);
+                stage.render();
+                return stage.renderer.info.render.calls;
+            };
+            for (const step of stage.steps) step.up = step.target = 1;
+            for (const d of stage.diamonds) { d.taken = true; d.mesh.visible = false; }
+            stage.stepsUp = stage.diamondsTaken = stage.steps.length;
+            stage.player.y = 1.2;
+            stage._popBlock();
+            stage._updateBlocks(0.18);
+            stage._throwGlider();
+            const turrets = stage.enemies.filter(e => e.type === 'turret');
+            for (const turret of turrets.slice(0, 2)) stage._fireBullet(turret);
+            const encounter = draw();
+            const visible = [
+                stage.shieldMeshes.filter(m => m.visible).length,
+                stage.shots.filter(s => s.active && s.mesh.visible).length,
+                stage.blockPool.filter(b => b.life > 0 && b.mesh.visible).length,
+                stage.bullets.filter(b => b.active && b.mesh.visible).length,
+            ];
+
+            // Exercise the pooled renderers at capacity, including a crane, retexture wash and wave.
+            while (stage.shields.length < stage.shieldMeshes.length) stage.shields.push({color: 'cobalt'});
+            for (const shot of stage.shots) {
+                if (shot.active) continue;
+                stage.gliders.push({color: 'ink'});
+                stage.fireCd = 0;
+                stage._throwGlider();
+            }
+            for (const block of stage.blockPool) {
+                if (block.life > 0) continue;
+                stage.blocks.push({color: 'ochre'});
+                stage.player.x += 0.4;
+                stage._popBlock();
+            }
+            stage._updateBlocks(0.16);
+            for (const bullet of stage.bullets) {
+                if (!bullet.active) stage._fireBullet(turrets[0]);
+            }
+            stage.craneState = {t: 4, x: 0, y: 1.8, z: 0, color: 'ink', yaw: 0, flap: 0.9};
+            stage.wave = {x: 0, y: 0, z: 0, t: 0.25};
+            stage.washMesh.visible = true;
+            const counts = [];
+            for (let n = 0; n <= stage.steps.length; n++) {
+                stage.steps.forEach((step, i) => { step.up = i < n ? 1 : i === n ? 0.5 : 0; });
+                stage.diamonds.forEach((d, i) => { d.taken = i < n; d.mesh.visible = false; d.pop = i === n ? 1 : 0; });
+                stage.stepsUp = stage.diamondsTaken = n;
+                stage.cue.jumpK = n >= 1 ? 1 : 0;
+                counts.push(draw());
+            }
+            return {visible, visibleFaces, foldPeak, encounter, peak: Math.max(...counts)};
+        }""")
+        self.assertEqual(measured["visibleFaces"], 12)
+        self.assertLessEqual(measured["foldPeak"], 60)
+        self.assertEqual(measured["visible"], [2, 1, 1, 2])
+        self.assertGreater(measured["encounter"], 0)
+        self.assertLessEqual(measured["encounter"], 60)
+        self.assertLessEqual(measured["peak"], 60)
+        print(f"3D draw calls: full fold {measured['foldPeak']}, mixed encounter {measured['encounter']}, "
+              f"full pools and tools peak {measured['peak']}.")
+
     def test_first_input_pickup_and_throw(self):
         handler = partial(QuietHandler, directory=str(GAME))
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -106,8 +194,9 @@ class GameplaySmoke(TestCase):
                 self.assertEqual(after["gliders"], pickup["gliders"] - 1)
                 self.assertFalse(after["cue"]["f"])
                 expect(cue).to_be_hidden()
-                self.assertFalse(errors, errors)
                 print(f"First input moved the dot. WebGL pickup: 0 → {pickup['gliders']} gliders; throw → {after['gliders']}.")
+                self.check_3d_budget(page)
+                self.assertFalse(errors, errors)
             except Exception:
                 print("Browser errors:", errors, flush=True)
                 print("Last game state:", json.dumps(page.evaluate(STATE), ensure_ascii=False), flush=True)

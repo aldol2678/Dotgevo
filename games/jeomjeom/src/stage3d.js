@@ -77,6 +77,89 @@ function isOnRaisedStep(step, x, z) {
   return step.up > 0.9 && x >= step.x0 && x <= step.x1 && z >= step.z0 && z <= step.z1;
 }
 
+// These paper pieces share geometry and lighting. Keep each original transform for gameplay and its
+// crease-line children, and submit the visible faces together (including the lamp's shadow pass).
+function instancePaperFaces(scene, sources) {
+  const first = sources[0];
+  const material = first.material.clone();
+  material.color.set(0xffffff);
+  const batch = new THREE.InstancedMesh(first.geometry, material, sources.length);
+  batch.castShadow = first.castShadow;
+  batch.receiveShadow = first.receiveShadow;
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  batch.setColorAt(0, first.material.color);
+  batch.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  batch.frustumCulled = false; // the pieces move independently across the small diorama
+  batch.count = 0;
+  batch.visible = false;
+  scene.add(batch);
+  for (const source of sources) source.layers.disableAll(); // children keep their own render layers
+
+  return () => {
+    let count = 0;
+    for (const source of sources) {
+      if (!source.visible) continue;
+      source.updateMatrix(); // all sources are direct children of the scene
+      batch.setMatrixAt(count, source.matrix);
+      batch.setColorAt(count, source.material.color);
+      count++;
+    }
+    batch.count = count;
+    batch.visible = count > 0;
+    if (count) {
+      batch.instanceMatrix.needsUpdate = true;
+      batch.instanceColor.needsUpdate = true;
+    }
+  };
+}
+
+// Creases use the same ink across pieces of different shapes. Copy the visible line segments into one
+// buffer per ink, keeping the individual pieces' pose (including the articulated crane wings).
+function batchCreaseLines(scene, material, pieces) {
+  const permanent = pieces.flatMap(piece => piece.children.filter(child => child.isLineSegments));
+  const batch = new THREE.LineSegments(new THREE.BufferGeometry(), material);
+  batch.frustumCulled = false;
+  batch.visible = false;
+  scene.add(batch);
+  const vertex = new THREE.Vector3();
+  let lines;
+  let position;
+
+  // The fold temporarily adds the outlines drawn by the player. Reuse the GPU buffer across runs.
+  function setFoldLines(foldLines) {
+    lines = permanent.concat(foldLines.filter(line => line.material === material));
+    const capacity = lines.reduce((sum, line) => sum + line.geometry.attributes.position.count, 0);
+    if (capacity > (position?.count || 0)) {
+      batch.geometry.dispose();
+      batch.geometry = new THREE.BufferGeometry();
+      position = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      batch.geometry.setAttribute('position', position);
+    }
+    for (const line of lines) line.layers.disableAll();
+    batch.visible = false;
+  }
+
+  function sync() {
+    let count = 0;
+    for (const line of lines) {
+      let object = line;
+      while (object && object.visible) object = object.parent;
+      if (object) continue;
+      line.updateWorldMatrix(true, false);
+      const points = line.geometry.attributes.position;
+      for (let i = 0; i < points.count; i++) {
+        vertex.fromBufferAttribute(points, i).applyMatrix4(line.matrixWorld);
+        position.setXYZ(count++, vertex.x, vertex.y, vertex.z);
+      }
+    }
+    batch.geometry.setDrawRange(0, count);
+    batch.visible = count > 0;
+    if (count) position.needsUpdate = true;
+  }
+  setFoldLines([]);
+  return { setFoldLines, sync };
+}
+
 // The sheet lies on a warm paper desk (GDD §2.4.4), a shade deeper than the sheet so the sheet's edge still reads.
 const DESK_HEX = '#E2D6BC';
 // Light bounced up from the desk: what the faces turned away from the lamp are lit by.
@@ -358,23 +441,18 @@ export class Stage3D {
       this.scene.add(mesh);
       this.steps.push({ mesh, ...box, h, up: 0, target: 0 });
     }
-    // Once a flight of three stairs is fully up it is drawn as one merged mesh (draw-call budget, §7.4).
-    this.stepFlights = [];
-    for (let i = 0; i + 2 < this.steps.length; i += 3) {
-      const group = this.steps.slice(i, i + 3);
-      const geos = group.map((st) => {
-        const g = st.mesh.geometry.clone();
-        g.applyMatrix4(this._m4.makeScale(1, st.h, 1).setPosition((st.x0 + st.x1) / 2, st.base, (st.z0 + st.z1) / 2));
-        return g;
-      });
-      const mesh = new THREE.Mesh(mergeIndexed(geos), this.matStep);
-      geos.forEach((g) => g.dispose());
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.stepFlights.push({ mesh, group });
-    }
+    // Stairs unfold in order. Draw all settled ones from a single geometry; the rising step keeps its own scale.
+    const settledBoxes = this.steps.map((s) => {
+      const geometry = s.mesh.geometry.clone();
+      geometry.applyMatrix4(this._m4.makeScale(1, s.h, 1).setPosition(s.mesh.position));
+      return geometry;
+    });
+    this.settledSteps = new THREE.Mesh(mergeIndexed(settledBoxes), this.matStep);
+    settledBoxes.forEach(geometry => geometry.dispose());
+    this.settledSteps.castShadow = true;
+    this.settledSteps.receiveShadow = true;
+    this.settledSteps.visible = false;
+    this.scene.add(this.settledSteps);
     // Ink along every stair edge, in one buffer (one draw call for all of them). Each edge is a thin beam rather
     // than a GL line so it keeps the weight of the 2D ink line on any display: 12 edges × 8 corners per stair.
     this.stepLinePos = new Float32Array(this.steps.length * 12 * 8 * 3);
@@ -398,7 +476,6 @@ export class Stage3D {
     if (key === this.stepLineKey) return;
     this.stepLineKey = key;
     const a = this.stepLinePos;
-    a.fill(0);
     let o = 0;
     // Every edge is axis-aligned, so its beam is the edge's bounding box grown by the half-width.
     const seg = (x0, y0, z0, x1, y1, z1) => {
@@ -415,9 +492,10 @@ export class Stage3D {
         a[o++] = lx; a[o++] = hy; a[o++] = z;
       }
     };
-    this.steps.forEach((s, i) => {
-      o = i * 288;
-      if (s.up <= 0.001) return;
+    let raised = 0;
+    for (const s of this.steps) {
+      if (s.up <= 0.001) continue;
+      raised++;
       const y0 = s.base;
       const y1 = s.base + Math.max(0.001, s.h * easeOutBack(s.up));
       for (const y of [y0, y1]) {
@@ -430,7 +508,9 @@ export class Stage3D {
       seg(s.x1, y0, s.z0, s.x1, y1, s.z0);
       seg(s.x1, y0, s.z1, s.x1, y1, s.z1);
       seg(s.x0, y0, s.z1, s.x0, y1, s.z1);
-    });
+    }
+    this.stepLines.visible = raised > 0;
+    this.stepLines.geometry.setDrawRange(0, raised * 12 * 36);
     this.stepLines.geometry.attributes.position.needsUpdate = true;
   }
 
@@ -539,7 +619,7 @@ export class Stage3D {
     // Voice wave ring (tool 7).
     this.waveMesh = new THREE.Mesh(
       new THREE.RingGeometry(0.93, 1, 56),
-      new THREE.MeshBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
     );
     this.waveMesh.rotation.x = -Math.PI / 2;
     this.waveMesh.visible = false;
@@ -547,6 +627,21 @@ export class Stage3D {
 
     this.faceLifts = [];
     this._buildGuides();
+
+    const faceGroups = [
+      this.enemies.filter(e => e.type === 'turret').map(e => e.mesh),
+      this.enemies.filter(e => e.type === 'star').map(e => e.mesh),
+      this.shieldMeshes,
+      [this.nextGliderMesh, ...this.shots.map(s => s.mesh)],
+      this.blockPool.map(b => b.mesh),
+      this.bullets.map(b => b.mesh),
+    ];
+    this.syncBatches = faceGroups.filter(group => group.length).map(group => instancePaperFaces(this.scene, group));
+    this.creaseBatches = [
+      batchCreaseLines(this.scene, this.matLineDark, this.enemies.map(e => e.mesh)),
+      batchCreaseLines(this.scene, this.matLineLight, [...this.blockPool.map(b => b.mesh), ...this.crane.meshes]),
+    ];
+    this.syncBatches.push(...this.creaseBatches.map(batch => batch.sync));
   }
 
   /**
@@ -560,6 +655,7 @@ export class Stage3D {
       opacity: 0.9,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true, // each mark consists of flat, two-sided strips
     });
 
     // Outline ring: 16 dashes first, then the 16 gaps between them. Drawing only the first half gives the dashed
@@ -885,6 +981,7 @@ export class Stage3D {
   // ---------------------------------------------------------------- intro (fold)
 
   _buildFaceLifts(faces) {
+    const foldLines = [];
     faces.slice(0, 12).forEach((f, i) => {
       let pts = Array.isArray(f.outline) && f.outline.length >= 3
         ? f.outline.map((p) => ({ x: p[0], y: p[1] }))
@@ -909,10 +1006,11 @@ export class Stage3D {
       const mesh = new THREE.Mesh(geo, this.paperMats[color] || this.paperMats.none);
       mesh.castShadow = true;
       mesh.visible = false;
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), color === 'none' ? this.matLineDark : this.matLineLight));
+      foldLines.push(addCreaseLines(mesh, color === 'none' ? this.matLineDark : this.matLineLight, 1));
       this.scene.add(mesh);
       this.faceLifts.push({ mesh, px: cx, py: cy, start: 0.04 * i, done: false, color, spin: (i % 2 ? 1 : -1) * (1.6 + (i % 3) * 0.5) });
     });
+    for (const batch of this.creaseBatches) batch.setFoldLines(foldLines);
   }
 
   _applyIntro(t) {
@@ -2091,13 +2189,14 @@ export class Stage3D {
       bl.mesh.scale.set(fade, Math.max(0.01, bl.top * easeOutBack(bl.pop) * fade), fade);
     }
 
-    for (const s of this.steps) {
-      s.mesh.visible = s.up > 0.001;
+    let settled = 0;
+    while (settled < this.steps.length && this.steps[settled].up >= 1) settled++;
+    this.settledSteps.visible = settled > 0;
+    this.settledSteps.geometry.setDrawRange(0, settled * 36); // 12 triangles per box
+    for (let i = 0; i < this.steps.length; i++) {
+      const s = this.steps[i];
+      s.mesh.visible = i >= settled && s.up > 0.001;
       s.mesh.scale.y = Math.max(0.001, s.h * easeOutBack(s.up));
-    }
-    for (const fl of this.stepFlights) {
-      fl.mesh.visible = fl.group.every((st) => st.up >= 1);
-      if (fl.mesh.visible) for (const st of fl.group) st.mesh.visible = false;
     }
     this._syncStepLines();
 
@@ -2198,6 +2297,7 @@ export class Stage3D {
   render() {
     if (this.phase === 'idle' || this.contextLost) return;
     this._resize();
+    for (const sync of this.syncBatches) sync();
     this.renderer.render(this.scene, this.camera);
     if (this.phase === 'play') this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);
   }

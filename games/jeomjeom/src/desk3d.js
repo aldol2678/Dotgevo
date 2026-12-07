@@ -147,7 +147,7 @@ function octaNet(side) {
   const h = (side * Math.sqrt(3)) / 2;
   const cells = triangleStrip(side, 6);
   cells.push([[side / 2, -h], [side * 1.5, -h], [side, -2 * h]]);
-  cells.push([[side * 1.5, 0], [side * 2.5, 0], [side * 2, h]]);
+  cells.push([[2 * side, 0], [3 * side, 0], [2.5 * side, h]]);
   return cells;
 }
 

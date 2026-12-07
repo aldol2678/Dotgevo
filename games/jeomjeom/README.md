@@ -36,7 +36,7 @@ The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_
 - The dot can only be caught where it comes to rest after fleeing. Reaching it earlier (a tower jump, stacked blocks) makes it flee at once instead of ending the stage.
 - A diamond is unfolded by standing on it for `P3_DIAMOND_UNFOLD_S` (2.0s). Stepping off keeps the progress; the prompt bar shows it. Set it to 0 for the old instant pickup.
 - Tool 6 folds a free stair for its first two uses only (`AI_FAL_STEP_BONUS_MAX`).
-- `P3_PAR_S` is 90. A finished flight of three stairs is drawn as one mesh and all stair edges share one line buffer (peak 59 draw calls in bot runs with the first-minute guides, budget 60).
+- `P3_PAR_S` is 90. The settled stairs share one mesh, with a separate transform for each stair that is still moving. All visible stair edges share one ink mesh.
 - Bot runs (software rendering, near-optimal routing): zero parts 51–54s, six parts with tools 52s, skipping two stairs with tool 6 42s. Human times are not measured yet.
 
 ### First-minute guides (0-parts route, GDD v1.4.0 §9.1-14)
@@ -86,9 +86,13 @@ The 3D stage now matches the pop-up-book key art. Nothing here changes a rule, a
   Under it a dashed ring with a diamond mark lies on whatever surface is below (floor, plateau, stair, bridge or a
   popped block; `P3_GOAL_RING_R`), and a dashed plumb line joins the two, so the height reads from the ground.
   The catch radius `P3_GOAL_R` is unchanged.
-- **Cost**: +6 draw calls (51 → 57 with every stair up and no parts; the GDD budget is 60) and 1,908 → 3,216
-  triangles. In headless software WebGL at 1400×788 a frame took about 57ms before and 66ms after (+16%, average
-  of four alternating runs). Frame rate on a real GPU has not been measured.
+- **Render budget.** The renderer instances repeated paper faces, groups crease lines by ink, and draws only the
+  visible stair geometry. With all nine stairs up, two shields, a thrown glider, a raised block and two turret
+  shots, the integration base used 60 draw calls, the initial art change used 66, and the reviewed version used
+  42 (3,196 triangles). A 12-face fold peaked at 58. With all actor pools filled and all three tool effects
+  visible, the highest count across ten stair configurations was 56. These counts include shadows.
+  The GDD budget is 60 calls per frame.
+  The 1080p frame-rate target still needs a hardware measurement.
 
 ## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
 
@@ -159,7 +163,8 @@ smoke test. It opens the game over HTTP, checks the balance response and moves t
 dot with a real keypress. The QA shortcut starts the normal 2D-to-3D fold with no
 faces. Arrow keys steer onto the first diamond. The test checks the visible F prompt,
 presses F, and tracks the same glider mesh moving across two rendered frames. It also
-checks that one glider was spent and the prompt disappeared.
+checks that one glider was spent and the prompt disappeared. It checks the 60-draw-call budget during a
+12-face fold, during combat and while the stairs unfold with all three tool effects visible.
 A Canvas2D fallback or browser error fails this WebGL check.
 
 Run from the repository root (Node 24 and Python 3.12):
