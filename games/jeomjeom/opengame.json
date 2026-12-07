@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opengame.io/schema/opengame.json",
+  "title": "DOTGEVO",
+  "tagline": "From dot to dimension — fold your 2D drawings into a 3D origami world.",
+  "description": "Start as a single ink dot on warm graph paper, evolve into a line and a plane, draw closed faces to cut colored paper parts, and fold your sheet into a 3D origami stage. Complete Chapter 1 and export your unique run artwork as a PNG.",
+  "genre": "action-adventure",
+  "kind": "game",
+  "build": {
+    "output": "."
+  },
+  "controls": [
+    "keyboard",
+    "mouse"
+  ],
+  "requires": {
+    "desktopOnly": true
+  }
+}
