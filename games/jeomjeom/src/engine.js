@@ -186,6 +186,7 @@ export class GameEngine {
     this.completeness = 0;
     this.collectedFaces = [];
     this.faceHistory = makeFaceHistory();
+    this.purifiedArtworkFaces = this.faceHistory.purifiedFaces;
     this.firstArtworkFace = null;
     this.dashMarks = [];
     this.style0D = 'whip';
@@ -773,6 +774,11 @@ export class GameEngine {
           ...(this.firstArtworkFace.purified && { purified: true, pos: { ...this.firstArtworkFace.pos } }),
           outline: this.firstArtworkFace.outline.map(([x, y]) => [x, y]),
         } }),
+        ...(this.purifiedArtworkFaces.length && {
+          purifiedFaces: this.purifiedArtworkFaces.map(({ id, pos, outline, elementColor }) => ({
+            id, pos: { ...pos }, outline: outline.map(point => [...point]), elementColor, purified: true,
+          })),
+        }),
         frame: frameMap[this.hud._cache.frame] || 'photoshop',
       },
       resources: {
@@ -1157,6 +1163,12 @@ export class GameEngine {
       handoff: (state) => {
         if (!state || state.schema !== 'jeomjeom.handoff/v2') {
           return { ok: false, reason: 'invalid_schema' };
+        }
+        if (this.resultCommitted) {
+          // Acknowledge a late retry of the accepted handoff without reopening the result.
+          const accepted = this.lastHandoffState;
+          if (state === accepted || (state.run?.runId && state.run.runId === accepted?.run?.runId)) return { ok: true };
+          return { ok: false, reason: 'run_finished' };
         }
         if (this.mode === '3d') return { ok: true }; // already accepted (retry safety)
         this.lastHandoffState = state;

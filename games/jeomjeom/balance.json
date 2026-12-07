@@ -53,7 +53,8 @@
     "L2_WARD_S": 4,
     "L2_WARD_ABSORB": 5,
     "L2_WARD_ABSORB_COBALT": 8,
-    "L2_WARD_HIT_COMPLETE": -7
+    "L2_WARD_HIT_COMPLETE": -7,
+    "L3_SUPPORT_SHADOWS": false
   },
   "colors": {
     "paper": "#F4EFE4",

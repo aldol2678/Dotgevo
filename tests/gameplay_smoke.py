@@ -69,7 +69,8 @@ class GameplaySmoke(TestCase):
                     visibleFaces = Math.max(visibleFaces, stage.faceLifts.filter(f => f.mesh.visible).length);
                 }
             }
-            stage.enter({ ...engine.lastHandoffState, collectedFaces: faces }, engine.foldSnapshot);
+            const legacy = {...engine.lastHandoffState.legacy, dominantShape: 'square'};
+            stage.enter({ ...engine.lastHandoffState, legacy, collectedFaces: faces }, engine.foldSnapshot);
             for (let i = 0; i < 240 && stage.phase === 'intro'; i++) stage.update(1 / 60, {});
             if (stage.phase !== 'play') throw Error('The fold did not reach play');
             const draw = () => {
@@ -86,6 +87,9 @@ class GameplaySmoke(TestCase):
             stage._throwGlider();
             const turrets = stage.enemies.filter(e => e.type === 'turret');
             for (const turret of turrets.slice(0, 2)) stage._fireBullet(turret);
+            stage.support.activate(stage);
+            stage._syncVisuals(1 / 60);
+            if (stage.supportView.showing !== 'square') throw Error('Missing support wall in the draw-call fixture');
             const encounter = draw();
             const visible = [
                 stage.shieldRing.count,
@@ -131,8 +135,8 @@ class GameplaySmoke(TestCase):
         self.assertGreater(measured["encounter"], 0)
         self.assertLessEqual(measured["encounter"], 60)
         self.assertLessEqual(measured["peak"], 60)
-        print(f"3D draw calls: full fold {measured['foldPeak']}, mixed encounter {measured['encounter']}, "
-              f"full pools and tools peak {measured['peak']}.")
+        print(f"3D draw calls: full fold {measured['foldPeak']}, mixed encounter with support {measured['encounter']}, "
+              f"full pools, tools and support peak {measured['peak']}.")
 
     def test_first_input_pickup_and_throw(self):
         handler = partial(QuietHandler, directory=str(GAME))
