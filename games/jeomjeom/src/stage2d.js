@@ -392,6 +392,7 @@ export class Stage2D {
 
     // Smooth wall collision & auto-pushout (no damage, §3.4 & §8.6)
     const wallR = this.b.P2_TRI_R * 0.72;
+    const speed = Math.hypot(this.vx, this.vy);
     for (const w of this.b.P2_WALLS) {
       const hit = distToWall(this.x, this.y, w);
       if (hit.dist < wallR) {
@@ -399,8 +400,28 @@ export class Stage2D {
         const dx = this.x - hit.cx;
         const dy = this.y - hit.cy;
         const d = Math.hypot(dx, dy) || 1;
-        this.x = clamp(this.x + (dx / d) * push, 44, this.W - 44);
-        this.y = clamp(this.y + (dy / d) * push, 46, this.H - 48);
+        const nx = dx / d;
+        const ny = dy / d;
+        let sx = 0;
+        let sy = 0;
+        if (speed > 1) {
+          // Pushing straight into a wall would stand still for ever (nothing to slide on).
+          // Slip sideways instead: the way the push already leans, or else towards the nearer end.
+          const tx = -ny;
+          const ty = nx;
+          const along = (this.vx * tx + this.vy * ty) / speed;
+          if (Math.abs(along) < this.b.P2_WALL_SLIDE_MIN) {
+            const toEnd1 = (w.x1 - hit.cx) * tx + (w.y1 - hit.cy) * ty;
+            const toEnd2 = (w.x2 - hit.cx) * tx + (w.y2 - hit.cy) * ty;
+            const nearer = Math.abs(toEnd1) <= Math.abs(toEnd2) ? toEnd1 : toEnd2;
+            const dir = Math.abs(along) > 0.01 ? Math.sign(along) : Math.sign(nearer) || 1;
+            const slip = speed * this.b.P2_WALL_SLIDE_MUL * dt * dir;
+            sx = tx * slip;
+            sy = ty * slip;
+          }
+        }
+        this.x = clamp(this.x + nx * push + sx, 44, this.W - 44);
+        this.y = clamp(this.y + ny * push + sy, 46, this.H - 48);
       }
     }
 
@@ -1007,16 +1028,17 @@ export class Stage2D {
       drawFlap(ctx, this.firstFlap, age / LIFT_SECONDS);
     }
 
-    // Fixed Pencil Sketch Walls (§8.6)
+    // Fixed sketch walls (§8.6, v1.3.1): thin grey dashes, so they never read as the player's own ink trail
     ctx.save();
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
+    ctx.strokeStyle = PALETTE.pencil;
+    ctx.lineWidth = this.b.P2_WALL_WIDTH;
+    ctx.globalAlpha = this.b.P2_WALL_ALPHA;
+    ctx.setLineDash(this.b.P2_WALL_DASH);
     for (const w of this.b.P2_WALLS) {
-      ctx.globalAlpha = 0.18;
-      drawWobbleLine(ctx, w.x1 + 3, w.y1 + 3, w.x2 + 3, w.y2 + 3, w.x1, 1.4);
-      ctx.globalAlpha = 0.75;
-      drawWobbleLine(ctx, w.x1, w.y1, w.x2, w.y2, w.x1 + 5, 1.2);
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1);
+      ctx.lineTo(w.x2, w.y2);
+      ctx.stroke();
     }
     ctx.restore();
 

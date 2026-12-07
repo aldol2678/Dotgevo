@@ -9,7 +9,7 @@ python3 -m http.server 8000
 
 Open http://localhost:8000/ in a desktop browser. JavaScript modules require HTTP; no install or build step is needed. Start with a key or click, move with WASD or arrow keys.
 
-The 1D→2D gauge-10 and 2D→3D 60% gates are temporary. This snapshot does not implement the later GDD 2D changes or the boss.
+The 2D→3D 60% gate is temporary. This snapshot does not implement the later GDD 2D changes or the boss.
 
 ## 3D stage (GDD v1.2.2 §3.8.1 · §3.9.3 · §7)
 
@@ -66,7 +66,7 @@ Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`
 
 ## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
 
-- **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill.
+- **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill. The 1D cap still applies when the circuit is on stage.
 - **Input lock after evolution**: actions are ignored for 0.3s (`EVOLVE_INPUT_LOCK_S`) after 0D→1D and 1D→2D, and a key held across the transition stays ignored until it is released. Movement is not locked.
 - **Overlapping faces**: a loop only counts for the area not already covered by closed faces (4px mask). The overlap is removed before the 60,000px² cap is applied, and the new area is computed as `area × free cells ÷ covered cells` so a strip of exactly 4,000px² still closes. Under 4,000px² of new area it is not closed, no ink is spent and the trail is cleared.
 - **Completeness**: each face gives `floor(6 + new area / 5,000)`, capped at 16 (`COMPLETE_PER_CLOSE_BASE`, `COMPLETE_AREA_DIV`, `COMPLETE_PER_CLOSE_MAX`). Score, tier and the handoff outline still use the closed area.
@@ -98,6 +98,33 @@ The tests cover the roadmap cases (36-point triangle → 3, 48-point square → 
 
 - **Spawn times**: stains at 0:08 and 0:18, one alive at a time (the second replaces the first, `P0_STAIN_MAX`). A cap of zero skips both stain spawns. Spitters at 0:21 and 0:27 (`P0_SPITTER_TIMES`), never before `P0_SPITTER_EXEMPT_S` (20s) whatever the table says, at most `P0_SPITTER_MAX` (2) alive.
 - **Aim line**: a spitter follows the player until its 0.35s telegraph starts, then the direction is fixed. A dotted line of `P0_SPITTER_AIM_LINE_LEN` (140px, alpha 0.45) shows it, and the shot leaves along that line even if the player moves during the warning. Before this the shot was aimed at the moment of firing and no line was drawn.
+
+## 1D circuit (GDD v1.4.1 §3.3 · §3.6 · §8.3 · §8.6)
+
+At 4 gauge points the elastic line unlocks. At 10 points the two terminals appear. A returned drop gives 1 point and a cut gives 4. A shot kill counts when its drop returns. The gauge decays 0.3 points/s down to the last unlock.
+
+Hold Space for up to 0.45s and release to fly at 900px/s towards the held direction or straight along the line. A full charge travels 270px in open space. The minimum flight lasts 40% as long. The whole body cuts and the eye stays protected through the final flight movement. The line can bounce once.
+
+Touch `+` at (400,300) with any part of the line. Its first contact starts the 3.5s window to reach `−` at (880,420). Waiting on `+` uses up that window. After expiry, leave and touch it again to retry. The guide blinks from 8 to 11s after the terminals appear. At 12s assistance completes any unfinished circuit, including an active attempt or an anchor hold.
+
+Each anchor stands 80px outside its terminal. While it holds the line, only the manual window pauses. Mouse fire aims from the fixed muzzle. Q/E or a drag rotates the body around its grip. A 60° twist, an elastic launch, or a 1.2s hold cuts the anchor. It returns after 4s.
+
+| First applicable outcome in a simulation step | Next screen | Extra line pieces | Extra vertices |
+| --- | --- | ---: | ---: |
+| Final eye hit | Result, with restart after 2s | 0 | 0 |
+| Valid direct connection | 2D | 5 | 1 |
+| Automatic connection at 12s | 2D | 3 | 1 |
+| 1D time cap at 28s | 2D | 0 | 1 |
+
+The first two earned vertices come from cuts, one per two cuts. A live transition awards a single additional vertex. With two previous cuts the player enters 2D with two vertices on all three routes.
+
+- **Records**: `track('evolve_1d', { stage })` and `track('circuit', { by: 'direct' | 'auto', attempts, sinceUnlockMs })`; `getDebugState().stage1d` has `stage`, `circuit`, `circuitBy`, `latched`, and `getWorldEntities().terminals` gives the terminal positions.
+- **Not in this pass**: the joint (G) and the wrap cut, the blade/whip body styles, and the stage-2/3 unlock toasts beyond the circuit notice. Stage 2 is announced by the hint line only, because the run already queues more unlock toasts than `TOAST_MAX_PER_RUN` allows.
+
+## 2D walls (GDD v1.3.1 §2.4.3 · §3.4 · §8.6)
+
+- **Look**: the three sketch walls are grey dashes, 2px, 6 on / 4 off, alpha 0.7 (`P2_WALL_WIDTH`, `P2_WALL_DASH`, `P2_WALL_ALPHA`), so they no longer read as the player's own ink trail.
+- **No more standing still**: holding one direction straight into a wall used to stop the triangle for as long as the key was held (at (322,156) above the first wall, for example), because the push-out only acts along the wall's normal. When less than 35% of the movement runs along the wall (`P2_WALL_SLIDE_MIN`), the triangle now slips sideways at 60% of its speed (`P2_WALL_SLIDE_MUL`), towards the nearer end of the wall, and rounds the end. Diagonal movement along a wall is unchanged.
 
 ## Gameplay smoke CI
 

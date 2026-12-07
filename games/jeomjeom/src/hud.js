@@ -140,11 +140,11 @@ export class HudController {
     }
   }
 
-  /** System notice (`[알림]`): shown immediately, outside the unlock-toast gap and per-run cap (§5.6). */
-  showNotice(text, nowSec, audio) {
+  /** System notice (`[알림]` unless tagged otherwise): shown immediately, outside the unlock-toast gap and per-run cap (§5.6). */
+  showNotice(text, nowSec, audio, tag = '알림') {
     this.lastToastAt = nowSec;
     this.toastTimer = this.balance.effects.TOAST_SHOW_S;
-    this.elToast.innerHTML = `<span class="toast-tag">[알림]</span>${text}`;
+    this.elToast.innerHTML = `<span class="toast-tag">[${tag}]</span>${text}`;
     this.elToast.classList.add('show');
     if (audio) audio.playToast();
   }
