@@ -85,6 +85,56 @@ class ReleaseRuntime(TestCase):
         game.wait_for_function(f"{STATE}.mode === '0d'")
         self.assertTrue(game.evaluate("JeomJeom.debugEngine.audio.muted"))
 
+    def test_pause_isolates_gameplay_input(self):
+        page = self.page(["--disable-webgl"])
+        page.goto(self.url + "?qa&augments=off")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        handoff = page.evaluate("""JeomJeom.debugSkipTo3D({
+            drops: {cobalt: 2},
+            loops: [{color: 'cobalt', pts: [[60,60], [260,60], [260,160], [60,160]]}]
+        })""")
+        self.assertEqual(handoff, {"ok": True, "faces": 1})
+        parts = f"{STATE}.stage3d?.partsRemaining"
+        page.wait_for_function(f"{parts} === 1 && {STATE}.actionLock === 0")
+
+        page.keyboard.press("p")
+        resume = page.locator("#btn-resume")
+        expect(resume).to_be_focused()
+        frozen = page.evaluate(f"{STATE}.timeMs")
+        x = page.evaluate("JeomJeom.getWorldEntities().player.x")
+        page.keyboard.press("f")
+        page.keyboard.down("ArrowRight")
+        page.keyboard.press("Tab")
+        expect(page.locator("#btn-pause-restart")).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(resume).to_be_focused()
+        page.keyboard.press("Enter")
+        page.keyboard.down("ArrowRight")  # Still held across Resume.
+        page.wait_for_function(f"time => {STATE}.timeMs > time + 100", arg=frozen)
+        self.assertEqual(page.evaluate("JeomJeom.getWorldEntities().player.x"), x)
+        page.keyboard.up("ArrowRight")
+        page.keyboard.down("ArrowRight")
+        try:
+            page.wait_for_function("x => JeomJeom.getWorldEntities().player.x > x", arg=x)
+        finally:
+            page.keyboard.up("ArrowRight")
+        self.assertEqual(page.evaluate(parts), 1, "F pressed during pause spent a part on resume")
+        page.keyboard.press("f")
+        page.wait_for_function(f"{parts} === 0")
+
+        page.keyboard.down("p")
+        page.keyboard.down("p")  # Browser key repeat without releasing P.
+        page.keyboard.up("p")
+        expect(page.locator("#pause-overlay")).to_be_visible()
+        previous_run = page.evaluate("JeomJeom.debugEngine.runId")
+        page.keyboard.down("r")
+        page.wait_for_function(f"{STATE}.mode === '0d'")
+        restarted_run = page.evaluate("JeomJeom.debugEngine.runId")
+        self.assertNotEqual(previous_run, restarted_run)
+        page.keyboard.down("r")
+        page.keyboard.up("r")
+        self.assertEqual(page.evaluate("JeomJeom.debugEngine.runId"), restarted_run)
+
     def test_webgl_context_recovers_or_continues_in_canvas(self):
         page = self.page(["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         page.goto(self.url + "?qa&augments=off")
