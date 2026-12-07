@@ -128,6 +128,78 @@ export function diamondGeo(r = 0.2) {
   return g;
 }
 
+/** The last vermilion dot as a folded paper diamond: larger and squatter than a supply diamond. */
+export function goalGeo(r = 0.3) {
+  const g = new THREE.OctahedronGeometry(r, 0);
+  g.scale(1, 1.25, 1);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Four walls between two squares (half-widths w0 at y0, w1 at y1), as triangles. */
+function frustumTris(w0, y0, w1, y1) {
+  const tris = [];
+  const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = c[i];
+    const [bx, bz] = c[(i + 1) % 4];
+    const a0 = [ax * w0, y0, az * w0];
+    const b0 = [bx * w0, y0, bz * w0];
+    const a1 = [ax * w1, y1, az * w1];
+    const b1 = [bx * w1, y1, bz * w1];
+    tris.push([a0, a1, b1], [a0, b1, b0]);
+  }
+  return tris;
+}
+
+/**
+ * Small paper pagoda standing on y = 0: `tiers` tapered storeys, each under an eave that juts out, then a
+ * pointed roof. Desk decoration only (GDD §2.4.4 pop-up book) — never an enemy, never on the sheet.
+ */
+export function towerTris(base = 0.36, height = 1.8, tiers = 3) {
+  const tris = [];
+  const roofH = height * 0.2;
+  const tierH = (height - roofH) / tiers;
+  let w = base;
+  let y = 0;
+  for (let i = 0; i < tiers; i++) {
+    const top = w * 0.84;
+    const wallTop = y + tierH * 0.78;
+    tris.push(...frustumTris(w, y, top, wallTop));
+    const eave = top + base * 0.3;
+    const next = i === tiers - 1 ? 0.001 : top * 0.94;
+    const eaveTop = i === tiers - 1 ? height : y + tierH;
+    tris.push(...frustumTris(top, wallTop, eave, wallTop + 0.001)); // underside of the eave
+    tris.push(...frustumTris(eave, wallTop + 0.001, next, eaveTop));
+    w = next;
+    y = eaveTop;
+  }
+  return tris;
+}
+
+/**
+ * Triangular paper brace: a right triangle of the given run and rise with a little thickness, standing in the
+ * xy plane with its right angle at the origin (run along +x, rise along +y).
+ */
+export function braceTris(run = 1, rise = 1.6, thick = 0.05) {
+  const h = thick / 2;
+  const f = [[0, 0, h], [run, 0, h], [0, rise, h]];
+  const k = [[0, 0, -h], [run, 0, -h], [0, rise, -h]];
+  const tris = [[f[0], f[1], f[2]], [k[0], k[2], k[1]]];
+  for (let i = 0; i < 3; i++) {
+    const j = (i + 1) % 3;
+    tris.push([f[i], k[i], k[j]], [f[i], k[j], f[j]]);
+  }
+  return tris;
+}
+
+/** Turns triangles about the y axis, then moves them. */
+export function placeTris(tris, x = 0, y = 0, z = 0, rotY = 0) {
+  const c = Math.cos(rotY);
+  const s = Math.sin(rotY);
+  return tris.map((t) => t.map((p) => [p[0] * c + p[2] * s + x, p[1] + y, -p[0] * s + p[2] * c + z]));
+}
+
 /**
  * Origami crane: body + neck + tail in one mesh, wings as two meshes that can flap.
  * Faces +Z. Returns { group, wingL, wingR, meshes }.
@@ -176,36 +248,69 @@ export function addCreaseLines(mesh, lineMaterial, thresholdDeg = 12) {
   return lines;
 }
 
+/** Deterministic 0..1 stream for the procedural textures (same paper every run). */
+function stream(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s & 0xffff) / 0xffff;
+  };
+}
+
+/**
+ * Paper tooth: per-pixel speckle plus short fibres, drawn over whatever is already on the canvas.
+ * `amount` 1 = the grain of the coloured sheets; the canvas must tile, so fibres wrap around the edges.
+ */
+function addPaperGrain(ctx, size, rnd, amount = 1) {
+  const img = ctx.getImageData(0, 0, size, size);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (rnd() + rnd() - 1) * 9 * amount; // triangular noise, +-9 levels at amount 1
+    d[i] = Math.max(0, Math.min(255, d[i] + n));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n * 1.15));
+  }
+  ctx.putImageData(img, 0, 0);
+  const fibres = Math.round((size * size) / 32);
+  ctx.lineWidth = 0.8;
+  for (let i = 0; i < fibres; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const a = rnd() * Math.PI;
+    const len = 4 + rnd() * 12;
+    const dx = Math.cos(a) * len;
+    const dy = Math.sin(a) * len;
+    ctx.strokeStyle = rnd() > 0.5 ? `rgba(255,255,255,${0.5 * amount})` : `rgba(120,112,96,${0.16 * amount})`;
+    for (const ox of [0, size, -size]) {
+      for (const oy of [0, size, -size]) {
+        if (x + ox + Math.abs(dx) < 0 || x + ox - Math.abs(dx) > size || y + oy + Math.abs(dy) < 0 || y + oy - Math.abs(dy) > size) continue;
+        ctx.beginPath();
+        ctx.moveTo(x + ox, y + oy);
+        ctx.lineTo(x + ox + dx, y + oy + dy);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+function tileTexture(canvas) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Small tileable paper-fibre texture multiplied into every coloured sheet. */
 export function makeGrainTexture(seed = 7) {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f6f6f6';
+  ctx.fillStyle = '#f2f2f2';
   ctx.fillRect(0, 0, 128, 128);
-  let s = seed;
-  const rnd = () => {
-    s = (s * 16807) % 2147483647;
-    return (s & 0xffff) / 0xffff;
-  };
-  for (let i = 0; i < 520; i++) {
-    const x = rnd() * 128;
-    const y = rnd() * 128;
-    const a = rnd() * Math.PI;
-    const len = 4 + rnd() * 12;
-    ctx.strokeStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.5)' : 'rgba(120,112,96,0.16)';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  addPaperGrain(ctx, 128, stream(seed), 1);
+  return tileTexture(c);
 }
 
 /** Fresh graph paper (40px grid ↔ 0.4 unit) for sheets that pop up after the fold. */
@@ -216,6 +321,7 @@ export function makeGridPaperTexture() {
   const ctx = c.getContext('2d');
   ctx.fillStyle = PALETTE.paper;
   ctx.fillRect(0, 0, 256, 256);
+  addPaperGrain(ctx, 256, stream(23), 0.7);
   ctx.strokeStyle = 'rgba(140, 134, 120, 0.42)';
   ctx.lineWidth = 2;
   for (let i = 0; i <= 256; i += 128) {
@@ -226,9 +332,5 @@ export function makeGridPaperTexture() {
     ctx.lineTo(256, i);
     ctx.stroke();
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return tileTexture(c);
 }
