@@ -611,6 +611,7 @@ export class GameEngine {
     if (!this.firstArtworkFace) {
       this.firstArtworkFace = {
         id: face.id, elementColor: face.elementColor,
+        ...(face.purified && { purified: true, pos: { ...face.pos } }),
         outline: face.points.map(({ x, y }) => [x, y]),
       };
     }
@@ -769,6 +770,7 @@ export class GameEngine {
         ...(this.firstArtworkFace && { firstFace: {
           id: this.firstArtworkFace.id,
           elementColor: this.firstArtworkFace.elementColor,
+          ...(this.firstArtworkFace.purified && { purified: true, pos: { ...this.firstArtworkFace.pos } }),
           outline: this.firstArtworkFace.outline.map(([x, y]) => [x, y]),
         } }),
         frame: frameMap[this.hud._cache.frame] || 'photoshop',
