@@ -11,3 +11,6 @@
 - 주홍점의 기존 해금·진입 조건은 건드리지 않았습니다. 주홍점이 열리면 공격 예고선과 반격 손잡이는 즉시 사라집니다. 이 실험의 승리는 3D 진입 필수가 아닙니다.
 
 검사: 저장소 루트에서 `node --test games/jeomjeom/tests/boss-lasso.test.mjs`.
+
+## First-face ink feedback
+The accepted face blooms from the closure point before joining the existing settled layer. First face: 0.52 s; later faces: 0.23 s. Uncolored faces stay outline-only, and reduced motion uses a localized outline accent without an expanding wash. No input lock or changes to face rules, score, or checkpoints. Compare with `?boss=lasso&facefx=off` to restore the previous visuals on the same branch.

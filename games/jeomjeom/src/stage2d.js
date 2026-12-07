@@ -1,3 +1,4 @@
+import { makeFaceInk, faceInkFrame } from './face-ink.js';
 import { MagneticLasso } from './boss-lasso.js';
 import {
   PALETTE,
@@ -180,7 +181,9 @@ export class Stage2D {
     this.done = false;
 
     // Explicit URL opt-in: ordinary runs retain the original 2D progression.
-    this.lasso = new URLSearchParams(window.location.search).get('boss') === 'lasso'
+    const params = new URLSearchParams(window.location.search);
+    this.faceInkEnabled = params.get('facefx') !== 'off';
+    this.lasso = params.get('boss') === 'lasso'
       ? new MagneticLasso() : null;
 
     this.game.generation = 1;
@@ -669,6 +672,7 @@ export class Stage2D {
     // Visual polygon retained on graph paper
     this.closedPolys.push({
       pts: simplePts,
+      inkFx: this.faceInkEnabled ? makeFaceInk(simplePts, loopPts, this.game.facesTotal === 1) : null,
       color: faceColor,
       cx, cy,
       age: 0,
@@ -717,8 +721,10 @@ export class Stage2D {
     this.game.particles.burst(cx, cy, 22, faceColor, 180, 'scrap', 0.5);
     this.game.particles.ring(cx, cy, Math.min(200, Math.sqrt(effArea) * 0.8), faceColor, 0.45);
     this.game.particles.floatText(cx, cy, `+${facePts}`, faceColor, 0.9);
-    this.game.flashTimer = 0.14;
-    this.game.flashColor = PALETTE.paper;
+    if (!this.faceInkEnabled) {
+      this.game.flashTimer = 0.14;
+      this.game.flashColor = PALETTE.paper;
+    }
     if (this.lasso?.onFace(loopPts)) {
       this.game.particles.floatText(cx, cy - 28, '반격 ' + this.lasso.hits + '/2', 'vermilion', 1.2);
     }
@@ -975,9 +981,11 @@ export class Stage2D {
     ctx.drawImage(this.settledLayer, 0, 0);
     ctx.restore();
 
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     for (const poly of this.closedPolys) {
       const uncolored = poly.color === 'none';
       const hex = uncolored ? PALETTE.pencil : getElementHex(poly.color);
+      const fx = !poly.settled && faceInkFrame(poly.inkFx, poly.age, uncolored, reduced);
       ctx.save();
       if (!poly.settled && !uncolored) {
         // Fresh face: full colour at the moment of closing, sinking to the settled alpha.
@@ -990,15 +998,27 @@ export class Stage2D {
           ctx.fill();
         }
         ctx.fillStyle = fillOf(poly);
-        ctx.globalAlpha = gen < 3 ? Math.min(alpha, 0.6) : alpha;
+        ctx.globalAlpha = (gen < 3 ? Math.min(alpha, 0.6) : alpha) * (fx ? fx.base : 1);
         tracePoly(ctx, poly.pts);
         ctx.fill();
+        if (fx && fx.radius > 0) {
+          const { x, y } = poly.inkFx;
+          const wash = ctx.createRadialGradient(x, y, 0, x, y, fx.radius);
+          wash.addColorStop(0, hex);
+          wash.addColorStop(0.58, hex);
+          wash.addColorStop(1, 'transparent');
+          // Fill the existing path: the bloom cannot leak past the player's outline.
+          ctx.fillStyle = wash;
+          ctx.globalAlpha = fx.accent;
+          ctx.fill();
+        }
       }
       // Outline stays as a thin trace; uncoloured faces are pencil outline only.
       tracePoly(ctx, poly.pts);
       ctx.globalAlpha = poly.settled ? 0.5 : 0.72;
-      ctx.strokeStyle = gen >= 2 ? hex : PALETTE.pencil;
-      ctx.lineWidth = uncolored || poly.settled ? 1.6 : gen >= 2 ? 2.4 : 1.5;
+      ctx.strokeStyle = (fx && !uncolored) || gen >= 2 ? hex : PALETTE.pencil;
+      ctx.lineWidth = (uncolored || poly.settled ? 1.6 : gen >= 2 ? 2.4 : 1.5)
+        + (fx ? (reduced ? 0.9 : fx.edge * 1.7) : 0);
       ctx.stroke();
       ctx.restore();
       // Colour stamp (○△□☆) marks what the face was painted with; `none` has no stamp.
@@ -1164,7 +1184,7 @@ export class Stage2D {
       ctx.restore();
     }
 
-    this.lasso?.render(ctx, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.lasso?.render(ctx, reduced);
 
     // Lunge afterimages
     for (const af of this.afterimages) {
