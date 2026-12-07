@@ -8,11 +8,13 @@ import {
   gliderGeo,
   shieldGeo,
   diamondGeo,
+  goalGeo,
   buildCrane,
   addCreaseLines,
   makeGrainTexture,
   makeGridPaperTexture,
 } from './origami3d.js';
+import { buildDeskSketch, buildDeskProps } from './desk3d.js';
 
 /**
  * 3D stage — "the sheet you drew on folds up into a pop-up book" (GDD v1.2.2 §2.4.4, §3.8.1, §3.9.3, §7).
@@ -75,7 +77,95 @@ function isOnRaisedStep(step, x, z) {
   return step.up > 0.9 && x >= step.x0 && x <= step.x1 && z >= step.z0 && z <= step.z1;
 }
 
-const DESK_HEX = '#211F1B';
+// These paper pieces share geometry and lighting. Keep each original transform for gameplay and its
+// crease-line children, and submit the visible faces together (including the lamp's shadow pass).
+function instancePaperFaces(scene, sources) {
+  const first = sources[0];
+  const material = first.material.clone();
+  material.color.set(0xffffff);
+  const batch = new THREE.InstancedMesh(first.geometry, material, sources.length);
+  batch.castShadow = first.castShadow;
+  batch.receiveShadow = first.receiveShadow;
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  batch.setColorAt(0, first.material.color);
+  batch.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  batch.frustumCulled = false; // the pieces move independently across the small diorama
+  batch.count = 0;
+  batch.visible = false;
+  scene.add(batch);
+  for (const source of sources) source.layers.disableAll(); // children keep their own render layers
+
+  return () => {
+    let count = 0;
+    for (const source of sources) {
+      if (!source.visible) continue;
+      source.updateMatrix(); // all sources are direct children of the scene
+      batch.setMatrixAt(count, source.matrix);
+      batch.setColorAt(count, source.material.color);
+      count++;
+    }
+    batch.count = count;
+    batch.visible = count > 0;
+    if (count) {
+      batch.instanceMatrix.needsUpdate = true;
+      batch.instanceColor.needsUpdate = true;
+    }
+  };
+}
+
+// Creases use the same ink across pieces of different shapes. Copy the visible line segments into one
+// buffer per ink, keeping the individual pieces' pose (including the articulated crane wings).
+function batchCreaseLines(scene, material, pieces) {
+  const permanent = pieces.flatMap(piece => piece.children.filter(child => child.isLineSegments));
+  const batch = new THREE.LineSegments(new THREE.BufferGeometry(), material);
+  batch.frustumCulled = false;
+  batch.visible = false;
+  scene.add(batch);
+  const vertex = new THREE.Vector3();
+  let lines;
+  let position;
+
+  // The fold temporarily adds the outlines drawn by the player. Reuse the GPU buffer across runs.
+  function setFoldLines(foldLines) {
+    lines = permanent.concat(foldLines.filter(line => line.material === material));
+    const capacity = lines.reduce((sum, line) => sum + line.geometry.attributes.position.count, 0);
+    if (capacity > (position?.count || 0)) {
+      batch.geometry.dispose();
+      batch.geometry = new THREE.BufferGeometry();
+      position = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      batch.geometry.setAttribute('position', position);
+    }
+    for (const line of lines) line.layers.disableAll();
+    batch.visible = false;
+  }
+
+  function sync() {
+    let count = 0;
+    for (const line of lines) {
+      let object = line;
+      while (object && object.visible) object = object.parent;
+      if (object) continue;
+      line.updateWorldMatrix(true, false);
+      const points = line.geometry.attributes.position;
+      for (let i = 0; i < points.count; i++) {
+        vertex.fromBufferAttribute(points, i).applyMatrix4(line.matrixWorld);
+        position.setXYZ(count++, vertex.x, vertex.y, vertex.z);
+      }
+    }
+    batch.geometry.setDrawRange(0, count);
+    batch.visible = count > 0;
+    if (count) position.needsUpdate = true;
+  }
+  setFoldLines([]);
+  return { setFoldLines, sync };
+}
+
+// The sheet lies on a warm paper desk (GDD §2.4.4), a shade deeper than the sheet so the sheet's edge still reads.
+const DESK_HEX = '#E2D6BC';
+// Light bounced up from the desk: what the faces turned away from the lamp are lit by.
+const BOUNCE_HEX = '#D8C4A0';
+// Half-width of the ink lines along stair edges, in world units (the 2D ink line is 2px = 0.02).
+const EDGE_HW = 0.008;
 const ENEMY_PAPER_HEX = '#D9CEB6';
 const COLOR_LABEL = { ink: '먹', vermilion: '주홍', cobalt: '청', ochre: '황토', none: '연필' };
 
@@ -181,9 +271,17 @@ export class Stage3D {
     this.matEnemy = new THREE.MeshLambertMaterial({ color: ENEMY_PAPER_HEX, map: this.grainTex, side: THREE.DoubleSide });
     this.matEnemyHot = new THREE.MeshLambertMaterial({ color: PALETTE.pencil, map: this.grainTex, side: THREE.DoubleSide });
     this.matStep = new THREE.MeshLambertMaterial({ color: '#FFFFFF', map: this.gridTex });
+    this.matInk = new THREE.MeshBasicMaterial({ color: PALETTE.ink });
+    this.matInkLine = new THREE.LineBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.75 });
     this.matEyeInk = new THREE.MeshBasicMaterial({ color: PALETTE.ink, depthTest: false });
     this.matEyeEmber = new THREE.MeshBasicMaterial({ color: PALETTE.vermilion, depthTest: false });
-    this.matGoal = new THREE.MeshBasicMaterial({ color: PALETTE.vermilion });
+    // The last dot is folded paper too, but it glows a little so its shaded facets never go dull.
+    this.matGoal = new THREE.MeshLambertMaterial({
+      color: PALETTE.vermilion,
+      emissive: PALETTE.vermilion,
+      emissiveIntensity: 0.42,
+      map: this.grainTex,
+    });
   }
 
   _makePanel(width, u0, u1, castShadow = true) {
@@ -230,31 +328,47 @@ export class Stage3D {
     this.camera.lookAt(this.camPlayTarget);
     this.camPlayQuat = this.camera.quaternion.clone();
 
-    // One warm lamp + soft fill (§2.3: light comes from a single lamp and paper thickness).
-    this.ambient = new THREE.AmbientLight('#FFFFFF', 1.55);
-    this.lamp = new THREE.DirectionalLight('#FFEFD8', 2.3);
-    this.lamp.position.set(5.5, 10, 4.5);
-    this.lamp.target.position.set(-0.5, 0, 0);
+    // One warm lamp + soft fill (§2.3: light comes from a single lamp and paper thickness). The lamp is low and
+    // slanted so every change of height throws a shadow: a stair onto the tread below it, the bridge onto the floor.
+    this.ambient = new THREE.HemisphereLight('#FFF8EE', BOUNCE_HEX, this.b.P3_AMBIENT);
+    this.lamp = new THREE.DirectionalLight('#FFEFD8', this.b.P3_LAMP);
+    this.lamp.position.set(...this.b.P3_LAMP_POS);
+    this.lamp.target.position.set(...this.b.P3_LAMP_TARGET);
     this.lamp.castShadow = true;
     this.lamp.shadow.mapSize.set(2048, 2048);
     const sc = this.lamp.shadow.camera;
-    sc.left = -9;
-    sc.right = 9;
-    sc.top = 7;
-    sc.bottom = -7;
+    sc.left = -11;
+    sc.right = 11;
+    sc.top = 9;
+    sc.bottom = -9;
     sc.near = 1;
-    sc.far = 30;
+    sc.far = 40;
     this.lamp.shadow.bias = -0.0015;
+    this.lamp.shadow.normalBias = 0.02;
     this.scene.add(this.ambient, this.lamp, this.lamp.target);
 
+    // The desk is one flat colour on purpose: it fills more than half the screen, and a grain texture there cost
+    // more than every other part of the desk put together in software WebGL. The sketch gives it its paper look.
+    this.deskY = -this.T - 0.01;
     const desk = new THREE.Mesh(
-      new THREE.PlaneGeometry(80, 80),
+      new THREE.PlaneGeometry(140, 140),
       new THREE.MeshLambertMaterial({ color: DESK_HEX }),
     );
     desk.rotation.x = -Math.PI / 2;
-    desk.position.y = -this.T - 0.01;
+    desk.position.y = this.deskY;
     desk.receiveShadow = true;
     this.scene.add(desk);
+
+    // Unfolding diagram sketched on the desk, and the paper props standing on it (they pop up with the fold).
+    const deskGeo = {
+      halfW: this.halfW, halfD: this.halfD, Xc: this.Xc, cliffH: this.cliffH, xMax: this.xMax,
+      grid: 40 * this.U, paperT: this.T, deskY: this.deskY,
+    };
+    this.deskSketch = buildDeskSketch(deskGeo, this.deskY + 0.006);
+    this.scene.add(this.deskSketch);
+    this.deskProps = buildDeskProps(deskGeo, this.paperMats.none, this.matInkLine);
+    this.deskProps.visible = false;
+    this.scene.add(this.deskProps);
 
     // The sheet: floor | riser | plateau, hinged on two creases.
     const totalL = this.W * this.U;
@@ -327,28 +441,30 @@ export class Stage3D {
       this.scene.add(mesh);
       this.steps.push({ mesh, ...box, h, up: 0, target: 0 });
     }
-    // Once a flight of three stairs is fully up it is drawn as one merged mesh (draw-call budget, §7.4).
-    this.stepFlights = [];
-    for (let i = 0; i + 2 < this.steps.length; i += 3) {
-      const group = this.steps.slice(i, i + 3);
-      const geos = group.map((st) => {
-        const g = st.mesh.geometry.clone();
-        g.applyMatrix4(this._m4.makeScale(1, st.h, 1).setPosition((st.x0 + st.x1) / 2, st.base, (st.z0 + st.z1) / 2));
-        return g;
-      });
-      const mesh = new THREE.Mesh(mergeIndexed(geos), this.matStep);
-      geos.forEach((g) => g.dispose());
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.stepFlights.push({ mesh, group });
-    }
-    // Edge lines of every stair in one buffer (one draw call for all of them).
-    this.stepLinePos = new Float32Array(this.steps.length * 72);
+    // Stairs unfold in order. Draw all settled ones from a single geometry; the rising step keeps its own scale.
+    const settledBoxes = this.steps.map((s) => {
+      const geometry = s.mesh.geometry.clone();
+      geometry.applyMatrix4(this._m4.makeScale(1, s.h, 1).setPosition(s.mesh.position));
+      return geometry;
+    });
+    this.settledSteps = new THREE.Mesh(mergeIndexed(settledBoxes), this.matStep);
+    settledBoxes.forEach(geometry => geometry.dispose());
+    this.settledSteps.castShadow = true;
+    this.settledSteps.receiveShadow = true;
+    this.settledSteps.visible = false;
+    this.scene.add(this.settledSteps);
+    // Ink along every stair edge, in one buffer (one draw call for all of them). Each edge is a thin beam rather
+    // than a GL line so it keeps the weight of the 2D ink line on any display: 12 edges × 8 corners per stair.
+    this.stepLinePos = new Float32Array(this.steps.length * 12 * 8 * 3);
     const lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute('position', new THREE.BufferAttribute(this.stepLinePos, 3));
-    this.stepLines = new THREE.LineSegments(lineGeo, this.matLineDark);
+    const box = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5];
+    const idx = new Uint16Array(this.steps.length * 12 * 36);
+    for (let e = 0; e < this.steps.length * 12; e++) {
+      for (let k = 0; k < 36; k++) idx[e * 36 + k] = e * 8 + box[k];
+    }
+    lineGeo.setIndex(new THREE.BufferAttribute(idx, 1));
+    this.stepLines = new THREE.Mesh(lineGeo, this.matInk);
     this.stepLines.frustumCulled = false;
     this.scene.add(this.stepLines);
     this.stepLineKey = -1;
@@ -360,14 +476,26 @@ export class Stage3D {
     if (key === this.stepLineKey) return;
     this.stepLineKey = key;
     const a = this.stepLinePos;
-    a.fill(0);
     let o = 0;
+    // Every edge is axis-aligned, so its beam is the edge's bounding box grown by the half-width.
     const seg = (x0, y0, z0, x1, y1, z1) => {
-      a[o++] = x0; a[o++] = y0; a[o++] = z0; a[o++] = x1; a[o++] = y1; a[o++] = z1;
+      const lx = Math.min(x0, x1) - EDGE_HW;
+      const hx = Math.max(x0, x1) + EDGE_HW;
+      const ly = Math.min(y0, y1) - EDGE_HW;
+      const hy = Math.max(y0, y1) + EDGE_HW;
+      const lz = Math.min(z0, z1) - EDGE_HW;
+      const hz = Math.max(z0, z1) + EDGE_HW;
+      for (const z of [lz, hz]) {
+        a[o++] = lx; a[o++] = ly; a[o++] = z;
+        a[o++] = hx; a[o++] = ly; a[o++] = z;
+        a[o++] = hx; a[o++] = hy; a[o++] = z;
+        a[o++] = lx; a[o++] = hy; a[o++] = z;
+      }
     };
-    this.steps.forEach((s, i) => {
-      o = i * 72;
-      if (s.up <= 0.001) return;
+    let raised = 0;
+    for (const s of this.steps) {
+      if (s.up <= 0.001) continue;
+      raised++;
       const y0 = s.base;
       const y1 = s.base + Math.max(0.001, s.h * easeOutBack(s.up));
       for (const y of [y0, y1]) {
@@ -380,7 +508,9 @@ export class Stage3D {
       seg(s.x1, y0, s.z0, s.x1, y1, s.z0);
       seg(s.x1, y0, s.z1, s.x1, y1, s.z1);
       seg(s.x0, y0, s.z1, s.x0, y1, s.z1);
-    });
+    }
+    this.stepLines.visible = raised > 0;
+    this.stepLines.geometry.setDrawRange(0, raised * 12 * 36);
     this.stepLines.geometry.attributes.position.needsUpdate = true;
   }
 
@@ -475,8 +605,8 @@ export class Stage3D {
       this.diamonds.push({ mesh, x: d.x, z: d.z, y: d.x > this.Xc ? this.cliffH : 0, taken: false, pop: 0 });
     }
 
-    // The last vermilion dot.
-    this.goalMesh = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), this.matGoal);
+    // The last vermilion dot: a paper diamond turning in the air (a dot only when seen from straight above).
+    this.goalMesh = new THREE.Mesh(goalGeo(this.b.P3_GOAL_SIZE), this.matGoal);
     this.goalMesh.castShadow = true;
     this.scene.add(this.goalMesh);
 
@@ -489,7 +619,7 @@ export class Stage3D {
     // Voice wave ring (tool 7).
     this.waveMesh = new THREE.Mesh(
       new THREE.RingGeometry(0.93, 1, 56),
-      new THREE.MeshBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
     );
     this.waveMesh.rotation.x = -Math.PI / 2;
     this.waveMesh.visible = false;
@@ -497,6 +627,21 @@ export class Stage3D {
 
     this.faceLifts = [];
     this._buildGuides();
+
+    const faceGroups = [
+      this.enemies.filter(e => e.type === 'turret').map(e => e.mesh),
+      this.enemies.filter(e => e.type === 'star').map(e => e.mesh),
+      this.shieldMeshes,
+      [this.nextGliderMesh, ...this.shots.map(s => s.mesh)],
+      this.blockPool.map(b => b.mesh),
+      this.bullets.map(b => b.mesh),
+    ];
+    this.syncBatches = faceGroups.filter(group => group.length).map(group => instancePaperFaces(this.scene, group));
+    this.creaseBatches = [
+      batchCreaseLines(this.scene, this.matLineDark, this.enemies.map(e => e.mesh)),
+      batchCreaseLines(this.scene, this.matLineLight, [...this.blockPool.map(b => b.mesh), ...this.crane.meshes]),
+    ];
+    this.syncBatches.push(...this.creaseBatches.map(batch => batch.sync));
   }
 
   /**
@@ -510,6 +655,7 @@ export class Stage3D {
       opacity: 0.9,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true, // each mark consists of flat, two-sided strips
     });
 
     // Outline ring: 16 dashes first, then the 16 gaps between them. Drawing only the first half gives the dashed
@@ -542,6 +688,44 @@ export class Stage3D {
     this.ringMesh.visible = false;
     this.ringMesh.frustumCulled = false;
     this.scene.add(this.ringMesh);
+
+    // Under the last dot: a dashed ring with a diamond mark lying on whatever is below it (floor, stair, bridge),
+    // and a dashed plumb line up to the dot. The line is built one unit tall and stretched to the real height,
+    // which leaves the flat ring untouched.
+    const g = [];
+    const quad = (ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) => {
+      g.push(ax, ay, az, bx, by, bz, cx, cy, cz, ax, ay, az, cx, cy, cz, dx, dy, dz);
+    };
+    const gr0 = this.b.P3_GOAL_RING_R - 0.05;
+    const gr1 = this.b.P3_GOAL_RING_R;
+    const dashes = 14;
+    for (let i = 0; i < dashes; i++) {
+      const a0 = (i / dashes) * Math.PI * 2;
+      const a1 = ((i + 0.55) / dashes) * Math.PI * 2;
+      const am = (a0 + a1) / 2;
+      for (const [p, q] of [[a0, am], [am, a1]]) {
+        quad(
+          Math.cos(p) * gr0, 0, Math.sin(p) * gr0, Math.cos(p) * gr1, 0, Math.sin(p) * gr1,
+          Math.cos(q) * gr1, 0, Math.sin(q) * gr1, Math.cos(q) * gr0, 0, Math.sin(q) * gr0,
+        );
+      }
+    }
+    const mark = 0.15;
+    quad(mark, 0, 0, 0, 0, mark, -mark, 0, 0, 0, 0, -mark);
+    const hw = 0.016;
+    const lineDashes = 9;
+    for (let i = 0; i < lineDashes; i++) {
+      const y0 = (i + 0.3) / lineDashes;
+      const y1 = (i + 0.8) / lineDashes;
+      quad(-hw, y0, 0, hw, y0, 0, hw, y1, 0, -hw, y1, 0);
+      quad(0, y0, -hw, 0, y0, hw, 0, y1, hw, 0, y1, -hw);
+    }
+    const guideGeo = new THREE.BufferGeometry();
+    guideGeo.setAttribute('position', new THREE.Float32BufferAttribute(g, 3));
+    this.goalGuide = new THREE.Mesh(guideGeo, mat());
+    this.goalGuide.visible = false;
+    this.goalGuide.frustumCulled = false;
+    this.scene.add(this.goalGuide);
 
     // Folded arrow: the shaft lies on the floor west of the first stair, the head lies on its tread.
     const s0 = this.steps[0];
@@ -649,6 +833,8 @@ export class Stage3D {
     this.waveMesh.visible = false;
     this.crane.group.visible = false;
     this.goalMesh.visible = false;
+    this.goalGuide.visible = false;
+    this.deskProps.visible = false;
     this.playerGroup.visible = false;
     this.nextGliderMesh.visible = false;
     for (const m of this.shieldMeshes) m.visible = false;
@@ -795,6 +981,7 @@ export class Stage3D {
   // ---------------------------------------------------------------- intro (fold)
 
   _buildFaceLifts(faces) {
+    const foldLines = [];
     faces.slice(0, 12).forEach((f, i) => {
       let pts = Array.isArray(f.outline) && f.outline.length >= 3
         ? f.outline.map((p) => ({ x: p[0], y: p[1] }))
@@ -819,10 +1006,11 @@ export class Stage3D {
       const mesh = new THREE.Mesh(geo, this.paperMats[color] || this.paperMats.none);
       mesh.castShadow = true;
       mesh.visible = false;
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), color === 'none' ? this.matLineDark : this.matLineLight));
+      foldLines.push(addCreaseLines(mesh, color === 'none' ? this.matLineDark : this.matLineLight, 1));
       this.scene.add(mesh);
       this.faceLifts.push({ mesh, px: cx, py: cy, start: 0.04 * i, done: false, color, spin: (i % 2 ? 1 : -1) * (1.6 + (i % 3) * 0.5) });
     });
+    for (const batch of this.creaseBatches) batch.setFoldLines(foldLines);
   }
 
   _applyIntro(t) {
@@ -848,6 +1036,9 @@ export class Stage3D {
       if (pt - i * 0.07 <= 0) e.pop = 0;
     });
     this.diamonds[0].pop = pt - 0.3 > 0 ? easeOutBack((pt - 0.3) / 0.3) : 0;
+    // The desk props stand up once the sheet is out of their way.
+    this.deskProps.visible = pt > 0;
+    this.deskProps.scale.y = Math.max(0.001, easeOutBack(pt / 0.4));
 
     // The dot peels off the sheet and hovers — it was never on the paper.
     const gp = this._paperToWorld(this.goalPaper.px, this.goalPaper.py, this._v2, 0.03);
@@ -941,6 +1132,8 @@ export class Stage3D {
         p.scale = 1;
         for (const e of this.enemies) e.pop = 1;
         this.diamonds[0].pop = 1;
+        this.deskProps.visible = true;
+        this.deskProps.scale.y = 1;
         for (const f of this.faceLifts) f.mesh.visible = false;
         const now = this.game.timeMs / 1000;
         this.game.hud.queueToast('parts3d', '파츠 조립 — F 비행체 · 공중 Space 블록 · 방패는 자동', now, this.game.audio);
@@ -1927,7 +2120,10 @@ export class Stage3D {
     this._sizeKey = key;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
+    // The 2D canvas fills the CSS box, whose height can be fractional (390 × 219.375, for example).
+    // Using the rounded drawing-buffer ratio here exposes a strip of desk along the first fold frame.
+    const bounds = shell.getBoundingClientRect();
+    this.camera.aspect = bounds.width && bounds.height ? bounds.width / bounds.height : w / h;
     this.camera.updateProjectionMatrix();
   }
 
@@ -1996,13 +2192,14 @@ export class Stage3D {
       bl.mesh.scale.set(fade, Math.max(0.01, bl.top * easeOutBack(bl.pop) * fade), fade);
     }
 
-    for (const s of this.steps) {
-      s.mesh.visible = s.up > 0.001;
+    let settled = 0;
+    while (settled < this.steps.length && this.steps[settled].up >= 1) settled++;
+    this.settledSteps.visible = settled > 0;
+    this.settledSteps.geometry.setDrawRange(0, settled * 36); // 12 triangles per box
+    for (let i = 0; i < this.steps.length; i++) {
+      const s = this.steps[i];
+      s.mesh.visible = i >= settled && s.up > 0.001;
       s.mesh.scale.y = Math.max(0.001, s.h * easeOutBack(s.up));
-    }
-    for (const fl of this.stepFlights) {
-      fl.mesh.visible = fl.group.every((st) => st.up >= 1);
-      if (fl.mesh.visible) for (const st of fl.group) st.mesh.visible = false;
     }
     this._syncStepLines();
 
@@ -2064,10 +2261,20 @@ export class Stage3D {
       this.jumpArrow.material.opacity = k * (0.78 + 0.18 * Math.sin(t * 6));
     }
 
+    this.goalMesh.rotation.y = t * this.b.P3_GOAL_SPIN;
     if (this.phase === 'play') {
       this.goalMesh.visible = true;
       this.goalMesh.position.set(this.goal.x, this.goal.y + Math.sin(t * 3.2) * 0.06, this.goal.z);
       this.goalMesh.scale.setScalar(1 + 0.08 * Math.sin(t * 5));
+    }
+    // Where the dot is, read off the ground: the ring sits on the surface under it, the plumb line shows how high.
+    this.goalGuide.visible = this.phase === 'play';
+    if (this.goalGuide.visible) {
+      const ground = this._groundAt(this.goal.x, this.goal.z);
+      this.goalGuide.position.set(this.goal.x, ground + 0.016, this.goal.z);
+      this.goalGuide.scale.y = Math.max(0.001, this.goal.y - this.b.P3_GOAL_SIZE * 1.25 - 0.1 - ground);
+      this.goalGuide.rotation.y = t * 0.5;
+      this.goalGuide.material.opacity = 0.72 + 0.16 * Math.sin(t * 4);
     }
 
     if (this.craneState) {
@@ -2093,6 +2300,7 @@ export class Stage3D {
   render() {
     if (this.phase === 'idle' || this.contextLost) return;
     this._resize();
+    for (const sync of this.syncBatches) sync();
     this.renderer.render(this.scene, this.camera);
     if (this.phase === 'play') this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);
   }
