@@ -133,8 +133,8 @@ def play(page, url, enabled, seed, cards):
         page.goto(url + ("?qa" if enabled else "?qa&augments=off"))
     assert response.value.ok
     balance = response.value.json()["d3"]
-    page.wait_for_load_state("networkidle")
-    assert page.evaluate("JeomJeom.getDebugState().webgl3d")
+    # The WebGL stage is imported after boot, while the browser animation clock is paused.
+    page.wait_for_function("window.JeomJeom?.getDebugState().webgl3d", polling=100, timeout=30_000)
 
     page.keyboard.down("ArrowRight")
     held = {"ArrowRight"}
@@ -192,11 +192,25 @@ def play(page, url, enabled, seed, cards):
     final = page.evaluate("JeomJeom.getDebugState()")
     assert final["mode"] == "result" and page.locator("#result-overlay").is_visible()
     assert sum(e["name"] == "3d_clear" for e in final["trackLog"]) == 1
+    # A clear event alone does not prove that the game awarded the win.
+    heading = page.locator("#result-heading")
+    assert heading.is_visible()
+    heading_text = heading.inner_text()
+    won = page.evaluate("JeomJeom.debugEngine.won")
+    assert won is True and heading_text == "You became a solid", (won, heading_text)
+    saved_wins = None
+    if enabled:
+        archive = page.evaluate("JSON.parse(localStorage.getItem('jeomjeom.augment.archive.v1'))")
+        run_id = state["handoffPayload"]["run"]["runId"]
+        records = [run for run in archive["recentRuns"] if run["runId"] == run_id]
+        assert len(records) == 1 and records[0]["success"] is True, records
+        saved_wins = len(records)
     assert not errors, errors
     print(json.dumps({"seed": seed, "augments": [p["id"] for p in picks],
                       "firstFace": state["firstDirectFace"], "faces": state["facesTotal"],
                       "hearts": [e["timeMs"] for e in events if e["name"] == "eraser_hit"],
-                      "clearMs": final["timeMs"], "ink": final["ink"]}, ensure_ascii=False))
+                      "clearMs": final["timeMs"], "ink": final["ink"], "resultHeading": heading_text,
+                      "won": won, "savedWinsForRun": saved_wins}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
