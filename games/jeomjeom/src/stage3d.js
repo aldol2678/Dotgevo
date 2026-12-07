@@ -294,6 +294,8 @@ export class Stage3D {
     this.washCanvas = document.createElement('canvas');
     this.washCanvas.width = 512;
     this.washCanvas.height = 432;
+    this.washPatterns = [null, null];
+    this._loadRepaintPatterns();
     this.washTex = new THREE.CanvasTexture(this.washCanvas);
     this.washTex.colorSpace = THREE.SRGBColorSpace;
     this.washMesh = new THREE.Mesh(
@@ -1639,7 +1641,7 @@ export class Stage3D {
       // Prompt bar copy is player-facing only: no tool prefixes, model names or parameters (GDD §5.4, §9.1-29).
       text = 'origami summon';
     } else if (idx === 1) {
-      text = ['watercolor wash', 'warm lamp paper'][this.washStage % 2];
+      text = ['Repaint: Cobalt wash', 'Repaint: Ochre wash'][this.washStage % 2];
     } else {
       text = '접힌 것은 다시 평면이 되지 않는다';
     }
@@ -1666,7 +1668,8 @@ export class Stage3D {
       this.game.audio.playFaceClose(true);
     } else if (tool.idx === 1) {
       this.toolCd[1] = this.b.AI_FAL_CD;
-      this.wash = { t: 0, stage: this.washStage % 2, drawn: 0 };
+      const stage = this.washStage % 2;
+      this.wash = { t: 0, stage, drawn: 0, pattern: this.washPatterns[stage] };
       this.washStage += 1;
       const ctx = this.washCanvas.getContext('2d');
       ctx.clearRect(0, 0, this.washCanvas.width, this.washCanvas.height);
@@ -1756,13 +1759,17 @@ export class Stage3D {
       const cw = this.washCanvas.width;
       const ch = this.washCanvas.height;
       const tint = w.stage === 0 ? '42, 93, 176' : '200, 145, 43';
+      ctx.save();
+      if (w.pattern) ctx.strokeStyle = w.pattern;
       for (let i = w.drawn; i < want; i++) {
         // deterministic brush strokes sweeping left → right
         const u = i / total;
         const jitter = ((i * 73) % 17) / 17;
         const x = u * cw;
         const y = ((i * 131) % 100) / 100 * ch;
-        ctx.strokeStyle = `rgba(${tint}, ${0.05 + 0.04 * jitter})`;
+        const opacity = 0.05 + 0.04 * jitter;
+        if (w.pattern) ctx.globalAlpha = opacity;
+        else ctx.strokeStyle = `rgba(${tint}, ${opacity})`;
         ctx.lineWidth = 34 + 40 * jitter;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -1770,12 +1777,29 @@ export class Stage3D {
         ctx.quadraticCurveTo(x, y + 40 * (jitter - 0.5), x + 80, y + 30 - 60 * jitter);
         ctx.stroke();
       }
+      ctx.restore();
       w.drawn = want;
       this.washTex.needsUpdate = true;
     }
     if (w.stage === 1) this.lamp.color.lerp(this._lampWarm || (this._lampWarm = new THREE.Color('#FFD9A8')), 0.03);
     else this.lamp.color.lerp(this._lampCool || (this._lampCool = new THREE.Color('#FFEFD8')), 0.03);
     if (w.t >= dur) this.wash = null;
+  }
+
+  _loadRepaintPatterns() {
+    const canvas = this.washCanvas;
+    const ctx = canvas.getContext('2d');
+    for (const [idx, file] of ['fal-repaint-cobalt.webp', 'fal-repaint-ochre.webp'].entries()) {
+      const image = new Image();
+      image.onload = () => {
+        const brush = ctx.createPattern(image, 'no-repeat');
+        if (!brush || !image.width || !image.height) return;
+        brush.setTransform(new DOMMatrix().scale(canvas.width / image.width, canvas.height / image.height));
+        this.washPatterns[idx] = brush;
+      };
+      // Local images are optional. The original solid-color brushes are always available.
+      image.src = new URL('../assets/' + file, import.meta.url).href;
+    }
   }
 
   // ---------------------------------------------------------------- finish
