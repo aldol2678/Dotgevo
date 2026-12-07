@@ -255,6 +255,26 @@ export class Stage3D {
     desk.position.y = -this.T - 0.01;
     desk.receiveShadow = true;
     this.scene.add(desk);
+    // One bundled fal paper swatch on the existing desk, never tiled or requested from an API.
+    // The original desk remains intact if the file or decoder is unavailable.
+    const deskMap = new THREE.TextureLoader().load(
+      new URL('../assets/fal-paper-desk.webp', import.meta.url).href,
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+        // Show the swatch over the camera's working area, not across all 80 world units.
+        texture.repeat.set(2.75, 2.75);
+        texture.offset.set(-0.875, -0.875);
+        texture.needsUpdate = true;
+        desk.material.color.set('#baa989');
+        desk.material.map = texture;
+        desk.material.needsUpdate = true;
+        this.scene.background.set('#e8dcc2');
+      },
+      undefined,
+      () => deskMap.dispose(),
+    );
+
 
     // The sheet: floor | riser | plateau, hinged on two creases.
     const totalL = this.W * this.U;
