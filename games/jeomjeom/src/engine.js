@@ -1164,6 +1164,12 @@ export class GameEngine {
         if (!state || state.schema !== 'jeomjeom.handoff/v2') {
           return { ok: false, reason: 'invalid_schema' };
         }
+        if (this.resultCommitted) {
+          // Acknowledge a late retry of the accepted handoff without reopening the result.
+          const accepted = this.lastHandoffState;
+          if (state === accepted || (state.run?.runId && state.run.runId === accepted?.run?.runId)) return { ok: true };
+          return { ok: false, reason: 'run_finished' };
+        }
         if (this.mode === '3d') return { ok: true }; // already accepted (retry safety)
         this.lastHandoffState = state;
         this.choice.reset();

@@ -128,3 +128,27 @@ test('on2DComplete: live 2D run still completes normally', () => {
   assert.equal(fake.time2dEndMs, 60000);
   assert.equal(fake.generation, 5);
 });
+
+test('a delayed public handoff cannot reopen a result or credit the 3D bonus twice', (t) => {
+  const originalWindow = globalThis.window;
+  globalThis.window = { location: { search: '' } };
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  });
+  const { fake, showResultCalls } = makeFinishRunFake(t);
+  const snapshot = { schema: 'jeomjeom.handoff/v2', run: { runId: 'finished-run' } };
+  fake.mode = '3d';
+  fake.lastHandoffState = snapshot;
+  fake._exposeContract();
+  const api = window.JeomJeom;
+  const finish = { ok: true, scoreBonus: 123 };
+  assert.deepEqual(api.complete3D(finish), { ok: true });
+  const settledScore = fake.score;
+  assert.deepEqual(api.handoff(structuredClone(snapshot)), { ok: true });
+  assert.deepEqual(api.handoff({ ...snapshot, run: { runId: 'other' } }), { ok: false, reason: 'run_finished' });
+  assert.deepEqual(api.complete3D(finish), { ok: false, reason: 'not_in_3d' });
+  assert.equal(fake.mode, 'result');
+  assert.equal(fake.score, settledScore);
+  assert.deepEqual(showResultCalls, [true]);
+});
