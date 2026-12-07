@@ -753,8 +753,21 @@ export class GameEngine {
       }
     };
 
+    const pauseBtn = document.getElementById('pause-btn');
+    const resumeBtn = document.getElementById('btn-resume');
+    const setPaused = (paused) => {
+      if (this.mode === 'ready' || this.mode === 'result' || this.glLost) return;
+      this.paused = paused;
+      this.pauseOverlay.classList.toggle('hidden', !paused);
+      (paused ? resumeBtn : this.canvas)?.focus({ preventScroll: true });
+    };
+    pauseBtn?.addEventListener('click', () => setPaused(true));
+    resumeBtn?.addEventListener('click', () => setPaused(false));
+    document.getElementById('btn-pause-restart')?.addEventListener('click', () => this.restart(true));
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
+      if (e.code === 'Tab' || e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+      if ((e.code === 'Enter' || e.code === 'Space') && e.target?.closest?.('button, summary')) return;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
       if (this.mode === 'ready') {
@@ -770,14 +783,11 @@ export class GameEngine {
           this.restart(true);
         } else if (e.code === 'Enter' && this.stageFactories.downloadArchivePng) {
           this.stageFactories.downloadArchivePng(this);
-        } else if (this.resultReadyTimer <= 0 && !['Enter', 'Escape'].includes(e.code)) {
-          this.restart(true);
         }
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        this.paused = !this.paused;
-        this.pauseOverlay.classList.toggle('hidden', !this.paused);
+        setPaused(!this.paused);
         return;
       }
       if (e.code === 'KeyR') {
@@ -1153,6 +1163,7 @@ export class GameEngine {
       multiplier: this.multiplier,
       ink: this.ink,
       gaugeText: stageInfo.gaugeText,
+      circuitStep: stageInfo.circuitStep,
       dimLabel: stageInfo.dimLabel,
       dropsByColor: this.dropsByColor,
       selectedColor: this.selectedColor,

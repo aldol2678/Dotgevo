@@ -773,6 +773,7 @@ export class Stage1D {
     else if (this.stage === 3) gaugeText = '＋→－';
     return {
       gaugeText,
+      circuitStep: c.state === 'armed' ? 'minus' : c.state === 'idle' ? 'plus' : null,
       dimLabel: ['', '1D · 선분', '1D · 탄성', '1D · 회로'][this.stage],
       hint,
     };

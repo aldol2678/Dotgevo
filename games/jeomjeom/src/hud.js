@@ -13,6 +13,9 @@ export class HudController {
     this.elTime = document.getElementById('hud-time');
     this.elScore = document.getElementById('hud-score');
     this.elCombo = document.getElementById('hud-combo');
+    this.elInk = document.getElementById('hud-ink');
+    this.elProgress = document.getElementById('hud-progress');
+    this.elProgressLabel = document.getElementById('hud-progress-label');
     this.elInkPips = Array.from(document.querySelectorAll('#hud-ink .ink-pip'));
     this.elGaugeRing = document.getElementById('hud-gauge-ring');
     this.elGaugeText = document.getElementById('hud-gauge-text');
@@ -56,6 +59,7 @@ export class HudController {
         e.stopPropagation();
         const color = sw.dataset.color;
         if (onSelectColor) onSelectColor(color);
+        if (e.detail > 0) this.shell.querySelector('#game-canvas')?.focus({ preventScroll: true });
       });
     });
 
@@ -81,6 +85,7 @@ export class HudController {
       this.elMuteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (onToggleMute) onToggleMute();
+        if (e.detail > 0) this.shell.querySelector('#game-canvas')?.focus({ preventScroll: true });
       });
     }
   }
@@ -176,6 +181,7 @@ export class HudController {
   setMutedVisual(muted) {
     this.elMuteBtn.classList.toggle('muted', muted);
     this.elMuteBtn.textContent = muted ? '✕' : '♪';
+    this.elMuteBtn.setAttribute('aria-pressed', String(muted));
   }
 
   sync(state) {
@@ -199,15 +205,36 @@ export class HudController {
     }
 
     if (this._cache.ink !== state.ink) {
+      const previous = this._cache.ink;
       this.elInkPips.forEach((pip, idx) => {
+        const lost = previous !== undefined && idx >= state.ink && idx < previous;
+        pip.classList.remove('lost');
         pip.classList.toggle('empty', idx >= state.ink);
+        if (lost) {
+          void pip.offsetWidth;
+          pip.classList.add('lost');
+        }
       });
+      this.elInk.dataset.low = String(state.ink === 1);
+      this.elInk.setAttribute('aria-label', `잉크 ${state.ink}/${this.elInkPips.length}`);
       this._cache.ink = state.ink;
     }
 
-    if (this._cache.gaugeText !== state.gaugeText) {
+    const dim = state.dimLabel.slice(0, 2);
+    const gaugeKey = `${dim}|${state.gaugeText}|${state.circuitStep || ''}`;
+    if (this._cache.gaugeKey !== gaugeKey) {
       this.elGaugeText.textContent = state.gaugeText;
-      this._cache.gaugeText = state.gaugeText;
+      const label = state.circuitStep === 'minus' ? 'Reach −' : state.circuitStep === 'plus' ? 'Circuit'
+        : dim === '2D' ? '완성도' : (dim === '0D' || dim === '1D') ? '다음' : '';
+      this.elProgress.classList.toggle('circuit-timer', state.circuitStep === 'minus');
+      this.elProgressLabel.textContent = label;
+      this.elProgressLabel.hidden = !label;
+      const ratio = /^(\d+)\s*\/\s*(\d+)$/.exec(state.gaugeText);
+      const percent = /^(\d+)%$/.exec(state.gaugeText);
+      const fill = ratio && +ratio[2] > 0 ? (100 * +ratio[1]) / +ratio[2] : percent ? +percent[1] : 0;
+      this.elProgress.style.setProperty('--fill', `${Math.max(0, Math.min(100, fill))}%`);
+      this.elProgress.classList.toggle('has-progress', Boolean(ratio || percent));
+      this._cache.gaugeKey = gaugeKey;
     }
 
     if (this._cache.dimLabel !== state.dimLabel) {
@@ -226,6 +253,8 @@ export class HudController {
         const sw = this.elSwatches[i];
         sw.querySelector('.sw-cnt').textContent = cnt;
         sw.classList.toggle('selected', sel);
+        sw.setAttribute('aria-pressed', String(sel));
+        sw.setAttribute('aria-label', `${sw.dataset.label} ${cnt}`);
         sw.classList.toggle('empty', cnt <= 0);
         this._cache[key] = sig;
       }
@@ -266,9 +295,13 @@ export class HudController {
       this._cache.parts = state.partsRemaining;
     }
 
-    if (this._cache.hint !== state.hint) {
-      this.elHint.textContent = state.hint;
-      this._cache.hint = state.hint;
+    const hint = state.hint || (dim === '0D'
+      ? (state.dimLabel.includes('잔상') ? 'Shift / 클릭으로 대시' : 'WASD / 방향키로 이동 · 방울 모으기')
+      : '');
+    if (this._cache.hint !== hint) {
+      this.elHint.textContent = hint;
+      this.elHint.title = hint;
+      this._cache.hint = hint;
     }
 
     // 3D prompt bar + tool slots 5/6/7 (§2.7)
