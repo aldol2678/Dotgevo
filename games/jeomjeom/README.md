@@ -93,3 +93,8 @@ node --test tests/*.test.mjs
 ```
 
 The tests cover the roadmap cases (36-point triangle → 3, 48-point square → 4, pentagon → 5), other start points, both directions, three sampling densities, wobble, 4,000px² faces, concave outlines, and over 2,000 simulated trails snap-closed the way the 2D stage does it.
+
+## 0D opening (GDD v1.3.1 §3.5 · §8.2 · §8.6)
+
+- **Spawn times**: stains at 0:08 and 0:18, one alive at a time (the second replaces the first, `P0_STAIN_MAX`). Spitters at 0:21 and 0:27 (`P0_SPITTER_TIMES`), never before `P0_SPITTER_EXEMPT_S` (20s) whatever the table says, at most `P0_SPITTER_MAX` (2) alive.
+- **Aim line**: a spitter follows the player until its 0.35s telegraph starts, then the direction is fixed. A dotted line of `P0_SPITTER_AIM_LINE_LEN` (140px, alpha 0.45) shows it, and the shot leaves along that line even if the player moves during the warning. Before this the shot was aimed at the moment of firing and no line was drawn.
