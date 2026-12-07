@@ -20,7 +20,7 @@
 
       <div id="opening-caption">
         <h1 id="opening-title"><span class="opening-wordmark">DOTGEVO</span> <span class="opening-tagline">FROM DOT TO DIMENSION</span></h1>
-        <button type="button" id="title-start">Click or WASD to start · Collect drops · Close loops</button>
+        <button type="button" id="title-start">Click or press WASD to start · Collect drops and close loops</button>
       </div>
 
       <!-- Hybrid Art Program DOM Overlay Frame (§2.6) -->
@@ -39,7 +39,7 @@
             <span id="augment-stamps"></span>
             <span id="hud-score" title="Score">0</span>
             <span id="hud-combo" title="Combo multiplier">×1.0</span>
-            <span id="hud-ink" role="img" aria-label="Ink 3/3">
+            <span id="hud-ink" role="img" aria-label="Ink 3 of 3">
               <span id="hud-ink-title" aria-hidden="true">INK</span>
               <span class="ink-pip"></span>
               <span class="ink-pip"></span>
@@ -59,7 +59,7 @@
         <!-- Right Layers Strip (visible in 2D/3D) -->
         <div id="frame-right-bar">
           <div class="layer-head">LAYERS</div>
-          <div class="layer-row" id="layer-bg" title="Background layer"><span>◉</span> Paper</div>
+          <div class="layer-row" id="layer-bg" title="Background layer"><span>◉</span> BG</div>
           <div class="layer-row" id="layer-sketch"><span>○</span> Sketch</div>
           <div class="layer-row" id="layer-color"><span>○</span> Color</div>
           <div class="layer-row" id="layer-shadow"><span>○</span> Shadow</div>
@@ -80,41 +80,41 @@
           <div class="bottom-left hud-only">
             <span id="hud-gauge-ring" aria-hidden="true">◐</span>
             <span id="hud-progress"><span id="hud-progress-label">Next</span><span id="hud-gauge-text">0/6</span></span>
-            <span id="hud-dim-label">0D</span>
+            <span id="hud-dim-label">0D · Dot</span>
             <span id="hud-key-cue"><kbd id="hud-key-cue-key">F</kbd><span id="hud-key-cue-label"></span></span>
           </div>
           <div class="bottom-center hud-only">
             <div id="hud-palette">
-              <button type="button" class="swatch" data-color="ink" data-label="Ink" aria-label="Ink 0" aria-pressed="false">
+              <button type="button" class="swatch" data-color="ink" data-label="Ink Black" aria-label="Ink Black, 0 drops" aria-pressed="false">
                 <span class="sw-shape">●</span><span class="sw-key">1</span><span class="sw-cnt">0</span>
               </button>
-              <button type="button" class="swatch" data-color="vermilion" data-label="Vermilion" aria-label="Vermilion 0" aria-pressed="false">
+              <button type="button" class="swatch" data-color="vermilion" data-label="Vermilion" aria-label="Vermilion, 0 drops" aria-pressed="false">
                 <span class="sw-shape">▲</span><span class="sw-key">2</span><span class="sw-cnt">0</span>
               </button>
-              <button type="button" class="swatch" data-color="cobalt" data-label="Cobalt" aria-label="Cobalt 0" aria-pressed="false">
+              <button type="button" class="swatch" data-color="cobalt" data-label="Cobalt" aria-label="Cobalt, 0 drops" aria-pressed="false">
                 <span class="sw-shape">■</span><span class="sw-key">3</span><span class="sw-cnt">0</span>
               </button>
-              <button type="button" class="swatch" data-color="ochre" data-label="Ochre" aria-label="Ochre 0" aria-pressed="false">
+              <button type="button" class="swatch" data-color="ochre" data-label="Ochre" aria-label="Ochre, 0 drops" aria-pressed="false">
                 <span class="sw-shape">★</span><span class="sw-key">4</span><span class="sw-cnt">0</span>
               </button>
-              <div id="hud-quill" class="stock-pill" title="Line scraps">
+              <div id="hud-quill" class="stock-pill" title="Line fragments">
                 <span>╱</span><span id="hud-quill-cnt">0</span>
               </div>
-              <div id="hud-faces" class="stock-pill" title="Paper faces">
+              <div id="hud-faces" class="stock-pill" title="Paper pieces">
                 <span>◆</span><span id="hud-faces-cnt">0</span>
               </div>
             </div>
             <div id="hud-shape-badge">△</div>
             <div id="hud-ai-tools">
-              <div class="ai-tool" data-tool="generate" title="5 · Summon a paper crane for 1 part"><span class="ai-cd"></span><span class="ai-key">5</span><span class="ai-name">Summon</span></div>
-              <div class="ai-tool" data-tool="texture" title="6 · Wash the floor with color. The first two washes raise a step."><span class="ai-cd"></span><span class="ai-key">6</span><span class="ai-name">Wash</span></div>
-              <div class="ai-tool" data-tool="voice" title="7 · Stun nearby enemies with a sound pulse"><span class="ai-cd"></span><span class="ai-key">7</span><span class="ai-name">Pulse</span></div>
+              <div class="ai-tool" data-tool="generate" title="5 · Generate — Spend 1 part to summon a paper crane"><span class="ai-cd"></span><span class="ai-key">5</span><span class="ai-name">Generate</span></div>
+              <div class="ai-tool" data-tool="texture" title="6 · Texture — Repaint the floor. The first two uses can each raise a step."><span class="ai-cd"></span><span class="ai-key">6</span><span class="ai-name">Texture</span></div>
+              <div class="ai-tool" data-tool="voice" title="7 · Sound Wave — Stun nearby enemies"><span class="ai-cd"></span><span class="ai-key">7</span><span class="ai-name">Sound Wave</span></div>
             </div>
             <div id="hud-prompt-bar"><span id="hud-prompt-fill"></span><span id="hud-prompt-text"></span><span id="hud-parts-wrap">◆<span id="hud-parts-cnt">0</span></span></div>
           </div>
           <div class="bottom-right hud-only">
             <span id="hud-hint"></span>
-            <button id="mute-btn" type="button" title="Mute (M)" aria-label="Mute" aria-pressed="false">♪</button>
+            <button id="mute-btn" type="button" title="Mute sound (M)" aria-label="Mute sound" aria-pressed="false">♪</button>
             <button id="pause-btn" type="button" title="Pause (Esc / P)" aria-label="Pause" aria-controls="pause-overlay">Ⅱ</button>
           </div>
         </div>
@@ -131,8 +131,8 @@
       <!-- Pause Overlay -->
       <div id="gl-lost-overlay" class="hidden" role="status">
         <div class="pause-card">
-          <div class="pause-title">Restoring the canvas</div>
-          <div class="pause-sub">Play will resume when the graphics return or the simpler view is ready. Press R to restart.</div>
+          <div class="pause-title">Restoring the canvas…</div>
+          <div class="pause-sub">Graphics connection lost. Play will resume when the canvas returns or a simpler view is ready. Press R to restart.</div>
         </div>
       </div>
       <div id="pause-overlay" class="hidden" role="dialog" aria-labelledby="pause-title">
@@ -146,9 +146,9 @@
       <!-- Result & Artwork Archive Overlay (§3.10) -->
       <div id="result-overlay" class="hidden" role="dialog" aria-labelledby="result-heading">
         <div class="result-card">
-          <h1 id="result-heading" tabindex="-1">You folded into 3D</h1>
+          <h1 id="result-heading" tabindex="-1">You became a solid</h1>
           <div id="result-archive-wrap">
-            <canvas id="archive-canvas" width="960" height="540"></canvas>
+            <canvas id="archive-canvas" role="img" aria-label="Artwork from this run" width="960" height="540"></canvas>
           </div>
           <div id="result-lineage" hidden></div>
           <div id="result-stats">
@@ -161,11 +161,11 @@
           <div id="result-augments"></div>
           <details id="augment-archive" hidden><summary>Archive</summary><div id="augment-archive-content"></div></details>
           <div id="result-actions">
-            <button id="btn-restart" type="button" disabled>Restart in 2s…</button>
-            <button id="btn-save-png" type="button">Save art as PNG</button>
+            <button id="btn-restart" type="button" disabled>Restart available in 2s</button>
+            <button id="btn-save-png" type="button">Enter · Save artwork as PNG</button>
           </div>
           <div id="result-credits">
-            DOTGEVO · Concept by ARK · Review and 3D by Athena · Design by Duri · Aldol Studio
+            DOTGEVO · Original concept by ARK · Review and 3D development by Athena · Game design by Duri · ALDOL Studio
           </div>
         </div>
       </div>

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<title>점점 · 접히는 첫 장</title>
+<title>DOTGEVO · The First Fold</title>
 <style>
 :root {
   --paper: #f4eddd;
@@ -62,7 +62,7 @@ h1 strong {
   font-family: Georgia, "Noto Serif CJK KR", "NanumMyeongjo", serif;
   font-size: clamp(37px, 5.6vw, 62px);
   line-height: 1.08;
-  letter-spacing: -.16em
+  letter-spacing: -.08em
 }
 
 h1 strong:after {
@@ -195,6 +195,7 @@ button.primary:hover {
   }
 
   header {
+    flex-wrap: wrap;
     align-items: end;
     margin-bottom: 13px
   }
@@ -229,6 +230,7 @@ button.primary:hover {
   }
 
   .controls {
+    flex-wrap: wrap;
     gap: 7px
   }
 
@@ -271,12 +273,12 @@ button.primary:hover {
 }
 </style>
 <main>
-<header><h1><strong>점점</strong> 접히는 첫 장</h1><div class="phases" aria-label="현재 차원"><span>입체</span><span>점</span><span>선</span><span>면</span></div></header>
-<section class="sheet" aria-label="첫 장면 연출 미리보기">
-<div class="surface"><canvas id="paper" tabindex="0" aria-label="종이 계단을 펼치고 방울을 모아 선을 이은 뒤 고리를 그리는 조작 화면" aria-describedby="hint keys"></canvas></div>
+<header><h1><strong>DOTGEVO</strong> · The First Fold</h1><div class="phases" aria-label="Current dimension"><span>Solid</span><span>Dot</span><span>Line</span><span>Plane</span></div></header>
+<section class="sheet" aria-label="Opening scene preview">
+<div class="surface"><canvas id="paper" tabindex="0" aria-label="Interactive canvas. Unfold the paper stairs, collect drops, connect the terminals, then draw a loop." aria-describedby="hint keys"></canvas></div>
 <div class="caption"><span id="hint" aria-live="polite"></span><span id="stage"></span></div>
 </section>
-<footer><div class="controls"><button class="primary" id="play">직접 펼치기</button><button id="auto" aria-pressed="false">자동으로 보기</button><button id="sound" aria-pressed="false">소리 켜기</button></div><p id="keys">터치·드래그 또는 방향키로 이동 · Space로 고리 시작</p></footer>
+<footer><div class="controls"><button class="primary" id="play">Unfold the page</button><button id="auto" aria-pressed="false">Watch it unfold</button><button id="sound" aria-pressed="false">Turn sound on</button></div><p id="keys">Drag or use the arrow keys to move · Press Space to start a loop</p></footer>
 </main>
 <script type="module">
 import { FirstFoldScene, phaseLabels } from './first-fold-scene.js';
@@ -332,11 +334,11 @@ function labelsForPhase() {
   const prompt = scene.instruction();
   if (hint.textContent !== prompt) hint.textContent = prompt;
   const label = phaseLabels[scene.phaseIndex];
-  const tag = scene.phase === 'result' ? '작품 완성' : label + '의 장면';
+  const tag = scene.phase === 'result' ? 'Artwork complete' : `${label} stage`;
   if (stage.textContent !== tag) stage.textContent = tag;
   labels.forEach(n => n.classList.toggle('on', n.textContent === label));
-  play.textContent = scene.phase === 'ready' ? '직접 펼치기' : '다시 펼치기';
-  auto.textContent = scene.demo && scene.phase !== 'result' ? '직접 조작으로' : '자동으로 보기';
+  play.textContent = scene.phase === 'ready' ? 'Unfold the page' : 'Unfold again';
+  auto.textContent = scene.demo && scene.phase !== 'result' ? 'Take control' : 'Watch it unfold';
   auto.setAttribute('aria-pressed', String(scene.demo && scene.phase !== 'result'));
 }
 
@@ -392,9 +394,9 @@ sound.onclick = async () => {
     await audioCtx.resume();
     soundOn = !soundOn;
     foley('drop');
-    sound.textContent = soundOn ? '소리 끄기' : '소리 켜기';
+    sound.textContent = soundOn ? 'Turn sound off' : 'Turn sound on';
     sound.setAttribute('aria-pressed', String(soundOn));
-  } catch { sound.textContent = '소리 사용 불가';
+  } catch { sound.textContent = 'Sound unavailable';
     sound.disabled = true; }
 };
 const directions = { ArrowRight: [1, 0], KeyD: [1, 0], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowDown: [0, 1], KeyS: [
