@@ -64,6 +64,32 @@ Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`
 - If the same bot never sidesteps an outlined wad, all three routes still take the third diamond with ink 3, but only one of three finishes (the other two die at 7/9 to `turret_1` / `turret_2` wads while standing on diamonds).
 - **Open point**: a player who stands on the south-east edge of the first diamond is inside `star_1`'s chase radius. Arriving promptly there is still fine (F tag at 2.3s, star arrives ~3.6s), but arriving 2s late means one hit at ~4.0s before any glider is in hand (the run still finishes, ink 2). No enemy timing was changed in this pass.
 
+### Desk, ink edges, lamp and the last dot (Duri's four visual proposals, 2026-12-07)
+
+The 3D stage now matches the pop-up-book key art. Nothing here changes a rule, a hitbox or a timer.
+
+- **Paper desk + unfolding sketch** (`src/desk3d.js`): the dark void is a warm paper desk. On it, in ink and pencil:
+  the sheet's grid running on past its edges and fading out, the dashed outline of where the right third lay before
+  it folded up, glue tabs, two dimension lines, and unfolding diagrams of a cube, pyramid, tetrahedron, octahedron
+  and stair. An edge two cells share is a dashed fold, a free edge is a solid cut. All of it is one line mesh. It lies
+  outside the sheet, so the top-down first frame of the fold is pixel-identical to before.
+- **Ink edges + paper props**: stair edges are thin ink beams (`EDGE_HW`, 0.016 wide) instead of 1px GL lines, so
+  they keep the weight of the 2D ink line on any display. Five triangular braces hold the plateau up and six small
+  pagodas stand on the desk, all in one mesh. They stand up when the fold completes, are never on the sheet and are
+  never collided with.
+- **Grain + low slanted lamp**: paper speckle and fibres are added to the grain and grid-paper textures. The lamp
+  comes from behind-left at about 39° (`P3_LAMP_POS`, `P3_LAMP_TARGET`, `P3_LAMP`) and the fill is a sky/desk-bounce
+  hemisphere (`P3_AMBIENT`), so tops, left faces and front faces get three different tones and every upper stair
+  throws a shadow on the tread below it. The desk itself has no texture: it fills more than half the screen and a
+  grain there cost more in software WebGL than everything else in this change together.
+- **The last dot**: a turning vermilion paper diamond (`P3_GOAL_SIZE`, `P3_GOAL_SPIN`) instead of a flat disc.
+  Under it a dashed ring with a diamond mark lies on whatever surface is below (floor, plateau, stair, bridge or a
+  popped block; `P3_GOAL_RING_R`), and a dashed plumb line joins the two, so the height reads from the ground.
+  The catch radius `P3_GOAL_R` is unchanged.
+- **Cost**: +6 draw calls (51 → 57 with every stair up and no parts; the GDD budget is 60) and 1,908 → 3,216
+  triangles. In headless software WebGL at 1400×788 a frame took about 57ms before and 66ms after (+16%, average
+  of four alternating runs). Frame rate on a real GPU has not been measured.
+
 ## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
 
 - **Time caps**: 0D ends at 30s and 1D at 28s if the gauge is not full (`P0_TIME_CAP_S`, `P1_TIME_CAP_S`). An `[알림]` notice shows once and `track('time_cap')` fires. A capped 0D leaves the field drops behind; a capped 1D gives no circuit quill. The 1D cap still applies when the circuit is on stage.

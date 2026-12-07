@@ -430,6 +430,13 @@
       }
     ],
     "P3_GOAL_Y": 3.9,
+    "P3_GOAL_SIZE": 0.3,
+    "P3_GOAL_SPIN": 1.5,
+    "P3_GOAL_RING_R": 0.46,
+    "P3_AMBIENT": 2.2,
+    "P3_LAMP": 1.6,
+    "P3_LAMP_POS": [-5.7, 8.4, -9.0],
+    "P3_LAMP_TARGET": [-0.5, 0, 0],
     "P3_DIAMOND_POP_DELAY_S": 0.8,
     "P3_DIAMOND_UNFOLD_S": 2.0,
     "P3_REFOLD_AT_STEPS": [
