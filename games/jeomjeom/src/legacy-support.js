@@ -14,10 +14,10 @@ export class LegacySupport {
   }
 
   update(stage, dt) {
-    this.cooldown -= dt;
+    if (this.cooldown > 0) this.cooldown -= dt;
     if (this.cooldown <= 0) {
       this.cooldown += PERIOD[this.shape];
-      this.activate(stage);
+      if (!this.activate(stage)) this.cooldown = 0;
     }
     const a = this.active;
     if (!a) return;
@@ -58,7 +58,7 @@ export class LegacySupport {
         y: p.y, dirX: p.faceX, dirZ: p.faceZ, charges: 3, pushed: new Set() };
     } else {
       const target = stage._nearestEnemy(p.x, p.y, p.z, Infinity);
-      if (!target) return;
+      if (!target) return false;
       if (this.shape === 'poly') {
         this.active = { age: 0, x: p.x, y: p.y + 1.1, z: p.z, angle: 0 };
       } else {
@@ -73,6 +73,7 @@ export class LegacySupport {
       }
     }
     stage.game.track('legacy_support', { shape: this.shape, timeMs: Math.round(stage.game.timeMs) });
+    return true;
   }
 
   touchesWall(x, y, z, radius) {
