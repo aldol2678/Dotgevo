@@ -31,6 +31,17 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 - **Lost WebGL context**: if the context is lost during the 3D stage the run pauses behind a notice instead of showing a blank stage. When the browser restores it the stage resumes; after `GL_RESTORE_WAIT_S` (3s) without it the run carries on in the Canvas2D stage with the same handoff. `track('gl_context_lost' | 'gl_context_restored' | 'gl_fallback')` records which happened.
 - **QA**: open with `?qa` and call `JeomJeom.debugSkipTo3D({ drops, loops })` to jump to the fold; `getDebugState().stage3d` and `getWorldEntities()` expose the 3D state. A loop is `[{x,y},...]` or the handoff outline form `[[x,y],...]`, optionally wrapped as `{ color, pts }`; anything else returns `{ ok:false, reason:'invalid_loop' }` and leaves the run untouched.
 
+### Legacy support troops as folded paper (GDD v1.4.1 §3.11.4 · §7.4)
+
+The rules of the three support troops are in `src/legacy-support.js` and are untouched here: when one comes, where it is, what it hits. `src/legacy-support3d.js` only shows that state. It reads `support.shape` and `support.active` every frame and never writes to them.
+
+- **What you see**: the troops are folded paper in the scene instead of a pencil outline on the 2D overlay, so the lamp shades them and stairs and the cliff can hide them. Planes (`triangle`) fold up over you during the warning and glide at a dashed ring with three chevrons on the ground at the target point. The rampart (`square`) is three plates; one folds back into the floor for every wad the rules count. The crane (`poly`) flaps after its target.
+- **Leaving**: when the rules drop a wall or a crane, it folds away over 0.35s (the wall sinks, the crane opens flat) instead of disappearing in one frame. This is display only; the rules have already let go of it.
+- **Cost**: one draw call while a troop is out (49 → 50 at the start of the stage), nothing while none is. Each troop is a single mesh whose pieces are written into one small vertex buffer per frame, and the planes' target mark is part of the planes' mesh. No crease lines. Shadows are off; `legacy.L3_SUPPORT_SHADOWS: true` in `balance.json` turns them on for one more draw call.
+- **Colour**: one dark paper for all three (`LEGACY_PAPER_HEX`, `#6A645A`). They carry no colour effect, so they do not take a part colour. Pure ink shaded to a flat black shape with no visible folds.
+- **Left in place**: `LegacySupport.draw()` (the overlay outline) is still in `legacy-support.js`; the WebGL stage no longer calls it. The Canvas2D fallback stage has no support troops, as before.
+- **QA**: `getDebugState().stage3d.support.showing` is the shape on screen (`null` when none). `python tests/legacy_support_view.py` runs all three in Chromium: the mesh follows the rules' position, a plate folds per soaked wad, at most one extra draw call, nothing drawn on the overlay.
+
 ### Stage length (60–90s target, GDD §7.4)
 
 The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_STEP_BOXES`):
@@ -161,6 +172,7 @@ python tests/augment_effects.py
 python tests/gameplay_full_run.py
 python tests/gameplay_zero_part_clear.py
 python tests/fold_legacy.py
+python tests/legacy_support_view.py
 python tests/release_runtime.py
 ```
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PALETTE, clamp } from './rng.js';
 import { AUGMENT } from './augments.js';
 import { LegacySupport } from './legacy-support.js';
+import { LegacySupportView, LEGACY_PAPER_HEX } from './legacy-support3d.js';
 import { FoldParts } from './fold-parts.js';
 import { drawPurifiedStamp, placePlatform, terrainFaces, validLegacy, PLATFORM_LIMIT, PLATFORM_RISE } from './legacy.js';
 import {
@@ -184,6 +185,9 @@ export class Stage3D {
     }
     this.matEnemy = new THREE.MeshLambertMaterial({ color: ENEMY_PAPER_HEX, map: this.grainTex, side: THREE.DoubleSide });
     this.matEnemyHot = new THREE.MeshLambertMaterial({ color: PALETTE.pencil, map: this.grainTex, side: THREE.DoubleSide });
+    // Legacy support troops: your side's dark paper, but light enough that the lamp still reads its folds
+    // (pure ink shades to a flat black blob, and they have no crease lines to spare a draw call on).
+    this.matLegacy = new THREE.MeshLambertMaterial({ color: LEGACY_PAPER_HEX, map: this.grainTex, side: THREE.DoubleSide });
     this.matStep = new THREE.MeshLambertMaterial({ color: '#FFFFFF', map: this.gridTex });
     this.matEyeInk = new THREE.MeshBasicMaterial({ color: PALETTE.ink, depthTest: false });
     this.matEyeEmber = new THREE.MeshBasicMaterial({ color: PALETTE.vermilion, depthTest: false });
@@ -506,6 +510,11 @@ export class Stage3D {
     this.platformBatch.frustumCulled = false;
     this.platformBatch.receiveShadow = true;
     this.scene.add(this.platformBatch);
+
+    // Legacy support troops as folded paper (§3.11.4): one mesh each, shown from the rules' state in legacy-support.js.
+    this.supportView = new LegacySupportView(this.scene, this.matLegacy, {
+      shadows: this.game.balance.legacy?.L3_SUPPORT_SHADOWS === true,
+    });
     this._buildGuides();
   }
 
@@ -652,6 +661,7 @@ export class Stage3D {
     this.faceLifts = [];
     this.platforms = [];
     this.support = null;
+    this.supportView.hide();
     this.platformFaces = [];
     this.platformBatch.visible = false;
     this.platformsUp = 0;
@@ -1628,7 +1638,6 @@ export class Stage3D {
    */
   renderOverlay(ctx) {
     if (this.phase !== 'play') return;
-    this.support?.draw(ctx, this);
     const p = this.player;
     const t = this.t;
 
@@ -1947,7 +1956,7 @@ export class Stage3D {
     const p = this.player;
     return {
       phase: this.phase,
-      support: this.support ? { shape: this.support.shape, active: !!this.support.active } : null,
+      support: this.support ? { shape: this.support.shape, active: !!this.support.active, showing: this.supportView.showing } : null,
       purifiedPlatforms: this.platforms.map(p => ({ ...p, solid: this.phase === 'play' && this.platformsUp === 1 })),
       px: Number(p.x.toFixed(2)),
       py: Number(p.y.toFixed(2)),
@@ -2166,6 +2175,9 @@ export class Stage3D {
       this.crane.wingL.rotation.z = -flap;
       this.crane.group.scale.setScalar(Math.min(1, (this.b.AI_MESHY_SUMMON_S - c.t) * 5, c.t * 4 + 0.2) * 1.5);
     }
+
+    if (this.phase === 'play') this.supportView.sync(this.support, dt, t);
+    else this.supportView.hide();
 
     if (this.wave) {
       const k = this.wave.t / 0.55;
