@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { PALETTE, clamp } from './rng.js';
+import { AUGMENT } from './augments.js';
+import { LegacySupport } from './legacy-support.js';
+import { LegacySupportView, LEGACY_PAPER_HEX } from './legacy-support3d.js';
+import { FoldParts } from './fold-parts.js';
+import { drawPurifiedStamp, placePlatform, terrainFaces, validLegacy, PLATFORM_LIMIT, PLATFORM_RISE } from './legacy.js';
 import {
   paperHex,
   pyramidGeo,
@@ -116,30 +121,18 @@ function instancePaperFaces(scene, sources) {
 // Creases use the same ink across pieces of different shapes. Copy the visible line segments into one
 // buffer per ink, keeping the individual pieces' pose (including the articulated crane wings).
 function batchCreaseLines(scene, material, pieces) {
-  const permanent = pieces.flatMap(piece => piece.children.filter(child => child.isLineSegments));
+  const lines = pieces.flatMap(piece => piece.children.filter(child => child.isLineSegments));
   const batch = new THREE.LineSegments(new THREE.BufferGeometry(), material);
   batch.frustumCulled = false;
   batch.visible = false;
   scene.add(batch);
   const vertex = new THREE.Vector3();
-  let lines;
-  let position;
+  const capacity = lines.reduce((sum, line) => sum + line.geometry.attributes.position.count, 0);
+  const position = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  batch.geometry.setAttribute('position', position);
+  for (const line of lines) line.layers.disableAll();
 
-  // The fold temporarily adds the outlines drawn by the player. Reuse the GPU buffer across runs.
-  function setFoldLines(foldLines) {
-    lines = permanent.concat(foldLines.filter(line => line.material === material));
-    const capacity = lines.reduce((sum, line) => sum + line.geometry.attributes.position.count, 0);
-    if (capacity > (position?.count || 0)) {
-      batch.geometry.dispose();
-      batch.geometry = new THREE.BufferGeometry();
-      position = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
-      batch.geometry.setAttribute('position', position);
-    }
-    for (const line of lines) line.layers.disableAll();
-    batch.visible = false;
-  }
-
-  function sync() {
+  return () => {
     let count = 0;
     for (const line of lines) {
       let object = line;
@@ -155,9 +148,7 @@ function batchCreaseLines(scene, material, pieces) {
     batch.geometry.setDrawRange(0, count);
     batch.visible = count > 0;
     if (count) position.needsUpdate = true;
-  }
-  setFoldLines([]);
-  return { setFoldLines, sync };
+  };
 }
 
 // The sheet lies on a warm paper desk (GDD §2.4.4), a shade deeper than the sheet so the sheet's edge still reads.
@@ -270,6 +261,9 @@ export class Stage3D {
     }
     this.matEnemy = new THREE.MeshLambertMaterial({ color: ENEMY_PAPER_HEX, map: this.grainTex, side: THREE.DoubleSide });
     this.matEnemyHot = new THREE.MeshLambertMaterial({ color: PALETTE.pencil, map: this.grainTex, side: THREE.DoubleSide });
+    // Legacy support troops: your side's dark paper, but light enough that the lamp still reads its folds
+    // (pure ink shades to a flat black blob, and they have no crease lines to spare a draw call on).
+    this.matLegacy = new THREE.MeshLambertMaterial({ color: LEGACY_PAPER_HEX, map: this.grainTex, side: THREE.DoubleSide });
     this.matStep = new THREE.MeshLambertMaterial({ color: '#FFFFFF', map: this.gridTex });
     this.matInk = new THREE.MeshBasicMaterial({ color: PALETTE.ink });
     this.matInkLine = new THREE.LineBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.75 });
@@ -533,14 +527,13 @@ export class Stage3D {
     this.scene.add(this.playerGroup);
 
     // Shield plates orbiting the player + the next glider riding on its shoulder.
-    this.shieldMeshes = [];
-    const sGeo = shieldGeo();
-    for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(sGeo, this.paperMats.ink);
-      m.visible = false;
-      this.scene.add(m);
-      this.shieldMeshes.push(m);
-    }
+    this.shieldRing = new THREE.InstancedMesh(shieldGeo(), new THREE.MeshLambertMaterial({
+      color: '#FFFFFF', map: this.grainTex, side: THREE.DoubleSide,
+    }), 6);
+    this.shieldRing.frustumCulled = false;
+    this.shieldRing.count = 0;
+    this.shieldRing.visible = false;
+    this.scene.add(this.shieldRing);
     this.gliderGeo = gliderGeo();
     this.nextGliderMesh = new THREE.Mesh(this.gliderGeo, this.paperMats.ink);
     this.nextGliderMesh.scale.setScalar(0.55);
@@ -626,22 +619,32 @@ export class Stage3D {
     this.scene.add(this.waveMesh);
 
     this.faceLifts = [];
+    const tile = new THREE.BoxGeometry(1, 1, 1);
+    tile.translate(0, 0.5, 0);
+    this.platformBatch = new THREE.InstancedMesh(tile,
+      new THREE.MeshLambertMaterial({ color: '#FFFFFF', map: this.grainTex }), PLATFORM_LIMIT);
+    this.platformBatch.frustumCulled = false;
+    this.platformBatch.receiveShadow = true;
+    this.scene.add(this.platformBatch);
+
+    // Legacy support troops as folded paper (§3.11.4): one mesh each, shown from the rules' state in legacy-support.js.
+    this.supportView = new LegacySupportView(this.scene, this.matLegacy, {
+      shadows: this.game.balance.legacy?.L3_SUPPORT_SHADOWS === true,
+    });
     this._buildGuides();
 
     const faceGroups = [
       this.enemies.filter(e => e.type === 'turret').map(e => e.mesh),
       this.enemies.filter(e => e.type === 'star').map(e => e.mesh),
-      this.shieldMeshes,
       [this.nextGliderMesh, ...this.shots.map(s => s.mesh)],
       this.blockPool.map(b => b.mesh),
       this.bullets.map(b => b.mesh),
     ];
     this.syncBatches = faceGroups.filter(group => group.length).map(group => instancePaperFaces(this.scene, group));
-    this.creaseBatches = [
+    this.syncBatches.push(
       batchCreaseLines(this.scene, this.matLineDark, this.enemies.map(e => e.mesh)),
       batchCreaseLines(this.scene, this.matLineLight, [...this.blockPool.map(b => b.mesh), ...this.crane.meshes]),
-    ];
-    this.syncBatches.push(...this.creaseBatches.map(batch => batch.sync));
+    );
   }
 
   /**
@@ -821,14 +824,19 @@ export class Stage3D {
       d.popDelay = undefined;
       d.mesh.visible = false;
     }
-    for (const f of this.faceLifts) {
-      this.scene.remove(f.mesh);
-      // The outline child owns its own EdgesGeometry; materials are shared and stay.
-      f.mesh.traverse((o) => {
-        if (o.geometry) o.geometry.dispose();
-      });
-    }
+    this.foldParts?.dispose();
+    this.foldParts = null;
     this.faceLifts = [];
+    this.platforms = [];
+    this.support = null;
+    this.supportView.hide();
+    this.platformFaces = [];
+    this.platformBatch.visible = false;
+    this.platformsUp = 0;
+    this.platformLanded = new Set();
+    this.stamped = false;
+    this.wideFirstStep = false;
+    this._setFirstStepWidth(1);
     this.washMesh.visible = false;
     this.waveMesh.visible = false;
     this.crane.group.visible = false;
@@ -837,7 +845,8 @@ export class Stage3D {
     this.deskProps.visible = false;
     this.playerGroup.visible = false;
     this.nextGliderMesh.visible = false;
-    for (const m of this.shieldMeshes) m.visible = false;
+    this.shieldRing.visible = false;
+    this.shieldRing.count = 0;
     this.lamp.color.set('#FFEFD8');
     this._applyFold(0);
   }
@@ -868,7 +877,20 @@ export class Stage3D {
       else if (f.tier === 'glider') this.gliders.push(part);
       else this.shields.push(part);
     }
+    if (validLegacy(state?.legacy)) {
+      this.support = new LegacySupport(state.legacy.dominantShape);
+    } else {
+      this.gliders.push({ id: 'legacy-1', color: 'none' }, { id: 'legacy-2', color: 'none' });
+    }
     this._buildFaceLifts(state?.collectedFaces || []);
+    this.platformFaces = terrainFaces(state);
+    this.platforms = this.platformFaces.map(face => placePlatform(face, this));
+    this.platformBatch.count = this.platforms.length;
+    this.platforms.forEach((p, i) => {
+      this.platformBatch.setColorAt(i, new THREE.Color(paperHex(p.color)).lerp(new THREE.Color('#F9F2DE'), 0.44));
+    });
+    if (this.platformBatch.instanceColor) this.platformBatch.instanceColor.needsUpdate = true;
+    this.wideFirstStep = !this.platforms.length && !!this.game.hasAugment?.('architect');
 
     this.imprint = { px: state?.eye?.x ?? this.W / 2, py: state?.eye?.y ?? this.H / 2 };
 
@@ -952,10 +974,57 @@ export class Stage3D {
     return out.set(this.Xc + this.cliffH * c + (d - this.cliffH), this.cliffH * s + lift, z);
   }
 
+  _setFirstStepWidth(multiplier) {
+    const first = this.steps[0], box = this.b.P3_STEP_BOXES[0];
+    if (!first) return;
+    const z = (box.z0 + box.z1) / 2;
+    const base = (box.z1 - box.z0) / 2;
+    const half = Math.min(base * multiplier, this.halfD - Math.abs(z));
+    first.z0 = z - half;
+    first.z1 = z + half;
+    first.mesh.scale.z = half / base;
+    this.stepLineKey = -1;
+  }
+
+  _raisePlatforms(progress) {
+    this.platformsUp = progress;
+    this.platformBatch.visible = progress > 0 && this.platforms.length > 0;
+    if (!this.platformBatch.visible) return;
+    if (!this.stamped) {
+      const ctx = this.snapCanvas.getContext('2d');
+      this.platformFaces.forEach((f, i) => {
+        if (f.outline?.length) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(68,60,50,0.35)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          f.outline.forEach(([x, y], n) => n ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawPurifiedStamp(ctx, f, i === 0 && this.game.hasAugment?.('purification'));
+      });
+      this.paperTex.needsUpdate = true;
+      this.stamped = true;
+    }
+    for (const [i, p] of this.platforms.entries()) {
+      this._m4.makeScale(p.x1 - p.x0, Math.max(0.001, progress * PLATFORM_RISE), p.z1 - p.z0)
+        .setPosition(p.x, p.base, p.z);
+      this.platformBatch.setMatrixAt(i, this._m4);
+    }
+    this.platformBatch.instanceMatrix.needsUpdate = true;
+  }
+
   _groundAt(x, z) {
     let h = x > this.Xc ? this.cliffH : 0;
     for (const s of this.steps) {
       if (isOnRaisedStep(s, x, z)) h = Math.max(h, s.top);
+    }
+    if (this.phase === 'play' && this.platformsUp === 1) {
+      for (const s of this.platforms) {
+        if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) h = Math.max(h, s.top);
+      }
     }
     const half = this.b.P3_BLOCK_SIZE / 2;
     for (const bl of this.blockPool) {
@@ -981,36 +1050,9 @@ export class Stage3D {
   // ---------------------------------------------------------------- intro (fold)
 
   _buildFaceLifts(faces) {
-    const foldLines = [];
-    faces.slice(0, 12).forEach((f, i) => {
-      let pts = Array.isArray(f.outline) && f.outline.length >= 3
-        ? f.outline.map((p) => ({ x: p[0], y: p[1] }))
-        : Array.isArray(f.points) && f.points.length >= 3 ? f.points : null;
-      const cx = f.pos?.x ?? this.W / 2;
-      const cy = f.pos?.y ?? this.H / 2;
-      if (!pts) {
-        const r = Math.sqrt((f.areaPx2 || 9000) / Math.PI);
-        pts = [0, 1, 2, 3].map((k) => ({ x: cx + Math.cos(k * 1.57) * r, y: cy + Math.sin(k * 1.57) * r }));
-      }
-      const shape = new THREE.Shape();
-      pts.forEach((p, k) => {
-        const sx = (p.x - cx) * this.U;
-        const sy = (p.y - cy) * this.U;
-        if (k === 0) shape.moveTo(sx, sy);
-        else shape.lineTo(sx, sy);
-      });
-      shape.closePath();
-      const geo = new THREE.ShapeGeometry(shape);
-      geo.rotateX(Math.PI / 2); // shape y → world z
-      const color = f.elementColor || 'none';
-      const mesh = new THREE.Mesh(geo, this.paperMats[color] || this.paperMats.none);
-      mesh.castShadow = true;
-      mesh.visible = false;
-      foldLines.push(addCreaseLines(mesh, color === 'none' ? this.matLineDark : this.matLineLight, 1));
-      this.scene.add(mesh);
-      this.faceLifts.push({ mesh, px: cx, py: cy, start: 0.04 * i, done: false, color, spin: (i % 2 ? 1 : -1) * (1.6 + (i % 3) * 0.5) });
-    });
-    for (const batch of this.creaseBatches) batch.setFoldLines(foldLines);
+    if (!faces.length) return;
+    this.foldParts = new FoldParts(faces, this);
+    this.faceLifts = this.foldParts.pieces;
   }
 
   _applyIntro(t) {
@@ -1093,6 +1135,9 @@ export class Stage3D {
       f.mesh.scale.set(fold, 1, Math.max(0.12, fold * fold));
     }
 
+    this.foldParts?.update();
+    this._raisePlatforms(rise);
+
     if (this.foldStepFired < 2 && t >= tC) {
       this.foldStepFired = 2;
       this.game.audio.playFold(2);
@@ -1126,6 +1171,17 @@ export class Stage3D {
         const p = this.player;
         p.x = this.b.P3_START.x;
         p.z = this.b.P3_START.z;
+        if (this.wideFirstStep) this._setFirstStepWidth(AUGMENT.architect.width);
+        else if (this.platformFaces.length && this.game.hasAugment?.('architect')) {
+          this.platforms[0] = placePlatform(this.platformFaces[0], this, AUGMENT.architect.width);
+          this._raisePlatforms(1);
+        }
+        if (this.game.hasAugment?.('reverberation')) {
+          const distance = e => Math.hypot(e.x - p.x, e.z - p.z);
+          const near = this.enemies.filter(e => e.alive && distance(e) <= this.b.P3_TURRET_RANGE)
+            .sort((a, b) => distance(a) - distance(b)).slice(0, AUGMENT.reverberation.maxEnemies);
+          for (const e of near) e.stun = AUGMENT.reverberation.stun;
+        }
         p.y = 0;
         p.vx = p.vy = p.vz = 0;
         p.onGround = true;
@@ -1169,6 +1225,7 @@ export class Stage3D {
     this._updateSteps(dt);
     this._updateShots(dt);
     this._updateEnemies(dt);
+    this.support?.update(this, dt);
     this._updateBullets(dt);
     this._updateCrane(dt);
     this._updateWave(dt);
@@ -1211,8 +1268,10 @@ export class Stage3D {
       p.faceX = ix;
       p.faceZ = iz;
     }
-    p.vx = approach(p.vx, ix * b.P3_SPEED, b.P3_ACCEL * dt);
-    p.vz = approach(p.vz, iz * b.P3_SPEED, b.P3_ACCEL * dt);
+    const wings = this.game.hasAugment?.('paper_wings');
+    const speed = b.P3_SPEED * (wings && !p.onGround ? AUGMENT.paper_wings.airSpeed : 1);
+    p.vx = approach(p.vx, ix * speed, b.P3_ACCEL * dt);
+    p.vz = approach(p.vz, iz * speed, b.P3_ACCEL * dt);
 
     const r = b.P3_BODY_R;
     const minX = -this.halfW + 0.3;
@@ -1240,7 +1299,7 @@ export class Stage3D {
     }
     if (input.spacePressed) {
       if (p.onGround || p.coyote > 0) {
-        p.vy = b.P3_JUMP_V;
+        p.vy = b.P3_JUMP_V * (wings ? AUGMENT.paper_wings.jumpSpeed : 1);
         p.onGround = false;
         p.coyote = 0;
         this.game.audio.playDash();
@@ -1260,6 +1319,12 @@ export class Stage3D {
         const firstStep = this.steps[0];
         if (firstStep && landingHeight === firstStep.top && isOnRaisedStep(firstStep, p.x, p.z)) {
           this.cue.jump = 'done';
+        }
+        const platform = this.platforms.find(s => landingHeight === s.top &&
+          p.x >= s.x0 && p.x <= s.x1 && p.z >= s.z0 && p.z <= s.z1);
+        if (platform && !this.platformLanded.has(platform.id)) {
+          this.platformLanded.add(platform.id);
+          this.game.track('purified_landing', { faceId: platform.id, x: p.x, y: p.y, z: p.z });
         }
         this.game.audio.playRollBeat();
       }
@@ -1473,6 +1538,8 @@ export class Stage3D {
     const s = this.toScreen(p.x, p.y + 0.36, p.z);
     const shielded = this.shields.length > 0;
     const ink = this.game.ink;
+    const defense = shielded ? 'shield' : this.game.nextAugmentDefense?.();
+    const restores = !defense && ink > 1 && this.game.canRestoreInk?.();
     this.hits += 1;
     // Recorded before the damage lands: the last ink cell ends the run inside damageEye().
     this.game.track('3d_hit', {
@@ -1483,9 +1550,9 @@ export class Stage3D {
       z: Number(p.z.toFixed(2)),
       stageMs: Math.round(this.playT * 1000),
       timeMs: Math.round(this.game.timeMs),
-      outcome: shielded ? 'shield' : 'ink',
+      outcome: defense || 'ink',
       inkBefore: ink,
-      inkAfter: shielded ? ink : Math.max(0, ink - 1),
+      inkAfter: defense || restores ? ink : Math.max(0, ink - 1),
       shieldsBefore: this.shields.length,
       shieldsAfter: this.shields.length - (shielded ? 1 : 0),
       diamondsTaken: this.diamondsTaken,
@@ -1539,11 +1606,12 @@ export class Stage3D {
         e.pop = Math.min(1, e.pop + dt * 3);
         continue;
       }
+      // Arrival protection already freezes enemies. Preserve the full echo stun once they can act.
+      if (this.playT < b.P3_GRACE_S) continue;
       if (e.stun > 0) {
         e.stun -= dt;
         continue;
       }
-      if (this.playT < b.P3_GRACE_S) continue; // nobody moves until you have landed and looked around
       if (e.type === 'turret') {
         e.timer -= dt;
         const far = Math.hypot(p.x - e.x, p.z - e.z) > b.P3_TURRET_RANGE;
@@ -1616,6 +1684,7 @@ export class Stage3D {
       bu.z += bu.vz * dt;
       bu.life -= dt;
       let dead = bu.life <= 0 || bu.y < this._groundAt(bu.x, bu.z) - 0.02;
+      if (!dead && this.support?.blockBullet(bu)) dead = true;
       if (!dead && Math.hypot(bu.x - p.x, bu.y - (p.y + 0.36), bu.z - p.z) <= this.b.P3_HURT_R) {
         this._hurtPlayer('turret_bullet', bu.src);
         dead = true;
@@ -2064,6 +2133,8 @@ export class Stage3D {
     const p = this.player;
     return {
       phase: this.phase,
+      support: this.support ? { shape: this.support.shape, active: !!this.support.active, showing: this.supportView.showing } : null,
+      purifiedPlatforms: this.platforms.map(p => ({ ...p, solid: this.phase === 'play' && this.platformsUp === 1 })),
       px: Number(p.x.toFixed(2)),
       py: Number(p.y.toFixed(2)),
       pz: Number(p.z.toFixed(2)),
@@ -2161,16 +2232,20 @@ export class Stage3D {
 
     // Parts riding with the player
     const showParts = this.phase === 'play' || this.phase === 'clear';
-    this.shieldMeshes.forEach((m, i) => {
-      const part = this.shields[i];
-      m.visible = showParts && !!part;
-      if (!m.visible) return;
-      const n = Math.min(this.shields.length, this.shieldMeshes.length);
-      const a = t * 1.7 + (i / n) * Math.PI * 2;
-      m.material = this.paperMats[part.color] || this.paperMats.none;
-      m.position.set(p.x + Math.cos(a) * 0.68, p.y + 0.42 + Math.sin(t * 3 + i) * 0.04, p.z + Math.sin(a) * 0.68);
-      m.rotation.y = -a + Math.PI / 2;
-    });
+    const plates = showParts ? Math.min(this.shields.length, this.shieldRing.instanceMatrix.count) : 0;
+    this.shieldRing.count = plates;
+    this.shieldRing.visible = plates > 0;
+    for (let i = 0; i < plates; i++) {
+      const a = t * 1.7 + (i / plates) * Math.PI * 2;
+      this._m4.makeRotationY(-a + Math.PI / 2);
+      this._m4.setPosition(p.x + Math.cos(a) * 0.68, p.y + 0.42 + Math.sin(t * 3 + i) * 0.04, p.z + Math.sin(a) * 0.68);
+      this.shieldRing.setMatrixAt(i, this._m4);
+      this.shieldRing.setColorAt(i, (this.paperMats[this.shields[i].color] || this.paperMats.none).color);
+    }
+    if (plates > 0) {
+      this.shieldRing.instanceMatrix.needsUpdate = true;
+      this.shieldRing.instanceColor.needsUpdate = true;
+    }
     const ng = this.gliders[0];
     this.nextGliderMesh.visible = showParts && !!ng;
     if (ng) {
@@ -2196,13 +2271,16 @@ export class Stage3D {
 
     let settled = 0;
     while (settled < this.steps.length && this.steps[settled].up >= 1) settled++;
-    this.settledSteps.visible = settled > 0;
-    this.settledSteps.geometry.setDrawRange(0, settled * 36); // 12 triangles per box
+    // The Architect card widens the first step. Draw its scaled mesh separately.
+    const firstBatched = this.wideFirstStep && settled > 0 ? 1 : 0;
+    this.settledSteps.visible = settled > firstBatched;
+    this.settledSteps.geometry.setDrawRange(firstBatched * 36, (settled - firstBatched) * 36);
     for (let i = 0; i < this.steps.length; i++) {
       const s = this.steps[i];
-      s.mesh.visible = i >= settled && s.up > 0.001;
+      s.mesh.visible = (i >= settled || i < firstBatched) && s.up > 0.001;
       s.mesh.scale.y = Math.max(0.001, s.h * easeOutBack(s.up));
     }
+
     this._syncStepLines();
 
     for (const e of this.enemies) {
@@ -2290,6 +2368,9 @@ export class Stage3D {
       this.crane.group.scale.setScalar(Math.min(1, (this.b.AI_MESHY_SUMMON_S - c.t) * 5, c.t * 4 + 0.2) * 1.5);
     }
 
+    if (this.phase === 'play') this.supportView.sync(this.support, dt, t);
+    else this.supportView.hide();
+
     if (this.wave) {
       const k = this.wave.t / 0.55;
       this.waveMesh.visible = true;
@@ -2304,6 +2385,6 @@ export class Stage3D {
     this._resize();
     for (const sync of this.syncBatches) sync();
     this.renderer.render(this.scene, this.camera);
-    if (this.phase === 'play') this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);
+    this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);
   }
 }

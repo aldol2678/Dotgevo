@@ -21,6 +21,8 @@ export class Stage0D {
     this.lastProgressAt = 0;
 
     // Dash state
+    this.dashUses = 0;
+    this.pullUses = 0;
     this.dashTimer = 0;
     this.dashCd = 0;
     this.dashDirX = 1;
@@ -63,6 +65,8 @@ export class Stage0D {
     this.stageFloor = 0;
     this.elapsed = 0;
     this.lastProgressAt = 0;
+    this.dashUses = 0;
+    this.pullUses = 0;
     this.dashTimer = 0;
     this.dashCd = 0;
     this.afterimages = [];
@@ -237,6 +241,11 @@ export class Stage0D {
     // Stage 2: Dash (Shift or short Left Click)
     if (this.stage >= 2 && this.dashCd <= 0 && this.dashTimer <= 0 &&
         (input.shiftPressed || input.mouseClickQuick)) {
+      this.dashUses++;
+      if (this.game.dashMarks) {
+        this.game.dashMarks.push({ x: this.x, y: this.y });
+        if (this.game.dashMarks.length > 8) this.game.dashMarks.shift();
+      }
       this.dashTimer = this.b.P0_DASH_S;
       this.dashCd = this.b.P0_DASH_CD;
       if (ix !== 0 || iy !== 0) {
@@ -263,6 +272,7 @@ export class Stage0D {
         this.game.eyeExprTimer = 0.1;
         if (this.magnetCharge >= this.b.P0_MAGNET_CHARGE) {
           this.magnetCharge = 0;
+          this.pullUses++;
           this.magnetActive = this.b.P0_MAGNET_S;
           this.magnetCd = this.b.P0_MAGNET_CD;
           this.game.audio.playMagnet();
@@ -438,9 +448,8 @@ export class Stage0D {
 
   _complete0D() {
     this.done = true;
-    // §3.5 & §3.9.1: auto-absorb remaining field drops into 1D ammo (up to P0_DROP_CAP)
+    // Uncollected drops scatter. Only ink the player picked up becomes ammunition.
     for (const d of this.drops) {
-      this.game.addDropToInventory(d.color, 1);
       this.game.particles.burst(d.x, d.y, 2, d.color, 120, 'dot', 0.35);
     }
     this.drops.length = 0;

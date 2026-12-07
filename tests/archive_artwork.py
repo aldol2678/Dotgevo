@@ -50,7 +50,7 @@ def render(page, kind):
         game.restart(true);
         game.seed = 7291;
         game.selectedColor = 'vermilion';
-        const counts = {empty:0, point:0, pencil:1, colored:5, single:1, purified:5};
+        const counts = {empty:0, point:0, pencil:1, colored:5, single:1, purified:5, graphics:5};
         const count = counts[kind];
         game.reachedDimension = count ? '2D' : '0D';
         game.dotPath = count ? [{x:25,y:25},{x:35,y:35}] : [];
@@ -67,6 +67,12 @@ def render(page, kind):
             // Older 3D payload: outlines carried in the handoff, with no optional legacy block.
             game.reachedDimension = '3D';
             game.lastHandoffState = {collectedFaces: faces};
+        } else if (kind === 'graphics') {
+            game.reachedDimension = '3D';
+            // One face also survives among the parts and as the first-face outline. Print it once.
+            game.lastHandoffState = {collectedFaces: [faces[0]], graphics: {
+                firstFace: faces[0], purifiedFaces: faces.map(f => ({...f, purified:true})),
+            }};
         } else game.collectedFaces = faces;
         game.facesTotal = faces.length;
         game.finishRun(kind === 'purified');
@@ -117,11 +123,11 @@ class ArchiveArtwork(TestCase):
             }""")
             self.assertEqual(marks, {'first': True, 'rejected': 'rejected', 'next': True,
                                      'marks': [True, False, True], 'saved': ['f1'], 'annotated': ['f1']})
-            scenarios = ('empty', 'point', 'pencil', 'colored', 'single', 'purified')
+            scenarios = ('empty', 'point', 'pencil', 'colored', 'single', 'purified', 'graphics')
             runs = {kind: render(page, kind) for kind in scenarios}
             for source, size in [('preview', [960, 540]), ('thumbnail', [480, 270]), ('png', [1920, 1080])]:
                 with self.subTest(source=source):
-                    blank, point, pencil, colored, single, purified = [runs[k][source] for k in scenarios]
+                    blank, point, pencil, colored, single, purified, graphics = [runs[k][source] for k in scenarios]
                     self.assertEqual(blank['size'], size)
                     self.assertEqual(blank['phantom'], pencil['phantom'], 'invented central face')
                     self.assertEqual(blank['dots'], pencil['dots'], 'invented dot trail')
@@ -135,6 +141,8 @@ class ArchiveArtwork(TestCase):
                     self.assertEqual(single['inside'], colored['inside'], 'single marked face lost its fill')
                     self.assertEqual(single['seals'], [True, False, False, False, False])
                     self.assertEqual(purified['seals'], [True] * 5, 'missing vermilion stamp')
+                    self.assertEqual(graphics['inside'], colored['inside'], 'duplicate first-face pigment')
+                    self.assertEqual(graphics['seals'], [True] * 5, 'lost a recorded face outside the parts')
             browser.close()
 
 

@@ -6,6 +6,7 @@ import {
   getElementHex,
   clamp,
 } from './rng.js';
+import { AUGMENT } from './augments.js';
 import { Circuit } from './circuit.js';
 
 function distToSegment(px, py, x1, y1, x2, y2) {
@@ -21,7 +22,20 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 export class Stage1D {
   constructor(game) {
     this.game = game;
-    this.b = game.balance.d1;
+    const base = game.balance.d1;
+    const legacy = game.balance.legacy;
+    this.style = legacy?.LEGACY_ENABLED && ['blade', 'whip'].includes(game.style0D) ? game.style0D : null;
+    this.b = base;
+    if (this.style === 'blade') {
+      this.b = { ...base, P1_LENGTH: legacy.L1_BLADE_LENGTH, P1_THICKNESS: legacy.L1_BLADE_THICK,
+        P1_MOVE_SPEED: legacy.L1_BLADE_SPEED, P1_PIVOT_DPS: legacy.L1_BLADE_PIVOT,
+        P1_CIRCUIT_TOUCH_R: Math.max(0, base.P1_CIRCUIT_TOUCH_R + legacy.L1_BLADE_CIRCUIT_TOUCH) };
+    } else if (this.style === 'whip') {
+      this.b = { ...base, P1_LENGTH: legacy.L1_WHIP_LENGTH, P1_THICKNESS: legacy.L1_WHIP_THICK,
+        P1_MOVE_SPEED: legacy.L1_WHIP_SPEED, P1_PIVOT_DPS: legacy.L1_WHIP_PIVOT,
+        P1_CIRCUIT_TOUCH_R: base.P1_CIRCUIT_TOUCH_R + legacy.L1_WHIP_CIRCUIT_TOUCH,
+        P1_CIRCUIT_SEQ_S: legacy.L1_WHIP_CIRCUIT_SEQ_S, P1_QUILL_PER_CIRCUIT: legacy.L1_WHIP_QUILL_PER_CIRCUIT };
+    }
     this.W = game.balance.common.WORLD_W;
     this.H = game.balance.common.WORLD_H;
 
@@ -35,6 +49,12 @@ export class Stage1D {
     this.vx = 0;
     this.vy = 0;
     this.angle = 0; // rad, forward muzzle is +angle
+    this.tailBend = 0;
+    this.boostLeft = 0;
+    this.smudgeLeft = 0;
+    this.returnDropCd = 0;
+    this.pads = this.style ? (this.game.dashMarks || [])
+      .slice(-this.game.balance.legacy.L0_ACCEL_PAD_COUNT).map(mark => ({ ...mark, cooldown: 0 })) : [];
 
     // Pivot axis state: -1 = tail end, 0 = center, +1 = head end
     this.pivotTarget = 0;
@@ -53,6 +73,8 @@ export class Stage1D {
     this.verticesPinned = 0;
     this.cutsCount = 0;
     this.shotsFired = 0;
+    this.echo = null;
+    this.echoCooldown = 0;
 
     // Elastic launch: `pull` seconds of Space held, then `launchTimer` seconds of flight.
     this.pull = 0;
@@ -176,19 +198,42 @@ export class Stage1D {
   }
 
   getEndpoints() {
-    const ca = Math.cos(this.angle);
-    const sa = Math.sin(this.angle);
     return {
-      x1: this.x - ca * this.halfLen,
-      y1: this.y - sa * this.halfLen,
-      x2: this.x + ca * this.halfLen,
-      y2: this.y + sa * this.halfLen,
+      x1: this.x - Math.cos(this.angle + this.tailBend) * this.halfLen,
+      y1: this.y - Math.sin(this.angle + this.tailBend) * this.halfLen,
+      x2: this.x + Math.cos(this.angle) * this.halfLen,
+      y2: this.y + Math.sin(this.angle) * this.halfLen,
     };
   }
 
   /** The body as segments, for anything that tests contact with it. */
   getSegments() {
-    return [this.getEndpoints()];
+    const ends = this.getEndpoints();
+    if (this.style !== 'whip') return [ends];
+    return [
+      { x1: ends.x1, y1: ends.y1, x2: this.x, y2: this.y },
+      { x1: this.x, y1: this.y, x2: ends.x2, y2: ends.y2 },
+    ];
+  }
+
+  _terrainSpeed(dt) {
+    if (!this.style) return 1;
+    const b = this.game.balance.legacy;
+    this.boostLeft = Math.max(0, this.boostLeft - dt);
+    this.smudgeLeft = Math.max(0, this.smudgeLeft - dt);
+    for (const pad of this.pads) {
+      pad.cooldown = Math.max(0, pad.cooldown - dt);
+      if (pad.cooldown === 0 && Math.abs(this.x - pad.x) <= b.L0_ACCEL_PAD_W / 2 &&
+          Math.abs(this.y - pad.y) <= b.L0_ACCEL_PAD_H / 2) {
+        this.boostLeft = b.L0_ACCEL_PAD_S;
+        pad.cooldown = b.L0_ACCEL_PAD_CD;
+      }
+    }
+    const smudges = this.game.legacyMarks?.smudges || [];
+    if (smudges.some(mark => Math.hypot(this.x - mark.x, this.y - mark.y) <= 16)) {
+      this.smudgeLeft = b.L0_SMUDGE_SLOW_S;
+    }
+    return (this.boostLeft > 0 ? b.L0_ACCEL_PAD_BOOST : 1) * (this.smudgeLeft > 0 ? b.L0_SMUDGE_SLOW : 1);
   }
 
   _addGauge(amount) {
@@ -228,6 +273,7 @@ export class Stage1D {
   update(dt, input) {
     if (this.done) return;
     this.elapsed += dt;
+    this.returnDropCd = Math.max(0, this.returnDropCd - dt);
     if (this.shotCd > 0) this.shotCd = Math.max(0, this.shotCd - dt);
     if (this.quillCd > 0) this.quillCd = Math.max(0, this.quillCd - dt);
     if (this.muzzleWarnTimer > 0) this.muzzleWarnTimer = Math.max(0, this.muzzleWarnTimer - dt);
@@ -251,9 +297,11 @@ export class Stage1D {
       iy /= l;
     }
     // An anchor holds the body in place; pulling back for a launch slows it.
-    const moveMul = this.latch ? 0 : charging ? this.b.P1_PULL_MOVE_MUL : 1;
-    const targetVx = ix * this.b.P1_MOVE_SPEED * moveMul;
-    const targetVy = iy * this.b.P1_MOVE_SPEED * moveMul;
+    const terrainSpeed = this._terrainSpeed(dt);
+    const moveMul = this.latch ? 0 : (charging ? this.b.P1_PULL_MOVE_MUL : 1) * terrainSpeed;
+    const moveSpeed = this.b.P1_MOVE_SPEED * (this.game.hasAugment?.('velocity') ? AUGMENT.velocity.move1d : 1);
+    const targetVx = ix * moveSpeed * moveMul;
+    const targetVy = iy * moveSpeed * moveMul;
     const blend = clamp(dt / this.b.P1_INERTIA_S, 0, 1);
     this.vx += (targetVx - this.vx) * blend;
     this.vy += (targetVy - this.vy) * blend;
@@ -274,6 +322,16 @@ export class Stage1D {
       this.pivotTarget = 0;
     }
 
+    if (this.style === 'whip' && !this.latch) {
+      const legacy = this.game.balance.legacy;
+      const limit = legacy.L1_WHIP_CURVE_MAX_DEG * Math.PI / 180;
+      const lag = legacy.L1_WHIP_CURVE_LAG_S;
+      // The trailing half follows sideways motion and lags behind a pivot, within the same 35° arc.
+      const sideways = iy * Math.cos(this.angle) - ix * Math.sin(this.angle);
+      const target = clamp(sideways * limit - (dAngle / dt) * lag, -limit, limit);
+      this.tailBend += (target - this.tailBend) * (1 - Math.exp(-dt / lag));
+    }
+
     // Smooth axis swap (0.15s)
     const swapRate = dt / this.b.P1_AXIS_SWAP_S;
     if (this.pivotPos < this.pivotTarget) this.pivotPos = Math.min(this.pivotTarget, this.pivotPos + swapRate * 2);
@@ -283,11 +341,12 @@ export class Stage1D {
     if (Math.abs(dAngle) > 0.00001) {
       const pivotOffset = this.latch ? this.latch.along : this.pivotPos * this.halfLen * 0.75;
       if (this.latch) this.latch.turned += Math.abs(dAngle);
-      const px = this.x + Math.cos(this.angle) * pivotOffset;
-      const py = this.y + Math.sin(this.angle) * pivotOffset;
+      const pivotAngle = this.angle + (pivotOffset < 0 ? this.tailBend : 0);
+      const px = this.x + Math.cos(pivotAngle) * pivotOffset;
+      const py = this.y + Math.sin(pivotAngle) * pivotOffset;
       this.angle += dAngle;
-      this.x = px - Math.cos(this.angle) * pivotOffset;
-      this.y = py - Math.sin(this.angle) * pivotOffset;
+      this.x = px - Math.cos(pivotAngle + dAngle) * pivotOffset;
+      this.y = py - Math.sin(pivotAngle + dAngle) * pivotOffset;
 
       // Occasional ink drip from rotating tip (§3.6演出 포인트)
       if (Math.random() < dt * 4) {
@@ -317,6 +376,8 @@ export class Stage1D {
     }
 
     // Update projectiles, enemies, cuts, loose drops
+    this.echoCooldown = Math.max(0, this.echoCooldown - dt);
+    this._updateEcho(dt);
     this._updateBullets(dt);
     this._updateEnemiesAndCuts(dt, flyingThisStep);
     if (this.done) return;
@@ -573,7 +634,7 @@ export class Stage1D {
   }
 
   _updateEnemiesAndCuts(dt, launching) {
-    const ep = this.getEndpoints();
+    const segments = this.getSegments();
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -613,8 +674,8 @@ export class Stage1D {
 
       // Only the 6px center black eye is the hurtbox (§0.1); blades outside center cut enemies!
       const eyeDist = Math.hypot(e.x - this.x, e.y - this.y);
-      const segDist = distToSegment(e.x, e.y, ep.x1, ep.y1, ep.x2, ep.y2);
-      const touching = segDist <= e.r + this.b.P1_THICKNESS * 0.55;
+      const touching = segments.some(s =>
+        distToSegment(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= e.r + this.b.P1_THICKNESS * 0.55);
 
       if (e.type === 'anchor') {
         // An anchor grabs the line instead of being cut (§3.6). A launch cuts it, and it cannot hold a line that is already held.
@@ -622,9 +683,11 @@ export class Stage1D {
         if (launching || this.latch) {
           this._killEnemy(i, true);
         } else {
-          const ca = Math.cos(this.angle);
-          const sa = Math.sin(this.angle);
-          const along = clamp((e.x - this.x) * ca + (e.y - this.y) * sa, -this.halfLen, this.halfLen);
+          const dx = e.x - this.x;
+          const dy = e.y - this.y;
+          const ahead = dx * Math.cos(this.angle) + dy * Math.sin(this.angle);
+          const gripAngle = this.angle + (ahead < 0 ? this.tailBend : 0);
+          const along = clamp(dx * Math.cos(gripAngle) + dy * Math.sin(gripAngle), -this.halfLen, this.halfLen);
           this.latch = { anchor: e, t: 0, turned: 0, along };
           this.game.audio.playRollBeat();
           this.game.particles.burst(e.x, e.y, 5, 'pencil', 80, 'dot', 0.3);
@@ -649,6 +712,25 @@ export class Stage1D {
     }
   }
 
+  _updateEcho(dt) {
+    const echo = this.echo;
+    if (!echo) return;
+    if (!echo.hit) {
+      const index = this.enemies.findIndex(e => e.type === 'gear' &&
+        distToSegment(e.x, e.y, echo.x1, echo.y1, echo.x2, echo.y2) <= e.r + this.b.P1_THICKNESS * 0.55);
+      if (index !== -1) {
+        const target = this.enemies[index];
+        echo.hit = true;
+        target.hp -= 1;
+        target.hitFlash = AUGMENT.double_stroke.echoSeconds;
+        if (target.hp <= 0) this._killEnemy(index, false);
+        this.game.track('augment_effect', { id: 'double_stroke', dimension: '1D' });
+      }
+    }
+    echo.time -= dt;
+    if (echo.time <= 0) this.echo = null;
+  }
+
   _killEnemy(index, byCut) {
     const e = this.enemies[index];
     if (!e) return;
@@ -668,6 +750,12 @@ export class Stage1D {
       this.game.audio.playCut();
       const ep = this.getEndpoints();
       this.game.recordLineStroke(ep.x1, ep.y1, ep.x2, ep.y2, this.game.selectedColor);
+      if (this.echoCooldown === 0 && this.game.hasAugment?.('double_stroke')) {
+        const dx = Math.sin(this.angle) * this.b.P1_THICKNESS;
+        const dy = -Math.cos(this.angle) * this.b.P1_THICKNESS;
+        this.echo = { x1: ep.x1 + dx, y1: ep.y1 + dy, x2: ep.x2 + dx, y2: ep.y2 + dy, time: AUGMENT.double_stroke.echoSeconds, hit: false };
+        this.echoCooldown = AUGMENT.double_stroke.cooldown;
+      }
 
       // Quill drop on cut (cooldown 3.0s, §8.3)
       if (this.quillCd <= 0) {
@@ -676,7 +764,12 @@ export class Stage1D {
       }
 
       // Return 1~2 drops that magnetize back after 0.5s (§3.6)
-      const retCount = e.type === 'gear' ? this.b.P1_DROP_RETURN_MAX : this.b.P1_DROP_RETURN_MIN;
+      let retCount = e.type === 'gear' ? this.b.P1_DROP_RETURN_MAX : this.b.P1_DROP_RETURN_MIN;
+      if (this.style && e.type === 'gear') {
+        if (this.returnDropCd > 0) retCount = this.b.P1_DROP_RETURN_MIN;
+        else this.returnDropCd = this.style === 'blade'
+          ? this.game.balance.legacy.L1_BLADE_DROP_RETURN_CD : this.game.balance.legacy.L1_BASE_DROP_RETURN_CD;
+      }
       for (let k = 0; k < retCount; k++) {
         const a = this.game.rand() * Math.PI * 2;
         this.looseDrops.push({
@@ -730,7 +823,8 @@ export class Stage1D {
       d.x = clamp(d.x + d.vx * dt, 24, this.W - 24);
       d.y = clamp(d.y + d.vy * dt, 26, this.H - 28);
 
-      if (dist <= 24) {
+      const radius = 24 + (this.game.hasAugment?.('magnetism') ? AUGMENT.magnetism.pickup : 0);
+      if (dist <= radius) {
         this.looseDrops.splice(i, 1);
         this.game.collectInkDrop(d.color, this.x, this.y);
         this.dropsRecoveredIn1D++;
@@ -924,9 +1018,38 @@ export class Stage1D {
     }
     ctx.restore();
 
+    if (this.style) {
+      const b = this.game.balance.legacy;
+      ctx.save();
+      ctx.fillStyle = PALETTE.ink;
+      for (const mark of this.game.legacyMarks?.smudges || []) {
+        ctx.globalAlpha = 0.18;
+        ctx.beginPath();
+        ctx.ellipse(mark.x, mark.y, 16, 11, -0.3, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      for (const pad of this.pads) {
+        ctx.globalAlpha = pad.cooldown > 0 ? 0.13 : 0.42;
+        ctx.fillRect(pad.x - b.L0_ACCEL_PAD_W / 2, pad.y - b.L0_ACCEL_PAD_H / 2, b.L0_ACCEL_PAD_W, b.L0_ACCEL_PAD_H);
+      }
+      ctx.restore();
+    }
+
     // Loose ink drops returning to player
     for (const d of this.looseDrops) {
       drawDropShape(ctx, d.x, d.y, 4.5, d.color, 0.95);
+    }
+
+    if (this.echo) {
+      ctx.save();
+      ctx.strokeStyle = PALETTE.cobalt;
+      ctx.globalAlpha = this.echo.time / AUGMENT.double_stroke.echoSeconds;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(this.echo.x1, this.echo.y1);
+      ctx.lineTo(this.echo.x2, this.echo.y2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Ochre chain sparks
@@ -1027,6 +1150,7 @@ export class Stage1D {
           ctx.globalAlpha = 0.3 - g * 0.08;
           ctx.beginPath();
           ctx.moveTo(ep.x1 + ox, ep.y1 + oy);
+          ctx.lineTo(this.x + ox, this.y + oy);
           ctx.lineTo(ep.x2 + ox, ep.y2 + oy);
           ctx.stroke();
         }
@@ -1034,12 +1158,13 @@ export class Stage1D {
       }
       // Outer subtle ink bleed
       ctx.strokeStyle = 'rgba(20, 20, 20, 0.22)';
-      ctx.lineWidth = 15;
-      drawWobbleLine(ctx, ep.x1, ep.y1, ep.x2, ep.y2, 3, 1.3);
+      ctx.lineWidth = this.b.P1_THICKNESS + 5;
+      const body = this.getSegments();
+      for (const s of body) drawWobbleLine(ctx, s.x1, s.y1, s.x2, s.y2, 3, 1.3);
       // Core thick ink line
       ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 11;
-      drawWobbleLine(ctx, ep.x1, ep.y1, ep.x2, ep.y2, 7, 0.9);
+      ctx.lineWidth = this.b.P1_THICKNESS + (this.style ? 0 : 1);
+      for (const s of body) drawWobbleLine(ctx, s.x1, s.y1, s.x2, s.y2, 7, 0.9);
 
       // Pull gauge: the ring closes as Space is held
       if (this.pull > 0) {

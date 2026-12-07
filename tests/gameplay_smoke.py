@@ -69,7 +69,8 @@ class GameplaySmoke(TestCase):
                     visibleFaces = Math.max(visibleFaces, stage.faceLifts.filter(f => f.mesh.visible).length);
                 }
             }
-            stage.enter({ ...engine.lastHandoffState, collectedFaces: faces }, engine.foldSnapshot);
+            const legacy = {...engine.lastHandoffState.legacy, dominantShape: 'square'};
+            stage.enter({ ...engine.lastHandoffState, legacy, collectedFaces: faces }, engine.foldSnapshot);
             for (let i = 0; i < 240 && stage.phase === 'intro'; i++) stage.update(1 / 60, {});
             if (stage.phase !== 'play') throw Error('The fold did not reach play');
             const draw = () => {
@@ -86,16 +87,19 @@ class GameplaySmoke(TestCase):
             stage._throwGlider();
             const turrets = stage.enemies.filter(e => e.type === 'turret');
             for (const turret of turrets.slice(0, 2)) stage._fireBullet(turret);
+            stage.support.activate(stage);
+            stage._syncVisuals(1 / 60);
+            if (stage.supportView.showing !== 'square') throw Error('Missing support wall in the draw-call fixture');
             const encounter = draw();
             const visible = [
-                stage.shieldMeshes.filter(m => m.visible).length,
+                stage.shieldRing.count,
                 stage.shots.filter(s => s.active && s.mesh.visible).length,
                 stage.blockPool.filter(b => b.life > 0 && b.mesh.visible).length,
                 stage.bullets.filter(b => b.active && b.mesh.visible).length,
             ];
 
             // Exercise the pooled renderers at capacity, including a crane, retexture wash and wave.
-            while (stage.shields.length < stage.shieldMeshes.length) stage.shields.push({color: 'cobalt'});
+            while (stage.shields.length < stage.shieldRing.instanceMatrix.count) stage.shields.push({color: 'cobalt'});
             for (const shot of stage.shots) {
                 if (shot.active) continue;
                 stage.gliders.push({color: 'ink'});
@@ -131,8 +135,8 @@ class GameplaySmoke(TestCase):
         self.assertGreater(measured["encounter"], 0)
         self.assertLessEqual(measured["encounter"], 60)
         self.assertLessEqual(measured["peak"], 60)
-        print(f"3D draw calls: full fold {measured['foldPeak']}, mixed encounter {measured['encounter']}, "
-              f"full pools and tools peak {measured['peak']}.")
+        print(f"3D draw calls: full fold {measured['foldPeak']}, mixed encounter with support {measured['encounter']}, "
+              f"full pools, tools and support peak {measured['peak']}.")
 
     def test_first_input_pickup_and_throw(self):
         handler = partial(QuietHandler, directory=str(GAME))
@@ -155,7 +159,7 @@ class GameplaySmoke(TestCase):
             page.on("response", lambda res: errors.append(f"{res.status} {res.url}") if res.status >= 400 else None)
             try:
                 with page.expect_response(lambda res: res.url.endswith("/balance.json")) as loaded:
-                    page.goto(f"http://127.0.0.1:{server.server_port}/?qa")
+                    page.goto(f"http://127.0.0.1:{server.server_port}/?qa&augments=off")
                 self.assertTrue(loaded.value.ok)
                 balance = loaded.value.json()
                 page.wait_for_function(f"{STATE}?.mode === 'ready'")

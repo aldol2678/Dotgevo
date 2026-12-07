@@ -1,4 +1,5 @@
 import { PALETTE, getElementHex, clamp } from './rng.js';
+import { validLegacy } from './legacy.js';
 
 /**
  * 3D Placeholder Scene (§9.5: Rotating Cube + Vermilion Dot).
@@ -38,10 +39,15 @@ export class Stage3DPlaceholder {
     this.done = false;
   }
 
-  enter(handoffState) {
+  enter(handoffState, remainingParts) {
     this.handoff = handoffState;
     this.bodyColor = handoffState?.body?.elementColor || 'ink';
     this.parts = (handoffState?.collectedFaces || []).map((f) => ({ ...f }));
+    if (Array.isArray(remainingParts)) {
+      this.parts = remainingParts.map(part => ({ ...part, elementColor: part.elementColor || part.color }));
+    } else if (!validLegacy(handoffState?.legacy)) {
+      this.parts.push(...['legacy-1', 'legacy-2'].map(id => ({ id, tier: 'glider', elementColor: 'none' })));
+    }
     this.darts = [];
     this.px = -2.4;
     this.pz = 1.4;

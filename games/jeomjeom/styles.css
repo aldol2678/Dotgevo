@@ -121,12 +121,13 @@ html, body {
   bottom: 15%;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 100%;
+  width: max-content;
+  max-width: calc(100% - 12px);
   padding: 5px 2px;
   border: 0;
   background: transparent;
   color: #514a3f;
-  white-space: nowrap;
+  text-wrap: balance;
   font: 500 clamp(10px, 2.9vw, 15px)/1.3 var(--mono);
   cursor: pointer;
   pointer-events: auto;
@@ -1056,7 +1057,7 @@ html, body {
   #app[data-frame="blender"] #hud-prompt-bar { grid-area: 4 / 1 / 5 / -1; }
   #app[data-frame="blender"] #hud-hint { grid-area: 5 / 1 / 6 / -1; }
   /* The shell is translated for HUD breathing room, but modals still belong to the viewport. */
-  #app[data-state="playing"]:has(#result-overlay:not(.hidden), #pause-overlay:not(.hidden), #gl-lost-overlay:not(.hidden)) #stage-shell { transform: none; }
+  #app[data-state="playing"]:has(#result-overlay:not(.hidden), #pause-overlay:not(.hidden), #gl-lost-overlay:not(.hidden), #augment-dialog:not(.hidden)) #stage-shell { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ink-pip.lost, #hud-key-cue kbd, #frame-cursor, #stage-shell.jiggle { animation: none; }
@@ -1066,4 +1067,56 @@ html, body {
 #app[data-frame="blender"]:not([data-gl="on"]) :is(#hud-ai-tools, #hud-prompt-bar) { display: none; }
 @media (max-width: 360px) and (orientation: portrait) {
   #hud-combo { display: none; }
+}
+
+#augment-dialog {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: rgba(32, 28, 22, .52);
+  color: var(--ink);
+}
+.augment-panel { width: min(94%, 690px); padding: clamp(8px, 2vw, 23px); background: var(--paper); border: 2px solid var(--ink); }
+.augment-panel h2 { margin: 0 0 .6em; font: 700 clamp(16px, 2.5vw, 26px)/1.1 var(--sans); }
+#augment-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(4px, 1vw, 12px); }
+#augment-cards button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .35em;
+  background: var(--paper); border: 1px solid var(--pencil); padding: clamp(5px, 1.25vw, 15px);
+  font: 400 clamp(10px, 1.2vw, 14px)/1.24 var(--sans); color: var(--ink); text-align: left; cursor: pointer;
+}
+#augment-cards button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: -2px; background: var(--paper-shade); }
+#augment-cards .augment-mark { color: #953b25; font: 700 clamp(16px, 2.5vw, 27px)/1 var(--mono); }
+#augment-cards small { color: #51493d; font-size: .94em; }
+#augment-help { display: flex; justify-content: space-between; gap: .5em; margin: .8em 0 0; font: 500 clamp(9px, 1.1vw, 13px)/1.2 var(--mono); }
+#augment-countdown { white-space: nowrap; }
+#augment-stamps,#result-augments { display: flex; align-items: center; gap: .4em; }
+#augment-stamps span[data-current="true"] { color: #96371f; }
+#augment-stamps span[data-spent="true"] { text-decoration: line-through; opacity: .55; }
+#result-augments:empty { display: none; }
+#result-augments { flex-wrap: wrap; justify-content: center; font: 600 11px/1.2 var(--sans); }
+#result-augments span { border: 1px solid var(--frame-border); padding: 2px 5px; }
+#augment-archive { max-width: 100%; font: 400 12px/1.4 var(--sans); }
+#augment-archive summary { cursor: pointer; text-align: center; }
+#augment-archive-content { max-height: 6rem; overflow: auto; }
+#augment-archive-content p,#augment-archive-content ol { margin: .3em 0; }
+#result-overlay .result-card { max-height: 96%; overflow-y: auto; }
+
+@media (max-width: 620px) and (orientation: portrait) {
+  #augment-dialog { position: fixed; padding: 12px; place-items: safe center; }
+  .augment-panel { width: 100%; max-width: 450px; padding: 12px; }
+  #augment-cards { grid-template-columns: 1fr; gap: 7px; }
+  #augment-cards button {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+    padding: 7px 10px;
+    gap: 2px 6px;
+    font-size: 13px;
+  }
+  #augment-cards .augment-mark { grid-column: 1; grid-row: 1 / span 3; }
+  #augment-cards button > :not(.augment-mark) { grid-column: 2; }
+  #augment-help { font-size: 11px; }
 }

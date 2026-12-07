@@ -18,6 +18,13 @@ const noop = () => {};
 function makeFinishRunFake(t) {
   const showResultCalls = [];
   const fake = Object.create(GameEngine.prototype);
+  const oldDocument = globalThis.document;
+  globalThis.document = { getElementById: () => ({ replaceChildren: noop }) };
+  t.after(() => {
+    clearTimeout(fake.restartButtonTimeout);
+    if (oldDocument === undefined) delete globalThis.document;
+    else globalThis.document = oldDocument;
+  });
   Object.assign(fake, {
     mode: '2d',
     won: undefined,
@@ -30,7 +37,10 @@ function makeFinishRunFake(t) {
     collectedFaces: [{}, {}, {}],
     score: 1000,
     scoreBreakdown: { bonuses: 0 },
-    restartReadyAt: 0,
+    playStartedAt: null,
+    choice: { reset: noop },
+    augmentState: { picks: [] },
+    augmentsEnabled: false,
     audio: { setMusicLayer: noop },
     balance: {
       common: { RUN_PAR_S: 150, RESTART_DELAY_S: 2 },
@@ -40,11 +50,10 @@ function makeFinishRunFake(t) {
       showResult: (_engine, won) => { showResultCalls.push(won); },
     },
   });
-  t.after(() => clearTimeout(fake.restartButtonTimeout));
   return { fake, showResultCalls };
 }
 
-test('finishRun: second call in the same tick is ignored (M2 X1)', t => {
+test('finishRun: second call in the same tick is ignored (M2 X1)', (t) => {
   const { fake, showResultCalls } = makeFinishRunFake(t);
   // First call: lost run (lethal hit). bonus = 0 + 800 + 1900 + 900 = 3600.
   GameEngine.prototype.finishRun.call(fake, false);
@@ -58,7 +67,7 @@ test('finishRun: second call in the same tick is ignored (M2 X1)', t => {
   assert.deepEqual(showResultCalls, [false], 'result screen shown once');
 });
 
-test('finishRun: a single normal call still settles the run', t => {
+test('finishRun: a single normal call still settles the run', (t) => {
   const { fake, showResultCalls } = makeFinishRunFake(t);
   GameEngine.prototype.finishRun.call(fake, true);
 
@@ -75,6 +84,12 @@ function makeOn2DCompleteFake({ mode, glReady }) {
   Object.assign(fake, {
     mode,
     timeMs: 60000,
+    ink: 2,
+    augmentsEnabled: false,
+    choice: { active: false },
+    balance: { common: { EVOLVE_INPUT_LOCK_S: 0.15 } },
+    _render: noop,
+    buildHandoffSnapshot: () => ({}),
     time2dEndMs: undefined,
     completeness: 95,
     generation: 4,
@@ -112,4 +127,28 @@ test('on2DComplete: live 2D run still completes normally', () => {
   assert.equal(calls.finishRun, 1, 'live completion reaches finishRun once');
   assert.equal(fake.time2dEndMs, 60000);
   assert.equal(fake.generation, 5);
+});
+
+test('a delayed public handoff cannot reopen a result or credit the 3D bonus twice', (t) => {
+  const originalWindow = globalThis.window;
+  globalThis.window = { location: { search: '' } };
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  });
+  const { fake, showResultCalls } = makeFinishRunFake(t);
+  const snapshot = { schema: 'jeomjeom.handoff/v2', run: { runId: 'finished-run' } };
+  fake.mode = '3d';
+  fake.lastHandoffState = snapshot;
+  fake._exposeContract();
+  const api = window.JeomJeom;
+  const finish = { ok: true, scoreBonus: 123 };
+  assert.deepEqual(api.complete3D(finish), { ok: true });
+  const settledScore = fake.score;
+  assert.deepEqual(api.handoff(structuredClone(snapshot)), { ok: true });
+  assert.deepEqual(api.handoff({ ...snapshot, run: { runId: 'other' } }), { ok: false, reason: 'run_finished' });
+  assert.deepEqual(api.complete3D(finish), { ok: false, reason: 'not_in_3d' });
+  assert.equal(fake.mode, 'result');
+  assert.equal(fake.score, settledScore);
+  assert.deepEqual(showResultCalls, [true]);
 });

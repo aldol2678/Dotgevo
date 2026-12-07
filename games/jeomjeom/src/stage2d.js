@@ -1,5 +1,7 @@
+import { Eraser } from './eraser.js';
 import { LIFT_SECONDS, fitImprint, makeFlap, drawFlap } from './paper-motion.js';
 import { findCorners } from './shape.js';
+import { AUGMENT } from './augments.js';
 import {
   PALETTE,
   pickDropColor,
@@ -23,6 +25,23 @@ function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
     return { x: ax + t * rX, y: ay + t * rY };
   }
   return null;
+}
+
+// Reflect motion on the first crossed edge of an open trail or a closed paper face.
+function firstEdgeCrossing(from, to, points, closed) {
+  let nearest = null;
+  let distance = Infinity;
+  for (let i = closed ? 0 : 1; i < points.length; i++) {
+    const a = points[(i + points.length - 1) % points.length], b = points[i];
+    const hit = segIntersect(from.x, from.y, to.x, to.y, a.x, a.y, b.x, b.y);
+    if (!hit) continue;
+    const d = Math.hypot(hit.x - from.x, hit.y - from.y);
+    if (d >= distance) continue;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    nearest = { ...hit, nx: (b.y - a.y) / length, ny: (a.x - b.x) / length };
+    distance = d;
+  }
+  return nearest;
 }
 
 function polygonAreaAndCentroid(pts) {
@@ -59,6 +78,15 @@ function pointInPolygon(px, py, pts) {
   return inside;
 }
 
+function nearFaceEdge(x, y, pts, radius) {
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[j], b = pts[i];
+    const distance = distToWall(x, y, { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+    if (distance.dist <= radius) return true;
+  }
+  return false;
+}
+
 function simplifyPolygon(pts, maxVerts = 8) {
   if (pts.length <= maxVerts) return pts.map((p) => ({ x: p.x, y: p.y }));
   const step = pts.length / maxVerts;
@@ -78,6 +106,22 @@ function distToWall(px, py, w) {
   const cx = w.x1 + t * dx;
   const cy = w.y1 + t * dy;
   return { dist: Math.hypot(px - cx, py - cy), cx, cy };
+}
+
+// The enclosing face can be long or concave. Distance to its centre would miss objects at a tip.
+function nearestToOutline(objects, points, radius, limit) {
+  const candidates = [];
+  for (const object of objects) {
+    let distance = Infinity;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const a = points[j], b = points[i];
+      const hit = distToWall(object.x, object.y, { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      distance = Math.min(distance, hit.dist);
+    }
+    if (distance <= radius) candidates.push({ object, distance });
+  }
+  candidates.sort((a, b) => a.distance - b.distance);
+  return candidates.slice(0, limit).map((candidate) => candidate.object);
 }
 
 export class Stage2D {
@@ -148,6 +192,28 @@ export class Stage2D {
   }
 
   enter(startX, startY) {
+    const legacy = this.game.balance.legacy;
+    const style = legacy && legacy.LEGACY_ENABLED !== false ? this.game.style1D : null;
+    const spike = style === 'spike';
+    const ward = style === 'ward';
+    this.legacyStyle = style;
+    const lungeSpeed = spike ? legacy.L2_SPIKE_LUNGE_SPEED : this.b.P2_LUNGE_SPEED;
+    this.lungeSpeed = this.game.hasAugment?.('double_stroke')
+      ? Math.min(AUGMENT.double_stroke.maxThrustSpeed, lungeSpeed * AUGMENT.double_stroke.thrustSpeed)
+      : lungeSpeed;
+    this.lungeCooldown = spike ? legacy.L2_SPIKE_LUNGE_CD : this.b.P2_LUNGE_CD;
+    this.lungePierce = spike ? legacy.L2_SPIKE_LUNGE_PIERCE : 1;
+    this.wardUnlocked = !spike;
+    this.wardSeconds = ward ? legacy.L2_WARD_S : this.b.P2_WARD_S;
+    this.wardAbsorb = ward ? legacy.L2_WARD_ABSORB : this.b.P2_WARD_ABSORB;
+    this.wardAbsorbCobalt = ward ? legacy.L2_WARD_ABSORB_COBALT : this.b.P2_WARD_ABSORB_COBALT;
+    this.damageCompleteness = ward ? legacy.L2_WARD_HIT_COMPLETE : this.compB.COMPLETE_HIT;
+    this.moveMultiplier = this.game.hasAugment?.('velocity') ? AUGMENT.velocity.move2d : 1;
+    this.trailSeconds = this.game.hasAugment?.('long_memory') ? AUGMENT.long_memory.trailSeconds : this.b.P2_TRAIL_LIFE;
+    this.closeSnap = this.game.hasAugment?.('precision') ? AUGMENT.precision.snap : this.b.P2_CLOSE_SNAP;
+    this.cleanseAwarded = false;
+    this.reverberateReadyAt = 0;
+    this.reportedAugments = new Set();
     this.x = clamp(startX || this.W / 2, 120, this.W - 120);
     this.y = clamp(startY || this.H / 2, 120, this.H - 120);
     this.vx = 0;
@@ -169,6 +235,10 @@ export class Stage2D {
     this.trailLen = 0;
     this.closedPolys = [];
     this.firstFlap = null;
+    this.eraser = null;
+    this.enteredAtMs = this.game.timeMs;
+    this.lastAssistTip = null;
+    this.colorEffects = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
     const marks = this.game.legacyMarks;
     // Earlier dimensions let the eye travel farther into the margins. Leave enough room
     // to draw around a mark earned at the edge, without changing its recorded source.
@@ -219,6 +289,12 @@ export class Stage2D {
       x, y,
       color: pickDropColor(this.game.rand, this.game.balance.d0.P0_DROP_MIX),
     });
+  }
+
+  _reportPassiveAugment(id) {
+    if (this.reportedAugments.has(id)) return;
+    this.reportedAugments.add(id);
+    this.game.track('augment_effect', { id, stage: '2d' });
   }
 
   _spawnWatcher() {
@@ -274,15 +350,18 @@ export class Stage2D {
 
     // Gentle 2D completeness decay (§8.4: 0.2/s) without dropping below gen floor
     const genFloor = this.game.generation >= 4 ? 48 : this.game.generation >= 3 ? 24 : this.game.generation >= 2 ? 10 : 0;
-    if (this.game.completeness > genFloor && !this.redDotActive) {
+    if (this.game.completeness > genFloor && !this.redDotActive &&
+        (this.eraser || this.game.completeness < this.compB.BOSS_ENTER_COMPLETE)) {
       this.game.completeness = Math.max(genFloor, this.game.completeness - this.b.P2_DECAY * dt);
     }
 
     // Staggered 2D enemy spawns (§8.6)
-    if (this.watcherCount === 0 && this.elapsed >= 5) this._spawnWatcher();
-    if (this.watcherCount === 1 && this.elapsed >= 30) this._spawnWatcher();
-    if (this.enemies.filter((e) => e.type === 'gray').length < 3 && this.elapsed >= 15 && Math.random() < dt * 0.25) {
-      this._spawnGrayDot();
+    if (!this.eraser) {
+      if (this.watcherCount === 0 && this.elapsed >= 5) this._spawnWatcher();
+      if (this.watcherCount === 1 && this.elapsed >= 30) this._spawnWatcher();
+      if (this.enemies.filter((e) => e.type === 'gray').length < 3 && this.elapsed >= 15 && this.game.rand() < dt * 0.25) {
+        this._spawnGrayDot();
+      }
     }
 
     // Periodic drop replenishment
@@ -316,8 +395,9 @@ export class Stage2D {
     // Triangle Lunge: Space or Left Click (§3.7.3, §8.4)
     if (this.lungeCd <= 0 && this.lungeTimer <= 0 && (input.spacePressed || input.mousePressed)) {
       this.lungeTimer = this.b.P2_LUNGE_S;
-      this.lungeCd = this.b.P2_LUNGE_CD;
-      this.lungePierceLeft = 1;
+      this.lungeCd = this.lungeCooldown;
+      this.lungePierceLeft = this.lungePierce;
+      if (this.game.hasAugment?.('double_stroke')) this._reportPassiveAugment('double_stroke');
       if (input.mousePressed) {
         const dx = input.mouseX - this.x;
         const dy = input.mouseY - this.y;
@@ -346,15 +426,15 @@ export class Stage2D {
       this._doSlash();
     }
     // Q: Ward (1 quill, 3s absorbs 3 bullets / 6 if cobalt)
-    if (input.q && !this.ward && this.game.quills >= this.b.P2_WARD_COST) {
+    if (input.q && this.wardUnlocked && !this.ward && this.game.quills >= this.b.P2_WARD_COST) {
       if (this.game.spendQuills(this.b.P2_WARD_COST)) {
         this.game.traits.add('ward');
         this.ward = {
           x: this.x,
           y: this.y,
           r: 58,
-          life: this.b.P2_WARD_S,
-          absorbLeft: this.game.selectedColor === 'cobalt' ? this.b.P2_WARD_ABSORB_COBALT : this.b.P2_WARD_ABSORB,
+          life: this.wardSeconds,
+          absorbLeft: this.game.selectedColor === 'cobalt' ? this.wardAbsorbCobalt : this.wardAbsorb,
           color: this.game.selectedColor,
         };
         this.game.particles.ring(this.x, this.y, 58, this.game.selectedColor, 0.35);
@@ -374,13 +454,15 @@ export class Stage2D {
 
     if (this.lungeTimer > 0) {
       this.lungeTimer = Math.max(0, this.lungeTimer - dt);
-      this.vx = this.lungeDirX * this.b.P2_LUNGE_SPEED;
-      this.vy = this.lungeDirY * this.b.P2_LUNGE_SPEED;
+      this.vx = this.lungeDirX * this.lungeSpeed;
+      this.vy = this.lungeDirY * this.lungeSpeed;
       this.afterimages.push({ x: this.x, y: this.y, angle: this.angle, life: 0.18, maxLife: 0.18 });
       if (this.afterimages.length > 5) this.afterimages.shift();
     } else if (ix !== 0 || iy !== 0) {
-      this.vx = ix * this.b.P2_TRI_SPEED * weightMult;
-      this.vy = iy * this.b.P2_TRI_SPEED * weightMult;
+      const moveSpeed = this.b.P2_TRI_SPEED * weightMult * this.moveMultiplier;
+      this.vx = ix * moveSpeed;
+      this.vy = iy * moveSpeed;
+      if (this.moveMultiplier !== 1) this._reportPassiveAugment('velocity');
 
       // 3-beat rolling rotation (§3.7.1: P2_ROLL_DPS ~ 5.7 rad/s)
       const sign = ix >= 0 ? 1 : -1;
@@ -460,15 +542,25 @@ export class Stage2D {
     this._updateEnemies(dt);
     this._updateBullets(dt);
 
-    // Check Vermilion Dot activation & contact (§3.8)
-    if (!this.redDotActive && this.game.completeness >= this.b.P2_PROTOTYPE_RED_DOT_COMPLETE) {
-      this.redDotActive = true;
-      const rd = this.b.P2_RED_DOT_POS;
-      this.game.particles.ring(rd.x, rd.y, 120, 'vermilion', 0.65);
-      this.game.hud.queueToast('reddot', 'Reach the upper-right vermilion dot to enter 3D', this.game.timeMs / 1000, this.game.audio);
+    // A fatal bullet always ends this run, including on the chapter's final tick.
+    if (this.game.mode !== '2d') return;
+    if (this.game.facesTotal === 0 && !this.eraser &&
+        this.game.timeMs - this.enteredAtMs >= this.b.P2_AUTO_CLOSE_S * 1000) {
+      this._assistFirstFace();
     }
+    if (!this.eraser && (this.game.completeness >= this.compB.BOSS_ENTER_COMPLETE ||
+        this.game.timeMs >= this.compB.BOSS_ENTER_GRACE_S * 1000)) {
+      const by = this.game.completeness >= this.compB.BOSS_ENTER_COMPLETE ? 'completeness' : 'time';
+      this.game.completeness = Math.max(this.game.completeness, this.compB.BOSS_ENTER_COMPLETE);
+      this.eraser = new Eraser(this);
+      this.enemies.length = 0;
+      this.bullets.length = 0;
+      this.game.track('eraser_start', { by, timeMs: Math.round(this.game.timeMs) });
+    }
+    this.eraser?.update(dt, this);
+    if (this.game.mode !== '2d') return;
 
-    if (this.redDotActive) {
+    if (this.redDotActive && this.game.completeness >= this.b.P2_GEN5_COMPLETE) {
       const rd = this.b.P2_RED_DOT_POS;
       if (Math.hypot(this.x - rd.x, this.y - rd.y) <= this.b.P2_TRI_R + 18) {
         this.done = true;
@@ -487,10 +579,11 @@ export class Stage2D {
     for (let i = 0; i < this.trail.length; i++) {
       this.trail[i].age += dt;
     }
-    while (this.trail.length > 2 && this.trail[0].age > this.b.P2_TRAIL_LIFE) {
+    while (this.trail.length > 2 && this.trail[0].age > this.trailSeconds) {
       const p0 = this.trail.shift();
       this.trailLen = Math.max(0, this.trailLen - Math.hypot(this.trail[0].x - p0.x, this.trail[0].y - p0.y));
     }
+    if (this.trail.length > 2 && this.trail[0].age > this.b.P2_TRAIL_LIFE) this._reportPassiveAugment('long_memory');
 
     const last = this.trail[this.trail.length - 1];
     const stepDist = last ? Math.hypot(this.x - last.x, this.y - last.y) : 999;
@@ -525,9 +618,12 @@ export class Stage2D {
 
         // 2) Endpoint auto-snap within P2_CLOSE_SNAP (40px, §3.7.2 & §8.4)
         for (let i = 0; i < n - 5; i++) {
-          if (Math.hypot(newPt.x - this.trail[i].x, newPt.y - this.trail[i].y) <= this.b.P2_CLOSE_SNAP) {
+          const gap = Math.hypot(newPt.x - this.trail[i].x, newPt.y - this.trail[i].y);
+          if (gap <= this.closeSnap) {
             const loop = [...this.trail.slice(i), newPt];
-            if (this._tryCommitFace(loop, { closedBy: 'snap' })) {
+            const result = this._tryCommitFace(loop, { closedBy: 'snap' });
+            if (result) {
+              if (result === true && gap > this.b.P2_CLOSE_SNAP) this._reportPassiveAugment('precision');
               this.trail = [{ x: this.x, y: this.y, age: 0 }];
               this.trailLen = 0;
               return;
@@ -540,6 +636,19 @@ export class Stage2D {
     this.trail.push(newPt);
   }
 
+  _assistFirstFace() {
+    // Use the trail actually drawn. A stationary eye or a straight line has no area;
+    // keep the assist available until a later movement provides a real loop.
+    const tip = this.trail.at(-1);
+    if (this.trail.length < 3 || tip === this.lastAssistTip) return;
+    this.lastAssistTip = tip;
+    if (this._tryCommitFace(this.trail, { closedBy: 'auto' }) !== true) return;
+    this.trail = [{ x: this.x, y: this.y, age: 0 }];
+    this.trailLen = 0;
+    this.game.hud.showNotice('Your trail joined into a face', this.game.timeMs / 1000, this.game.audio, 'Assist');
+    this.game.track('first_face_assist', { closedBy: 'auto', timeMs: Math.round(this.game.timeMs) });
+  }
+
   _tryFarClose() {
     if (this.trail.length < 5) return false;
     // Find earliest trail point within P2_FARCLOSE_MAX (400px) that yields a valid face >= 4000px²
@@ -550,7 +659,9 @@ export class Stage2D {
         const loop = [...this.trail.slice(i), cur];
         const { area } = polygonAreaAndCentroid(loop);
         if (area >= this.b.P2_CLOSE_MIN) {
-          if (this._measureLoop(loop).newArea < this.b.P2_CLOSE_MIN) continue; // would only re-cover old faces
+          const heart = this.eraser?.heart;
+          const trace = heart?.traceOnly && this.eraser.exposed && pointInPolygon(heart.x, heart.y, loop);
+          if (!trace && this._measureLoop(loop).newArea < this.b.P2_CLOSE_MIN) continue;
           if (this.game.spendQuills(this.b.P2_FARCLOSE_COST)) {
             this._tryCommitFace(loop, { closedBy: 'quill' });
             this.trail = [{ x: this.x, y: this.y, age: 0 }];
@@ -593,10 +704,10 @@ export class Stage2D {
   }
 
   /** Closed area minus the part already covered by earlier faces (capped like the closed area). */
-  _measureLoop(loopPts) {
+  _measureLoop(loopPts, minimum = this.b.P2_CLOSE_MIN) {
     const { area, cx, cy } = polygonAreaAndCentroid(loopPts);
     const closedArea = Math.min(area, this.b.P2_CLOSE_MAX);
-    if (!this.b.P2_CLOSE_OVERLAP_EXCLUDE || area < this.b.P2_CLOSE_MIN) {
+    if (!this.b.P2_CLOSE_OVERLAP_EXCLUDE || area < minimum) {
       return { area, cx, cy, closedArea, newArea: closedArea, free: null };
     }
     const { free, inside } = this._freeCells(loopPts);
@@ -610,22 +721,30 @@ export class Stage2D {
    * Returns true when a face was closed, 'rejected' when the loop was big enough but mostly re-covers
    * earlier faces (no ink spent; the caller still clears the trail), false when it is not a loop at all.
    * `closedBy` is how the loop was shut: 'cross' (the trail crossed itself), 'snap' (its end came within
-   * P2_CLOSE_SNAP of an earlier point), 'quill' (far-close) or 'direct' (a ready-made loop, QA only).
+   * P2_CLOSE_SNAP of an earlier point), 'quill' (far-close), 'auto' (first-face assist) or 'direct' (QA polygon).
    */
   _tryCommitFace(loopPts, { closedBy = 'direct' } = {}) {
     if (loopPts.length < 3) return false;
+    if (closedBy === 'auto' && (this.game.facesTotal > 0 || this.eraser ||
+        this.game.timeMs - this.enteredAtMs < this.b.P2_AUTO_CLOSE_S * 1000)) return false;
     // Never commit a face from malformed points: a NaN area would poison score and completeness.
     for (const pt of loopPts) if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return false;
-    const { area, cx, cy, closedArea, newArea, free } = this._measureLoop(loopPts);
+    const minimum = closedBy === 'auto' ? this.b.P2_AUTO_CLOSE_MIN : this.b.P2_CLOSE_MIN;
+    const { area, cx, cy, closedArea, newArea, free } = this._measureLoop(loopPts, minimum);
     if (!Number.isFinite(area) || !Number.isFinite(cx) || !Number.isFinite(cy)) return false;
-    if (area < this.b.P2_CLOSE_MIN) return false;
-    if (newArea < this.b.P2_CLOSE_MIN) {
+    if (area < minimum) return false;
+    if (newArea < minimum) {
+      // On a saturated page the eraser carries its own blank heart. A successful trace
+      // consumes the trail only; the existing area's score, pigment and parts stay unchanged.
+      if (closedBy !== 'direct' && closedBy !== 'auto' && this.eraser?.heart.traceOnly && this._strikeHeart(loopPts, false)) return 'rejected';
       this.game.particles.burst(cx, cy, 6, 'pencil', 70, 'scrap', 0.3);
       this.game.particles.floatText(cx, cy - 10, 'Already filled', 'pencil', 0.8);
       return 'rejected';
     }
     if (free) for (const idx of free) this.closedMask[idx] = 1;
 
+    const purifiedMarks = this.legacyMarks.filter(mark => !mark.purified && pointInPolygon(mark.x, mark.y, loopPts));
+    const purified = purifiedMarks.length > 0;
     const effArea = closedArea;
     // Two separate things (§3.7.2): `simplePts` is the reduced outline that gets drawn and handed over,
     // `corners` is what the player actually drew. A snap close leaves a gap that is not a drawn edge.
@@ -650,13 +769,17 @@ export class Stage2D {
 
     // Score formula (§3.7.2 & §6.1): floor(area / 100) * 3 * multiplier
     this.game.addCombo(3);
-    const facePts = Math.round(Math.floor(effArea / 100) * 3 * this.game.multiplier);
+    const rawPoints = Math.floor(effArea / 100) * 3 * this.game.multiplier;
+    const basePoints = Math.round(rawPoints);
+    const facePts = Math.round(rawPoints * (purified ? this.b.PURIFY_SCORE_MULT : 1));
     this.game.score += facePts;
-    this.game.scoreBreakdown.faces += facePts;
+    this.game.scoreBreakdown.faces += basePoints;
+    this.game.scoreBreakdown.purified += facePts - basePoints;
     // Completeness follows the newly covered area: floor(6 + area/5,000), capped at 16 (§3.7.2, v1.2.2).
     const compGain = Math.min(
       this.compB.COMPLETE_PER_CLOSE_MAX,
-      Math.floor(this.compB.COMPLETE_PER_CLOSE_BASE + newArea / this.compB.COMPLETE_AREA_DIV),
+      Math.floor((this.compB.COMPLETE_PER_CLOSE_BASE + newArea / this.compB.COMPLETE_AREA_DIV) *
+        (purified ? this.b.PURIFY_COMPLETE_MULT : 1)),
     );
     this.game.completeness = clamp(this.game.completeness + compGain, 0, 100);
     this.game.addQuills(this.b.P2_QUILL_FROM_CLOSE);
@@ -664,10 +787,25 @@ export class Stage2D {
     this.game.facesTotal += 1;
     this.game.facesByColor[faceColor] = (this.game.facesByColor[faceColor] || 0) + 1;
     if (this.game.firstFaceCloseMs === null) {
+      this.game.firstFaceCloseMethod = closedBy;
       this.game.firstFaceCloseMs = this.game.timeMs;
       this.firstFlap = makeFlap(loopPts, faceColor);
       this.game.firstImprint = fitImprint(loopPts, faceColor);
       this.game.firstFaceOutline = measureFaceOutline(simplePts, faceColor);
+    }
+
+    if (purified) {
+      this.game.purifiedCount += purifiedMarks.length;
+      for (const mark of purifiedMarks) {
+        mark.purified = true;
+        mark.clearedAt = this.elapsed;
+        if (mark.kind === 'pin') {
+          this.game.ink = Math.min(this.game.balance.common.INK_MAX, this.game.ink + this.b.PURIFY_PIN_INK);
+        } else {
+          this.game.addDropToInventory(faceColor === 'none' ? 'ink' : faceColor, this.b.PURIFY_SMUDGE_DROPS);
+        }
+      }
+      this.game.particles.floatText(cx, cy - 21, 'Cleansed', 'vermilion', 0.9);
     }
 
     // Every 3 closed faces -> +1 Ink up to INK_MAX (§3.7.2)
@@ -693,16 +831,8 @@ export class Stage2D {
       outline: simplePts.map((p) => [Math.round(p.x), Math.round(p.y)]), // handoff/v2: ending-only
       points: simplePts, // kept for artwork archive rendering
     };
-    const enclosedMarks = this.legacyMarks.filter(mark =>
-      !mark.purified && pointInPolygon(mark.x, mark.y, loopPts));
-    if (enclosedMarks.length) {
-      faceRecord.purified = true;
-      this.game.purifiedArtworkFaces.push(faceRecord);
-      for (const mark of enclosedMarks) {
-        mark.purified = true;
-        mark.clearedAt = this.elapsed;
-      }
-    }
+    if (purified) faceRecord.purified = true;
+    this.game.recordLegacyFace?.(faceRecord);
     // Keep the 12 largest faces (ties: most recent first) — handoff/v2 ordering.
     this.game.collectedFaces.push(faceRecord);
     this.game.collectedFaces.sort((a, b) => b.areaPx2 - a.areaPx2 || b.closedAtMs - a.closedAtMs);
@@ -726,8 +856,9 @@ export class Stage2D {
       const e = this.enemies[i];
       const inside = pointInPolygon(e.x, e.y, loopPts) ||
         (e.type === 'gray' && e.stuck) ||
-        (faceColor === 'vermilion' && Math.hypot(e.x - cx, e.y - cy) <= 80 + Math.sqrt(effArea) * 0.4);
+        (faceColor === 'vermilion' && nearFaceEdge(e.x, e.y, loopPts, 80));
       if (inside) {
+        if (faceColor === 'vermilion') this.colorEffects.vermilion++;
         this.enemies.splice(i, 1);
         this.game.addEnemyScore(e.x, e.y);
         this.game.particles.burst(e.x, e.y, 10, faceColor, 160, 'scrap', 0.45);
@@ -738,20 +869,15 @@ export class Stage2D {
     const extraPull = faceColor === 'ochre' ? 120 : 0;
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
-      if (pointInPolygon(d.x, d.y, loopPts) || (extraPull > 0 && Math.hypot(d.x - cx, d.y - cy) <= extraPull + 60)) {
+      const inside = pointInPolygon(d.x, d.y, loopPts);
+      if (inside || (extraPull > 0 && nearFaceEdge(d.x, d.y, loopPts, extraPull))) {
+        if (!inside) this.colorEffects.ochre++;
         this.drops.splice(i, 1);
         this.game.collectInkDrop(d.color, d.x, d.y);
       }
     }
 
-    // Cobalt clears nearby enemy bullets (§2.5)
-    if (faceColor === 'cobalt') {
-      for (let i = this.bullets.length - 1; i >= 0; i--) {
-        if (Math.hypot(this.bullets[i].x - cx, this.bullets[i].y - cy) <= 160) {
-          this.bullets.splice(i, 1);
-        }
-      }
-    }
+    this._applyFaceAugments(loopPts, faceRecord);
 
     // Graphic Generation upgrade (at most +1 generation per closed face per §4.2)
     this._checkGenerationUpgrade(cx, cy);
@@ -763,7 +889,79 @@ export class Stage2D {
     this.game.particles.floatText(cx, cy, `+${facePts}`, faceColor, 0.9);
     this.game.flashTimer = 0.14;
     this.game.flashColor = PALETTE.paper;
+    if (closedBy !== 'direct' && closedBy !== 'auto') this._strikeHeart(loopPts);
     return true;
+  }
+
+  _applyFaceAugments(loop, face) {
+    // 'direct' is the ready-made polygon injected by the QA API; actual drawn loops arrive as cross/snap.
+    const drawn = face.closedBy === 'cross' || face.closedBy === 'snap';
+    const played = drawn || face.closedBy === 'quill' || face.closedBy === 'auto';
+    if (!played) return;
+    if (drawn) this.game.recordFirstDirectFace?.();
+
+    if (this.game.hasAugment?.('purification') && !this.cleanseAwarded &&
+        (face.purified || (drawn && this.legacyMarks?.length === 0))) {
+      this.cleanseAwarded = true;
+      const color = face.elementColor === 'none' ? 'ink' : face.elementColor;
+      if (this.game.stockBonusDrop(color)) {
+        this.game.track('augment_effect', { id: 'purification', stage: '2d', face: face.id, color });
+      }
+    }
+
+    // The normal face and ochre absorption have already removed their drops, so each world object pays once.
+    if (this.game.hasAugment?.('magnetism')) {
+      const { outside, maxDrops } = AUGMENT.magnetism;
+      const attracted = nearestToOutline(this.drops, loop, outside, maxDrops);
+      for (const drop of attracted) {
+        this.drops.splice(this.drops.indexOf(drop), 1);
+        this.game.collectInkDrop(drop.color, drop.x, drop.y);
+      }
+      if (attracted.length) this.game.track('augment_effect', { id: 'magnetism', stage: '2d', face: face.id, count: attracted.length });
+    }
+
+    if (drawn && this.game.hasAugment?.('reverberation') && this.elapsed >= this.reverberateReadyAt) {
+      const card = AUGMENT.reverberation;
+      const ordinary = this.enemies.filter((e) => e.type === 'gray' || e.type === 'watcher');
+      const affected = nearestToOutline(ordinary, loop, card.range, card.maxEnemies);
+      for (const enemy of affected) {
+        enemy.stunLeft = Math.max(enemy.stunLeft || 0, card.stun);
+        this.game.particles.ring(enemy.x, enemy.y, enemy.r + 7, 'cobalt', card.stun);
+      }
+      if (affected.length) {
+        this.reverberateReadyAt = this.elapsed + card.cooldown;
+        this.game.track('augment_effect', { id: 'reverberation', stage: '2d', face: face.id, count: affected.length });
+      }
+    }
+  }
+
+  _strikeHeart(loop, freshFace = true) {
+    const boss = this.eraser;
+    if (!boss?.hp || !pointInPolygon(boss.heart.x, boss.heart.y, loop)) return false;
+    if (!boss.exposed) {
+      // An early close may just have inked the advertised patch.
+      if (freshFace) boss.chooseHeart(this);
+      return false;
+    }
+    boss.hit(this);
+    if (boss.hp === 0) {
+      this.game.score += this.compB.BOSS_BONUS_SCORE;
+      this.game.scoreBreakdown.boss += this.compB.BOSS_BONUS_SCORE;
+      this.game.completeness = clamp(this.game.completeness + this.compB.COMPLETE_BOSS, this.b.P2_GEN5_COMPLETE, 100);
+      this.game.generation = 5;
+      this.redDotActive = true;
+      this.bullets.length = 0;
+      const { x, y } = this.b.P2_RED_DOT_POS;
+      this.game.particles.ring(x, y, 120, 'vermilion', 0.65);
+      this.game.hud.queueToast('reddot', 'Reach the upper-right vermilion dot to enter 3D', this.game.timeMs / 1000, this.game.audio);
+    }
+    return true;
+  }
+
+  _damageEye() {
+    return this.game.damageEye(this.x, this.y, () => {
+      this.game.completeness = Math.max(0, this.game.completeness + (this.damageCompleteness ?? this.compB.COMPLETE_HIT));
+    });
   }
 
   _checkGenerationUpgrade(cx, cy) {
@@ -779,6 +977,9 @@ export class Stage2D {
       this.game.generation = 4;
       this.game.triggerEvolution('A5', null, cx, cy);
       this.game.hud.queueToast('layer', 'Layers — Paper cutouts now cast shadows', this.game.timeMs / 1000, this.game.audio);
+    } else if (this.game.generation === 4 && this.game.completeness >= this.b.P2_GEN5_COMPLETE) {
+      this.game.generation = 5;
+      this.game.triggerEvolution('A5', null, cx, cy);
     }
   }
 
@@ -803,6 +1004,15 @@ export class Stage2D {
         this.game.particles.burst(e.x, e.y, 10, this.game.selectedColor, 150, 'scrap', 0.35);
       }
     }
+  }
+
+  _inkEdge(from, to) {
+    for (const poly of this.closedPolys) {
+      if (poly.color !== 'ink') continue;
+      const contact = firstEdgeCrossing(from, to, poly.pts, true);
+      if (contact) return contact;
+    }
+    return null;
   }
 
   _updateDrops() {
@@ -833,6 +1043,10 @@ export class Stage2D {
         continue;
       }
 
+      if (e.stunLeft > 0) {
+        e.stunLeft = Math.max(0, e.stunLeft - dt);
+        continue;
+      }
       if (e.type === 'watcher') {
         if (e.cooldown > 0) e.cooldown = Math.max(0, e.cooldown - dt);
         const dx = this.x - e.x;
@@ -869,12 +1083,27 @@ export class Stage2D {
         if (e.stuck) {
           e.x = this.x + e.offX;
           e.y = this.y + e.offY;
+        } else if (e.reboundLeft > 0) {
+          e.reboundLeft -= dt;
+          e.x = clamp(e.x + e.reboundX * dt, 20, this.W - 20);
+          e.y = clamp(e.y + e.reboundY * dt, 20, this.H - 20);
         } else {
           const dx = this.x - e.x;
           const dy = this.y - e.y;
           const d = Math.hypot(dx, dy) || 1;
-          e.x += (dx / d) * 68 * dt;
-          e.y += (dy / d) * 68 * dt;
+          const vx = dx / d * 68, vy = dy / d * 68;
+          const next = { x: e.x + vx * dt, y: e.y + vy * dt };
+          const hit = this._inkEdge(e, next);
+          if (hit) {
+            const dot = vx * hit.nx + vy * hit.ny;
+            e.reboundX = (vx - 2 * dot * hit.nx) * 2;
+            e.reboundY = (vy - 2 * dot * hit.ny) * 2;
+            e.reboundLeft = 0.28;
+            this.colorEffects.ink++;
+            this.game.particles.ring(hit.x, hit.y, 28, 'ink', 0.25);
+            continue;
+          }
+          e.x = next.x; e.y = next.y;
           if (d < this.b.P2_TRI_R + e.r * 0.5) {
             e.stuck = true;
             const a = this.game.rand() * Math.PI * 2;
@@ -889,6 +1118,15 @@ export class Stage2D {
   _updateBullets(dt) {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      const from = { x: b.x, y: b.y };
+      if (b.crumb && !b.deflected && b.life < 3) {
+        const current = Math.atan2(b.vy, b.vx);
+        const target = Math.atan2(this.y - b.y, this.x - b.x);
+        const delta = Math.atan2(Math.sin(target - current), Math.cos(target - current));
+        const heading = current + clamp(delta, -dt * 1.35, dt * 1.35);
+        b.vx = Math.cos(heading) * 110;
+        b.vy = Math.sin(heading) * 110;
+      }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
@@ -896,6 +1134,20 @@ export class Stage2D {
         this.bullets.splice(i, 1);
         continue;
       }
+
+      if (!b.deflected && this.game.selectedColor === 'cobalt' && this.game.dropsByColor.cobalt > 0) {
+        const hit = firstEdgeCrossing(from, b, this.trail, false);
+        if (hit) {
+          const dot = b.vx * hit.nx + b.vy * hit.ny;
+          b.vx -= 2 * dot * hit.nx;
+          b.vy -= 2 * dot * hit.ny;
+          b.x = hit.x; b.y = hit.y;
+          b.deflected = true;
+          this.colorEffects.cobalt++;
+          this.game.particles.ring(hit.x, hit.y, 24, 'cobalt', 0.22);
+        }
+      }
+      if (b.deflected) continue; // a returned shot travels out safely, even through the eye
 
       // Ward absorbs bullets & refunds +1 drop (§3.7.4)
       if (this.ward && Math.hypot(b.x - this.ward.x, b.y - this.ward.y) <= this.ward.r) {
@@ -909,9 +1161,8 @@ export class Stage2D {
       // Only the center 6px eye hurtbox takes damage (§0.1, §8.4)!
       if (Math.hypot(b.x - this.x, b.y - this.y) <= this.b.P2_EYE_R + b.r) {
         this.bullets.splice(i, 1);
-        this.game.damageEye(this.x, this.y, () => {
-          this.game.completeness = Math.max(0, this.game.completeness + this.compB.COMPLETE_HIT);
-        });
+        this._damageEye();
+        if (this.game.mode !== '2d') return;
       }
     }
   }
@@ -920,6 +1171,8 @@ export class Stage2D {
     let hint = 'WASD Roll · Close a loop · Space Lunge';
     if (this.redDotActive) {
       hint = 'Reach the upper-right vermilion dot to enter 3D';
+    } else if (this.eraser) {
+      hint = this.eraser.hint();
     } else if (this.elapsed - this.lastFaceAt > 14) {
       hint = 'Roll across your trail to close a loop';
     }
@@ -940,6 +1193,9 @@ export class Stage2D {
       completeness: Math.round(this.game.completeness),
       generation: this.game.generation,
       redDotActive: this.redDotActive,
+      eraser: this.eraser?.state() ?? null,
+      purifiedCount: this.game.purifiedCount,
+      colorEffects: { ...this.colorEffects },
       enemies: this.enemies.length,
       lungeCd: Number(this.lungeCd.toFixed(2)),
     };
@@ -949,6 +1205,8 @@ export class Stage2D {
     return {
       player: { x: this.x, y: this.y },
       redDot: this.redDotActive ? this.b.P2_RED_DOT_POS : null,
+      eraser: this.eraser?.state() ?? null,
+      marks: this.legacyMarks.filter(mark => !mark.purified).map(({ x, y, kind }) => ({ x, y, kind })),
       drops: this.drops.map((d) => ({ x: d.x, y: d.y })),
       enemies: this.enemies.map((e) => ({ x: e.x, y: e.y, type: e.type })),
     };
@@ -1101,7 +1359,7 @@ export class Stage2D {
 
     // Multi-stroke pencil trail (§2.4.3)
     if (this.trail.length > 1) {
-      const trailHex = this.game.totalDropsRemaining > 0 && this.game.generation >= 3
+      const trailHex = this.game.totalDropsRemaining > 0 && (this.game.generation >= 3 || this.game.selectedColor === 'cobalt')
         ? getElementHex(this.game.selectedColor)
         : PALETTE.pencil;
       ctx.save();
@@ -1194,8 +1452,8 @@ export class Stage2D {
     // Enemy bullets
     for (const b of this.bullets) {
       ctx.save();
-      ctx.fillStyle = PALETTE.ink;
-      ctx.strokeStyle = PALETTE.vermilion;
+      ctx.fillStyle = b.deflected ? PALETTE.cobalt : b.crumb ? PALETTE.pencil : PALETTE.ink;
+      ctx.strokeStyle = b.crumb ? PALETTE.ink : PALETTE.vermilion;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
@@ -1203,6 +1461,8 @@ export class Stage2D {
       ctx.stroke();
       ctx.restore();
     }
+
+    this.eraser?.render(ctx);
 
     // Vermilion Dot (2D -> 3D Gate, §3.8)
     if (this.redDotActive) {
@@ -1294,6 +1554,22 @@ export class Stage2D {
     ctx.lineWidth = this.game.generation >= 2 ? 3.5 : 2;
     ctx.lineJoin = 'round';
     ctx.stroke();
+
+    if (!ghost && this.legacyStyle === 'ward') {
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 10, 0, 2 * Math.PI);
+      ctx.stroke();
+    } else if (!ghost && this.legacyStyle === 'spike') {
+      ctx.beginPath();
+      for (const vertex of verts) {
+        const nx = vertex.x / r, ny = vertex.y / r;
+        ctx.moveTo(vertex.x - ny * 3, vertex.y + nx * 3);
+        ctx.lineTo(vertex.x + nx * 8, vertex.y + ny * 8);
+        ctx.lineTo(vertex.x + ny * 3, vertex.y - nx * 3);
+      }
+      ctx.stroke();
+    }
 
     // Center black eye hurtbox + vermilion ember + Gen 3 expression (§2.3, §4.1.3)
     if (!ghost) {

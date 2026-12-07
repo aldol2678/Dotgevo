@@ -1,40 +1,38 @@
+import { AUGMENT } from './augments.js';
 import { PALETTE, getElementHex, formatTime, mulberry32 } from './rng.js';
+
+import { readResultLegacy, drawPurifiedStamp, terrainFaces } from './legacy.js';
 
 const STORAGE_BEST_KEY = 'jeomjeom_best_v110';
 const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
 
-// The source and its archive copy may both refer to the same cleaned patch.
-function archiveFaces(game) {
+function archiveFaces(game, legacy) {
   const handoff = game.lastHandoffState;
-  const recorded = game.collectedFaces.length ? game.collectedFaces : handoff?.collectedFaces || [];
-  const faces = new Map(recorded.map(face => [face.id ?? face, face]));
-  const cleaned = game.purifiedArtworkFaces?.length ? game.purifiedArtworkFaces :
-    handoff?.graphics?.purifiedFaces || handoff?.legacy?.purifiedFaces || [];
-  for (const face of cleaned) {
+  const inherited = game.collectedFaces.length ? game.collectedFaces : handoff?.collectedFaces || [];
+  const first = handoff?.graphics?.firstFace || game.firstArtworkFace;
+  const faces = new Map();
+  if (first?.id && Array.isArray(first.outline) && first.outline.length >= 3 &&
+      first.outline.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) {
+    faces.set(first.id, first);
+  }
+  for (const face of inherited) {
     const key = face.id ?? face;
-    faces.set(key, { ...face, ...faces.get(key), purified: true });
+    // Retain the first face's full-precision contour and the part's purification data.
+    const original = faces.get(key);
+    faces.set(key, original ? {
+      ...face, ...original, purified: face.purified === true || original.purified === true,
+    } : face);
+  }
+  const cleanLists = [game.purifiedArtworkFaces, handoff?.graphics?.purifiedFaces,
+    legacy?.purifiedFaces ?? handoff?.legacy?.purifiedFaces];
+  for (const list of cleanLists) {
+    if (!Array.isArray(list)) continue;
+    for (const face of list) {
+      const key = face.id ?? face;
+      faces.set(key, { ...face, ...faces.get(key), purified: true });
+    }
   }
   return Array.from(faces.values());
-}
-
-function drawPurifiedStamp(ctx, face, sx, sy) {
-  if (!Number.isFinite(face.pos?.x) || !Number.isFinite(face.pos?.y)) return;
-  ctx.save();
-  ctx.scale(sx, sy);
-  ctx.translate(face.pos.x, face.pos.y);
-  ctx.strokeStyle = PALETTE.vermilion;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(0, -10);
-  ctx.lineTo(10, 0);
-  ctx.lineTo(0, 10);
-  ctx.lineTo(-10, 0);
-  ctx.closePath();
-  ctx.moveTo(-5, 0);
-  ctx.lineTo(0, 10 / 3);
-  ctx.lineTo(5, -10 / 3);
-  ctx.stroke();
-  ctx.restore();
 }
 
 /**
@@ -127,8 +125,9 @@ export function renderArtworkCanvas(game, targetCanvas) {
   }
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
-  const faces = archiveFaces(game);
-  for (const f of faces) {
+  const legacy = readResultLegacy(game);
+  const archivedFaces = archiveFaces(game, legacy);
+  for (const f of archivedFaces) {
     const pts = f.points?.length >= 3 ? f.points : f.outline?.map(([x, y]) => ({ x, y })) || [];
     if (pts.length < 3) continue;
     const uncolored = f.elementColor === 'none';
@@ -163,9 +162,18 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.stroke();
     ctx.restore();
   }
-  for (const f of faces) {
-    if (f.purified === true) drawPurifiedStamp(ctx, f, sx, sy);
+
+  const [firstPlatform] = terrainFaces({ legacy, collectedFaces: archivedFaces });
+  const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
+  ctx.save();
+  ctx.scale(sx, sy);
+  for (const face of archivedFaces) {
+    if (face.purified === true) {
+      const highlight = cleanseCard && firstPlatform && face.id === firstPlatform.id;
+      drawPurifiedStamp(ctx, face, highlight, PALETTE.vermilion);
+    }
   }
+  ctx.restore();
 
   // Layer 4: 3D origami silhouette
   if (game.origamiSilhouette && game.origamiSilhouette.length >= 4) {
@@ -200,6 +208,32 @@ export function renderArtworkCanvas(game, targetCanvas) {
     h - 48 * sy,
   );
   ctx.restore();
+
+  if (legacy) {
+    ctx.save();
+    ctx.fillStyle = PALETTE.pencil;
+    ctx.font = `600 ${Math.max(11, Math.round(19 * sx))}px ui-monospace, monospace`;
+    ctx.textAlign = 'right';
+    ctx.fillText(legacy.lineageTitle, w - 72 * sx, h - 83 * sy, w - 120 * sx);
+    ctx.restore();
+  }
+
+  // Collected seals live on the margin, clear of the drawing and signature.
+  const selected = game.selectedAugments || [];
+  selected.forEach((id, index) => {
+    const x = (42 + 34 * index) * sx;
+    const y = h - 55 * sy;
+    ctx.save();
+    ctx.strokeStyle = PALETTE.vermilion;
+    ctx.fillStyle = PALETTE.vermilion;
+    ctx.lineWidth = Math.max(1, 1.5 * sx);
+    ctx.strokeRect(x - 11 * sx, y - 11 * sy, 23 * sx, 23 * sy);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${Math.max(10, Math.round(19 * sx))}px system-ui, sans-serif`;
+    ctx.fillText(AUGMENT[id].mark, x, y);
+    ctx.restore();
+  });
 
   // Inner gallery frame border
   ctx.strokeStyle = 'rgba(20, 20, 20, 0.25)';
@@ -246,6 +280,10 @@ export function showResultScreen(game, won) {
     `Faces closed ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
     `Enemy points +${game.scoreBreakdown.enemies} · Bonus +${game.scoreBreakdown.bonuses}`;
 
+  const legacy = readResultLegacy(game);
+  const lineage = document.getElementById('result-lineage');
+  lineage.textContent = legacy?.lineageTitle || '';
+  lineage.hidden = !legacy;
   const previewCanvas = document.getElementById('archive-canvas');
   renderArtworkCanvas(game, previewCanvas);
 
@@ -261,6 +299,7 @@ export function showResultScreen(game, won) {
       score: Math.round(game.score),
       timeMs: Math.round(game.timeMs),
       reached: game.reachedDimension,
+      ...(legacy && { lineageTitle: legacy.lineageTitle }),
       thumb: thumb.toDataURL('image/png'),
     });
     localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(list.slice(0, 3)));

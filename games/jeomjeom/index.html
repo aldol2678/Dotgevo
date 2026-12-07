@@ -39,6 +39,7 @@
             <div id="unlock-toast"></div>
           </div>
           <div class="frame-right hud-only">
+            <span id="augment-stamps"></span>
             <span id="hud-score" title="Score">0</span>
             <span id="hud-combo" title="Combo multiplier">×1.0</span>
             <span id="hud-ink" role="img" aria-label="Ink 3 of 3">
@@ -122,6 +123,14 @@
         </div>
       </div>
 
+      <div id="augment-dialog" class="hidden" role="dialog" aria-modal="true" aria-labelledby="augment-title" aria-describedby="augment-help">
+        <section class="augment-panel">
+          <h2 id="augment-title"></h2>
+          <div id="augment-cards"></div>
+          <p id="augment-help">← → to browse · Enter or tap to choose <span id="augment-countdown"></span></p>
+        </section>
+      </div>
+
       <!-- Pause Overlay -->
       <div id="gl-lost-overlay" class="hidden" role="status">
         <div class="pause-card">
@@ -144,6 +153,7 @@
           <div id="result-archive-wrap">
             <canvas id="archive-canvas" role="img" aria-label="Artwork from this run" width="960" height="540"></canvas>
           </div>
+          <div id="result-lineage" hidden></div>
           <div id="result-stats">
             <div><span class="stat-lbl">SCORE</span><span id="res-score">0</span></div>
             <div><span class="stat-lbl">TIME</span><span id="res-time">0:00.00</span></div>
@@ -151,6 +161,8 @@
             <div><span class="stat-lbl">BEST</span><span id="res-best">0</span></div>
           </div>
           <details id="result-details"><summary>Score breakdown</summary><div id="result-breakdown"></div></details>
+          <div id="result-augments"></div>
+          <details id="augment-archive" hidden><summary>Archive</summary><div id="augment-archive-content"></div></details>
           <div id="result-actions">
             <button id="btn-restart" type="button" disabled>Restart available in 2s</button>
             <button id="btn-save-png" type="button">Enter · Save artwork as PNG</button>
