@@ -172,6 +172,7 @@ export class Stage0D {
   _spawnStain() {
     // One stain at a time (§3.5): the 0:18 one replaces the 0:08 one.
     const max = this.b.P0_STAIN_MAX ?? 1;
+    if (max <= 0) return;
     while (this.enemies.filter((e) => e.type === 'stain').length >= max) {
       const old = this.enemies.findIndex((e) => e.type === 'stain');
       const gone = this.enemies.splice(old, 1)[0];

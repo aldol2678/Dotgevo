@@ -43,6 +43,26 @@ function turnAt(a, b, c) {
   return Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv))));
 }
 
+// A 12px trail sample can straddle a turn between two of the eight walking directions.
+// Look at the measured end of the stroke before polygon reduction can remove a short side.
+function sampledEndGuide(pts, index, step) {
+  const octant = Math.PI / 4;
+  const angles = [];
+  for (let i = 0; i < 3; i++) {
+    const a = pts[index + i * step];
+    const b = pts[index + (i + 1) * step];
+    angles.push(Math.atan2(b.y - a.y, b.x - a.x));
+  }
+  const onWalkingAxis = (angle) => Math.abs(angle / octant - Math.round(angle / octant)) < 1e-6;
+  if (!angles.some(onWalkingAxis)) return null;
+
+  const end = pts[index];
+  const next = pts[index + step];
+  if (!onWalkingAxis(angles[1]) || turnAt(end, next, pts[index + 2 * step]) > octant) return next;
+  const heading = Math.round(angles[0] / octant) * octant;
+  return { x: end.x + Math.cos(heading), y: end.y + Math.sin(heading) };
+}
+
 /** Where the edge into `a` and the edge out of `b` meet, if that is a corner cut off between a and b. */
 function cutCorner(prev, a, b, next, maxGap) {
   const d1x = a.x - prev.x;
@@ -71,8 +91,8 @@ function cutCorner(prev, a, b, next, maxGap) {
  * first, so they do not change the count.
  *
  * `snapClosed`: the loop was closed by snapping its last point onto its first (they are up to the snap
- * radius apart). That gap is not an edge the player drew. It is replaced by the corner the last stroke
- * was heading for, or, when the two ends do not converge, by their midpoint.
+ * radius apart). Sampled walking directions can recover the missing corner before reduction. For
+ * free-angle ends, the surviving sides define the closing corner or the midpoint of the gap.
  *
  * Returns `{ vertices, corners }`; `vertices` is `corners.length` clamped to 3..8.
  */
@@ -146,9 +166,20 @@ export function findCorners(loopPts, opts = {}) {
 
   const head = pts[0];
   const tail = pts[pts.length - 1];
+  let usedSamples = false;
+  if (opts.snapClosed && pts.length > 3) {
+    const firstGuide = sampledEndGuide(pts, 0, 1);
+    const lastGuide = sampledEndGuide(pts, pts.length - 1, -1);
+    if (firstGuide && lastGuide) {
+      usedSamples = true;
+      const corner = cutCorner(lastGuide, tail, head, firstGuide, closeGap);
+      // Allow one reduction budget per endpoint. A larger extrapolation can erase a real side.
+      if (corner && triArea(tail, corner, head) <= 2 * areaFloor) pts.push(corner);
+    }
+  }
   reduce();
-  // Snap close: if both ends are still there, the edge between them is the snap gap.
-  if (opts.snapClosed && pts.length > 3 && pts[0] === head && pts[pts.length - 1] === tail) {
+  // Free-angle strokes still use the surviving sides to close the gap.
+  if (opts.snapClosed && !usedSamples && pts.length > 3 && pts[0] === head && pts[pts.length - 1] === tail) {
     const n = pts.length;
     const corner = cutCorner(pts[n - 2], tail, head, pts[1], closeGap)
       || { x: (head.x + tail.x) / 2, y: (head.y + tail.y) / 2 };

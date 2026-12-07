@@ -157,6 +157,16 @@ function trailLoop(corners, step, start) {
   return null;
 }
 
+test('snap close preserves both shoulders of an 80px house pentagon when the start moves', () => {
+  const house = [[570, 350], [570, 310], [610, 270], [650, 310], [650, 350]].map(([x, y]) => ({ x, y }));
+  for (const ring of [house, house.slice().reverse()]) {
+    for (let start = 0; start < 320; start += 2) {
+      const loop = trailLoop(ring, 16, start);
+      assert.equal(findCorners(loop, { snapClosed: true }).vertices, 5, `start at ${start}px`);
+    }
+  }
+});
+
 test('simulated trails: any start point, snap-closed like the game does it', () => {
   // Shapes a keyboard can draw (strokes along the axes and diagonals).
   const shapes = [
