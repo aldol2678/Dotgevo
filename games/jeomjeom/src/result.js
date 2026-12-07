@@ -237,7 +237,9 @@ export function showResultScreen(game, won) {
   const btnRestart = document.getElementById('btn-restart');
   btnRestart.disabled = true;
   btnRestart.textContent = '2초 후 재시작...';
+  document.getElementById('result-details').open = false;
   game.resultOverlay.classList.remove('hidden');
+  document.getElementById('result-heading').focus({ preventScroll: true });
 }
 
 export function downloadArchivePng(game) {
