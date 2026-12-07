@@ -137,6 +137,46 @@ html, body {
   color: var(--ink);
 }
 
+.frame-document {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#editor-mark {
+  width: 27px;
+  height: 18px;
+  pointer-events: none;
+}
+
+/* A ruler, two paper edges, then an axonometric grid in the title bar's bottom edge. */
+#frame-top::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  pointer-events: none;
+}
+
+#app[data-frame="paint"] #frame-top::after {
+  background: repeating-linear-gradient(90deg, var(--frame-border) 0 1px, transparent 1px 8px);
+}
+
+#app[data-frame="photoshop"] #frame-top::after {
+  border-bottom: 3px double var(--frame-border);
+}
+
+#app[data-frame="blender"] #frame-top::after {
+  background: repeating-linear-gradient(32deg, var(--frame-border) 0 1px, transparent 1px 8px),
+    repeating-linear-gradient(-32deg, var(--frame-border) 0 1px, transparent 1px 8px);
+}
+
+@media (max-width: 480px) {
+  #editor-mark { width: 21px; height: 14px; }
+  .frame-document { gap: 2px; }
+  #frame-top::after { height: 2px; }
+}
+
 #frame-cursor {
   display: inline-block;
   color: var(--ink);

@@ -126,6 +126,7 @@ export class GameEngine {
     this.time1dEndMs = null;
     this.time2dEndMs = null;
     this.firstFaceCloseMs = null;
+    this.firstFaceOutline = null;
     this.pickupMarks = [];
     this.firstImprint = null;
     this.openingDirection = { x: 0, y: 0 };
@@ -1158,6 +1159,7 @@ export class GameEngine {
       selectedColor: this.selectedColor,
       quills: this.quills,
       facesCount: this.collectedFaces.length,
+      firstFaceOutline: this.firstFaceOutline,
       generation: this.generation,
       completeness: this.completeness,
       partsRemaining: this.mode === '3d' && this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,

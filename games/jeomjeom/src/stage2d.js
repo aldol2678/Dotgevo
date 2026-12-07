@@ -1,4 +1,5 @@
 import { LIFT_SECONDS, fitImprint, makeFlap, drawFlap } from './paper-motion.js';
+import { drawClosingStroke, measureFaceOutline } from './editor-marks.js';
 import { findCorners } from './shape.js';
 import {
   PALETTE,
@@ -657,6 +658,7 @@ export class Stage2D {
     this.game.facesByColor[faceColor] = (this.game.facesByColor[faceColor] || 0) + 1;
     if (this.game.firstFaceCloseMs === null) {
       this.game.firstFaceCloseMs = this.game.timeMs;
+      this.game.firstFaceOutline = measureFaceOutline(simplePts, faceColor);
       this.firstFlap = makeFlap(loopPts, faceColor);
       this.game.firstImprint = fitImprint(loopPts, faceColor);
     }
@@ -1023,9 +1025,10 @@ export class Stage2D {
       if (!uncolored) drawDropShape(ctx, poly.cx, poly.cy, 5, poly.color, 0.9);
     }
 
-    if (this.firstFlap && !this.game.reducedMotion?.matches) {
+    if (this.game.firstFaceOutline && !this.game.reducedMotion?.matches) {
       const age = (this.game.timeMs - this.game.firstFaceCloseMs) / 1000;
       drawFlap(ctx, this.firstFlap, age / LIFT_SECONDS);
+      drawClosingStroke(ctx, this.game.firstFaceOutline, age);
     }
 
     // Fixed sketch walls (§8.6, v1.3.1): thin grey dashes, so they never read as the player's own ink trail
