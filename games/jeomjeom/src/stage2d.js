@@ -1,4 +1,5 @@
 import { LIFT_SECONDS, fitImprint, makeFlap, drawFlap } from './paper-motion.js';
+import { findCorners } from './shape.js';
 import {
   PALETTE,
   pickDropColor,
@@ -480,7 +481,7 @@ export class Stage2D {
           );
           if (hit) {
             const loop = [hit, ...this.trail.slice(i + 1)];
-            if (this._tryCommitFace(loop)) {
+            if (this._tryCommitFace(loop, { closedBy: 'cross' })) {
               this.trail = [{ x: this.x, y: this.y, age: 0 }];
               this.trailLen = 0;
               return;
@@ -492,7 +493,7 @@ export class Stage2D {
         for (let i = 0; i < n - 5; i++) {
           if (Math.hypot(newPt.x - this.trail[i].x, newPt.y - this.trail[i].y) <= this.b.P2_CLOSE_SNAP) {
             const loop = [...this.trail.slice(i), newPt];
-            if (this._tryCommitFace(loop)) {
+            if (this._tryCommitFace(loop, { closedBy: 'snap' })) {
               this.trail = [{ x: this.x, y: this.y, age: 0 }];
               this.trailLen = 0;
               return;
@@ -517,7 +518,7 @@ export class Stage2D {
         if (area >= this.b.P2_CLOSE_MIN) {
           if (this._measureLoop(loop).newArea < this.b.P2_CLOSE_MIN) continue; // would only re-cover old faces
           if (this.game.spendQuills(this.b.P2_FARCLOSE_COST)) {
-            this._tryCommitFace(loop);
+            this._tryCommitFace(loop, { closedBy: 'quill' });
             this.trail = [{ x: this.x, y: this.y, age: 0 }];
             this.trailLen = 0;
             return true;
@@ -574,8 +575,10 @@ export class Stage2D {
   /**
    * Returns true when a face was closed, 'rejected' when the loop was big enough but mostly re-covers
    * earlier faces (no ink spent; the caller still clears the trail), false when it is not a loop at all.
+   * `closedBy` is how the loop was shut: 'cross' (the trail crossed itself), 'snap' (its end came within
+   * P2_CLOSE_SNAP of an earlier point), 'quill' (far-close) or 'direct' (a ready-made loop, QA only).
    */
-  _tryCommitFace(loopPts) {
+  _tryCommitFace(loopPts, { closedBy = 'direct' } = {}) {
     if (loopPts.length < 3) return false;
     // Never commit a face from malformed points: a NaN area would poison score and completeness.
     for (const pt of loopPts) if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return false;
@@ -590,7 +593,16 @@ export class Stage2D {
     if (free) for (const idx of free) this.closedMask[idx] = 1;
 
     const effArea = closedArea;
+    // Two separate things (§3.7.2): `simplePts` is the reduced outline that gets drawn and handed over,
+    // `corners` is what the player actually drew. A snap close leaves a gap that is not a drawn edge.
     const simplePts = simplifyPolygon(loopPts, 8);
+    const corners = findCorners(loopPts, {
+      snapClosed: closedBy === 'snap',
+      minAreaFrac: this.b.P2_VERTEX_MIN_AREA_FRAC,
+      minTurnDeg: this.b.P2_VERTEX_MIN_TURN_DEG,
+      cornerGapPx: this.b.P2_VERTEX_CORNER_GAP,
+      closeGapPx: this.b.P2_VERTEX_CLOSE_GAP,
+    });
 
     // Determine fill color & spend drops if available (0 drops STILL allows closing! §9.1 #13)
     const desiredCost = effArea > this.b.P2_PAINT_LARGE_AREA ? this.b.P2_PAINT_COST_LARGE : this.b.P2_PAINT_COST;
@@ -643,7 +655,8 @@ export class Stage2D {
       id: `f${this.game.facesTotal}`,
       areaPx2: Math.round(effArea),
       elementColor: faceColor,
-      vertices: simplePts.length,
+      vertices: corners.vertices,
+      closedBy,
       closedAtMs: Math.round(this.game.timeMs),
       pos: { x: Math.round(cx), y: Math.round(cy) },
       tier,

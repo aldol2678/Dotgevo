@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Thread
 from unittest import TestCase, main
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 GAME = Path(__file__).resolve().parents[1] / "games" / "jeomjeom"
@@ -86,11 +86,26 @@ class GameplaySmoke(TestCase):
                 self.assertGreater(pickup["gliders"], 0)
                 self.assertTrue(pickup["cue"]["f"])
                 self.assertIsNone(pickup["cue"]["firstThrowMs"])
+                cue = page.locator("#hud-key-cue")
+                expect(cue).to_be_visible()
+                expect(cue.locator("kbd")).to_have_text("F")
+
                 page.keyboard.press("f")
+                # Observe the same visible glider at two positions on separate renders.
+                flight = page.wait_for_function("""() => {
+                    const shot = JeomJeom.debugEngine.stage3d.shots.find(s => s.active && s.mesh.visible);
+                    return shot && { shot, start: shot.mesh.position.clone() };
+                }""", timeout=5_000)
+                page.wait_for_function(
+                    "({ shot, start }) => shot.active && shot.mesh.visible && !shot.mesh.position.equals(start)",
+                    arg=flight,
+                    timeout=5_000,
+                )
                 page.wait_for_function(f"{STATE}?.stage3d?.cue.firstThrowMs > 0")
                 after = page.evaluate(f"{STATE}.stage3d")
                 self.assertEqual(after["gliders"], pickup["gliders"] - 1)
                 self.assertFalse(after["cue"]["f"])
+                expect(cue).to_be_hidden()
                 self.assertFalse(errors, errors)
                 print(f"First input moved the dot. WebGL pickup: 0 → {pickup['gliders']} gliders; throw → {after['gliders']}.")
             except Exception:
