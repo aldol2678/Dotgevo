@@ -90,3 +90,24 @@ setting or shorter scripts. Decision pending with Aldol — files are uploaded a
     plays it at reduced volume.
 - Totals with the landing sound: 17 files, 474,153 bytes (narr 242,035 + sfx 232,118) —
   still inside the ≤ 0.5 MB ElevenLabs allocation.
+- **Four quiet effects raised, without re-encoding.** Measured as the loudest 100 ms of
+  each clip, the hit, magnet, start and dash effects sat 12–26 dB under the rest of the
+  set, so a hit was close to inaudible next to a fold. Their level was raised by adding
+  to the `global_gain` field of every MP3 frame (1.5 dB per step, `tools/mp3_gain.py` at
+  the repository root). The audio data is still the original encoder's: decoding before
+  and after gives the same samples times a constant, size and length are unchanged, and
+  running the tool with the negative step count gives back the original files byte for
+  byte. The MD5s in the SFX table above are the originals; these four now differ:
+
+| File | Change | Loudest 100 ms | Peak | MD5 now |
+|---|---|---|---|---|
+| `sfx-01-start.mp3` | +8 steps (+12.0 dB) | −36.2 → −24.1 dB | −14.7 → −2.7 dB | 98073e8d02fc3fdb201ff60def390885 |
+| `sfx-03-dash.mp3` | +8 steps (+12.0 dB) | −36.3 → −24.3 dB | −20.9 → −8.8 dB | 3ca28ce10c5b8dbd1fb471778f49d103 |
+| `sfx-04-magnet.mp3` | +11 steps (+16.5 dB) | −40.8 → −24.3 dB | −28.0 → −11.4 dB | db2ab274b2105b50b430f0cbee12cc20 |
+| `sfx-08-hit.mp3` | +13 steps (+19.5 dB) | −44.2 → −24.7 dB | −24.5 → −5.0 dB | e6e9b9ad9a5b9742e39fa7bf967a991c |
+
+  - The target was the level of the shot and pickup effects (−24 to −27 dB). The other
+    nine were left alone: cut −29.5, toast −31.5 (played quietly on purpose), and the
+    fold, landing, face-close, evolve and voice-wave effects at −18 to −20 dB.
+  - These are measurements, not a mix made by ear. The set still needs a listen on
+    real speakers.
