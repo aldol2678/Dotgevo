@@ -35,7 +35,7 @@ ARRANGE = """wad => {
 }"""
 
 RESULT = """() => ({
-  won: JeomJeom.debugEngine.won, ink: JeomJeom.debugEngine.ink,
+  won: JeomJeom.getDebugState().won, ink: JeomJeom.debugEngine.ink,
   phase: JeomJeom.debugEngine.stage3d.phase, chimes: window.clearChimes,
   heading: document.getElementById('result-heading').textContent,
   events: JeomJeom.getDebugState().trackLog.map(e => e.name),

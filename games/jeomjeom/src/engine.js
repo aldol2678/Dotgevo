@@ -1201,6 +1201,8 @@ export class GameEngine {
       },
       getDebugState: () => ({
         mode: this.mode,
+        // The run's outcome while the result sheet is up; null before it and again after a restart.
+        won: this.mode === 'result' ? this.won : null,
         paused: this.paused,
         wallMs: this.wallMs,
         firstDirectFace: this.firstDirectFace,
