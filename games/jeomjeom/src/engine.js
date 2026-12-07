@@ -378,7 +378,11 @@ export class GameEngine {
     this.invulnTimer = Math.max(this.invulnTimer, sec);
   }
 
-  damageEye(x, y, onGaugePenalty) {
+  /**
+   * `spareLastInk` leaves the final drop in place (the hit still lands and is counted);
+   * `invulnS` replaces the usual grace period after the hit.
+   */
+  damageEye(x, y, onGaugePenalty, { spareLastInk = false, invulnS } = {}) {
     if (this.invulnTimer > 0 || this.choice.active || this.mode === 'result') return false;
     const defense = this.nextAugmentDefense();
     if (defense) {
@@ -387,7 +391,7 @@ export class GameEngine {
       this.particles.ring(x, y, 52, 'ochre', 0.35);
       return false;
     }
-    this.ink = Math.max(0, this.ink - 1);
+    if (!(spareLastInk && this.ink <= 1)) this.ink = Math.max(0, this.ink - 1);
     if (this.mode === '0d' || this.mode === '1d') {
       this.legacyMarks.smudges.push({ x, y });
       if (this.legacyMarks.smudges.length > this.balance.d2.PURIFY_SMUDGE_MAX) {
@@ -397,7 +401,7 @@ export class GameEngine {
     this.hitCount += 1;
     this.combo = 0;
     this.comboTimer = 0;
-    this.invulnTimer = this.balance.common.INVULN_S;
+    this.invulnTimer = invulnS ?? this.balance.common.INVULN_S;
     this.hitstopTimer = this.balance.common.HITSTOP_MS / 1000;
     this.shakeTimer = 0.22;
     this.shakeMag = 7;

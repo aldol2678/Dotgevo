@@ -11,9 +11,9 @@ const dt = 1 / 60;
 const noop = () => {};
 globalThis.document = { createElement: () => ({}) };
 
-function stageWith(marks = { pins: [], smudges: [] }) {
+function stageWith(marks = { pins: [], smudges: [] }, rules = balance) {
   const g = Object.assign(Object.create(GameEngine.prototype), {
-    balance, choice: { active: false }, augmentState: createAugmentState(), augmentsEnabled: false,
+    balance: rules, choice: { active: false }, augmentState: createAugmentState(), augmentsEnabled: false,
     faceHistory: makeFaceHistory(), playStartedAt: null, mode: '2d', ink: 3, score: 0, combo: 0, comboMax: 1, timeMs: 0, quills: 0, quillsTotal: 0,
     quillsSpent: 0, vertices: 0, dotsCollectedTotal: 0, purifiedCount: 0, legacyMarks: marks, selectedColor: 'ink',
     invulnTimer: 0, hitCount: 0, rand: () => 0.95, traits: new Set(), facesTotal: 0, firstFaceCloseMs: null,
@@ -46,6 +46,17 @@ function start(s) {
   s.game.completeness = 85; tick(s);
   assert.ok(s.eraser);
 }
+// Boss stage 1 with its numbers changed, or a longer list of stages.
+function bossRules(change) {
+  const rules = structuredClone(balance);
+  change(rules.boss);
+  return rules;
+}
+// Waits out the name card and the first warning, then stands on the open heart.
+function open(s) {
+  until(s, stage => stage.eraser.exposed);
+  return s.eraser.heart;
+}
 function until(s, condition, maxFrames = 300) {
   for (let i = 0; i < maxFrames && !condition(s); i++) tick(s);
   assert.ok(condition(s), 'condition never became true');
@@ -61,45 +72,205 @@ test('the normal exit stays closed at 60%; an exact 85 or the total run clock st
   s.game.completeness = 85; tick(s, 2);
   assert.equal(s.eraser.hp, 3);
   assert.equal(s.game.trackLog.filter(e => e.name === 'eraser_start').length, 1);
+  assert.deepEqual(s.game.trackLog.filter(e => e.name === 'boss_stage_start').map(e => [e.stage, e.id, e.by]),
+    [[1, 'eraser', 'completeness']]);
   const slow = stageWith(); slow.game.timeMs = 149960; tick(slow);
   assert.equal(slow.eraser, null);
   tick(slow, 2);
   assert.ok(slow.game.completeness >= 85);
-  assert.equal(slow.game.trackLog[0].by, 'time');
+  assert.equal(slow.game.trackLog.find(e => e.name === 'eraser_start').by, 'time');
 });
 
-test('three valid loops on three different openings unlock the dot; touching it is a separate action', () => {
+test('three valid loops on three different openings break the eraser; its pieces open the dot, and touching it is a separate action', () => {
   const s = stageWith(); start(s);
   for (const hp of [2, 1, 0]) {
-    until(s, s => s.eraser.exposed);
-    const { x, y } = s.eraser.heart;
+    const { x, y } = open(s);
     assert.equal(s._tryCommitFace(box(x, y), { closedBy: 'cross' }), true);
     assert.equal(s.eraser.hp, hp);
     assert.equal(s.eraser.hit(s), false, 'at most one hit per opening');
-    assert.equal(s.redDotActive, !hp);
+    assert.equal(s.redDotActive, false);
   }
+  // The score and the finished picture are settled at the blow.
   assert.equal(s.game.facesTotal, 3);
   assert.equal(s.game.facesByColor.none, 3);
   assert.equal(s.game.scoreBreakdown.boss, 3000);
+  assert.equal(s.game.generation, 5);
   assert.ok(s.game.completeness >= 90);
-  assert.ok(s.game.timeMs < 10000);
+  assert.equal(s.boss.state().phase, 'defeat');
+  const events = s.game.trackLog;
+  const began = events.find(e => e.name === 'boss_stage_start').timeMs + balance.boss.INTRO_S * 1000;
+  assert.ok(events.find(e => e.name === 'boss_stage_clear').timeMs - began < 10000, 'three hits fit in ten seconds of fighting');
+
+  // The exit stays shut while the pieces are in the air, and the picture does not fade meanwhile.
+  s.x = s.b.P2_RED_DOT_POS.x; s.y = s.b.P2_RED_DOT_POS.y;
+  tick(s, 30);
+  assert.equal(s.game.mode, '2d');
+  assert.equal(s.boss.scraps.length > 0, true);
+  s.x = 640; s.y = 360;
+  until(s, stage => stage.redDotActive);
+  assert.equal(s.boss.state().phase, 'cleared');
+  assert.equal(s.boss.scraps.length, 0);
+  assert.ok(s.game.completeness >= 90);
   assert.equal(s.game.mode, '2d');
   s.x = s.b.P2_RED_DOT_POS.x; s.y = s.b.P2_RED_DOT_POS.y;
   tick(s);
   assert.equal(s.game.mode, 'fold');
 });
 
-test('loops outside the heart or with insufficient area cannot damage it; two misses shorten the next cycle', () => {
+test('loops outside the heart or with too little area cannot damage it; each miss lengthens the next opening and the third stays open', () => {
   const s = stageWith(); start(s);
   const boss = s.eraser;
-  assert.equal(s._strikeHeart(box(boss.heart.x, boss.heart.y)), false);
-  until(s, s => s.eraser.exposed);
-  assert.equal(s._tryCommitFace(box(boss.heart.x, boss.heart.y, 12)), false);
+  assert.equal(s._strikeHeart(box(boss.heart.x, boss.heart.y)), false, 'nothing lands during the name card');
+  const heart = open(s);
+  assert.equal(s._tryCommitFace(box(heart.x, heart.y, 12)), false);
   assert.equal(s._tryCommitFace(box(180, 580)), true);
   assert.equal(boss.hp, 3);
-  until(s, s => s.eraser.misses === 2);
-  assert.ok(Math.abs(boss.opensAt - 4.7) < 0.001);
+  assert.equal(boss.window, 3);
+  until(s, () => boss.misses === 1);
+  assert.ok(Math.abs(boss.window - 3.7) < 1e-9);
+  until(s, () => boss.misses === 2, 600);
+  until(s, () => boss.exposed);
+  assert.equal(boss.held, true);
+  tick(s, 900);
+  assert.equal(boss.exposed, true, 'fifteen seconds later the heart is still open');
+  assert.equal(s.game.mode, '2d');
+  assert.equal(s._tryCommitFace(box(boss.heart.x, boss.heart.y), { closedBy: 'cross' }), true);
+  assert.equal(boss.hp, 2);
+  assert.equal(boss.misses, 0);
   assert.equal(s.redDotActive, false);
+});
+
+test('a boss stage opens with a breather: the page is cleared, one ink returns, and nothing attacks during the name card', () => {
+  const s = stageWith();
+  s.game.ink = 1;
+  s.enemies.push({ x: 300, y: 300, type: 'gray', r: 8 });
+  s.bullets.push({ x: 900, y: 600, vx: 0, vy: 0, life: 9, r: 4 });
+  start(s);
+  assert.equal(s.game.ink, 2);
+  assert.equal(s.enemies.length, 0);
+  assert.equal(s.bullets.length, 0);
+  assert.deepEqual(s.boss.state(), { stage: 1, stages: 1, id: 'eraser', name: 'THE ERASER', phase: 'intro',
+    phaseLeft: s.boss.state().phaseLeft });
+  s.trail = [{ x: 500, y: 300, age: 0 }, { x: 560, y: 300, age: 0 }];
+  const frames = Math.round(balance.boss.INTRO_S * 60) - 3;
+  tick(s, frames);
+  assert.equal(s.boss.state().phase, 'intro');
+  assert.equal(s.eraser.exposed, false);
+  assert.equal(s.bullets.length, 0);
+  assert.equal(s.game.ink, 2);
+  assert.ok(s.eraser.body.x < s.W, 'the eraser has come in through the torn edge');
+  assert.ok(s.trail.length >= 2, 'the trail drawn meanwhile is left alone');
+  assert.match(s.getHudInfo().hint, /^THE ERASER — /);
+  tick(s, 6);
+  assert.equal(s.boss.state().phase, 'fight');
+  assert.equal(s.eraser.turn, 'telegraph', 'the first thing it does is show its heart');
+
+  const full = stageWith(); start(full);
+  assert.equal(full.game.ink, 3, 'ink never passes its cap');
+});
+
+test('a struck heart gives one ink back, up to the cap', () => {
+  const s = stageWith();
+  s.game.ink = 1;
+  start(s);
+  assert.equal(s.game.ink, 2);
+  s.game.ink = 1;
+  for (const ink of [2, 3]) {
+    const { x, y } = open(s);
+    s.x = 170; s.y = 590; // out of the way of whatever comes between the hearts
+    assert.equal(s._tryCommitFace(box(x, y), { closedBy: 'cross' }), true);
+    assert.equal(s.game.ink, ink);
+  }
+  const { x, y } = open(s);
+  assert.equal(s._tryCommitFace(box(x, y), { closedBy: 'cross' }), true);
+  assert.equal(s.game.ink, 3);
+  assert.equal(s.eraser.hp, 0);
+});
+
+test('the eraser cannot take the last ink: it rubs out the line being drawn; a stray shot is still fatal', () => {
+  const s = stageWith(); start(s);
+  const boss = s.eraser;
+  until(s, () => boss.turn === 'attack' && boss.pattern === 'charge', 900);
+  s.game.ink = 2;
+  until(s, () => s.game.hitCount === 1);
+  assert.equal(s.game.ink, 1);
+  assert.equal(s.game.invulnTimer, balance.boss.stages[0].HIT_INVULN_S, 'a longer grace period than an ordinary hit');
+
+  s.game.invulnTimer = 0;
+  s.trail = [{ x: 400, y: 300, age: 0 }, { x: 460, y: 300, age: 0 }, { x: s.x, y: s.y, age: 0 }];
+  assert.equal(s._damageEye(true), true);
+  assert.equal(s.game.ink, 1);
+  assert.equal(s.game.hitCount, 2, 'the hit still counts');
+  assert.equal(s.game.mode, '2d');
+  assert.deepEqual(s.trail, [{ x: s.x, y: s.y, age: 0 }]);
+
+  s.game.invulnTimer = 0;
+  assert.equal(s._damageEye(), true);
+  assert.equal(s.game.ink, 0);
+  assert.equal(s.game.mode, 'result');
+
+  const hard = stageWith(undefined, bossRules(boss => { boss.stages[0].SPARE_LAST_INK = false; }));
+  start(hard);
+  hard.game.ink = 1;
+  hard._damageEye(true);
+  assert.equal(hard.game.mode, 'result', 'a later stage can turn the protection off');
+});
+
+test('a loop closed while the heart is opening lands as it opens; one closed long before only moves the heart', () => {
+  const s = stageWith(); start(s);
+  const boss = s.eraser;
+  const first = { ...boss.heart };
+  assert.equal(s._tryCommitFace(box(first.x, first.y), { closedBy: 'cross' }), true);
+  assert.equal(boss.hp, 3);
+  assert.notDeepEqual(boss.heart, first, 'the inked patch is no longer the target');
+  assert.equal(s.game.facesTotal, 1);
+
+  until(s, () => boss.opening);
+  const { x, y } = boss.heart;
+  assert.equal(s._tryCommitFace(box(x, y), { closedBy: 'cross' }), true);
+  assert.equal(boss.hp, 3);
+  assert.equal(boss.caught, true);
+  assert.deepEqual({ x: boss.heart.x, y: boss.heart.y }, { x, y });
+  until(s, () => boss.hp === 2, 60);
+  assert.equal(boss.turn, 'recoil');
+  assert.equal(boss.caught, false);
+  assert.equal(s.game.trackLog.filter(e => e.name === 'eraser_hit').length, 1);
+});
+
+test('boss stages run in order: each ends in a break-up and a breather, and only the last opens the dot', () => {
+  const s = stageWith(undefined, bossRules((boss) => {
+    const one = { ...boss.stages[0], HP: 1 };
+    boss.stages = [one, { ...one, label: 'STAGE 2', name: 'THE SECOND' }];
+  }));
+  s.game.ink = 1;
+  start(s);
+  assert.equal(s.game.ink, 2);
+  let heart = open(s);
+  assert.equal(s._tryCommitFace(box(heart.x, heart.y), { closedBy: 'cross' }), true);
+  assert.equal(s.game.ink, 3);
+  assert.equal(s.boss.state().phase, 'defeat');
+  assert.equal(s.boss.state().stage, 1);
+  assert.equal(s.boss.beaten, false);
+  assert.equal(s.game.scoreBreakdown.boss, 0);
+  assert.equal(s._strikeHeart(box(heart.x, heart.y)), false, 'there is nothing to strike between stages');
+
+  s.game.ink = 1;
+  s.bullets.push({ x: 900, y: 600, vx: 0, vy: 0, life: 9, r: 4 });
+  until(s, stage => stage.boss.state().stage === 2);
+  assert.deepEqual([s.boss.state().phase, s.boss.state().name, s.boss.state().stages], ['intro', 'THE SECOND', 2]);
+  assert.equal(s.game.ink, 2);
+  assert.equal(s.bullets.length, 0);
+  assert.equal(s.redDotActive, false);
+  assert.equal(s.eraser.hp, 1, 'a new actor with its own hearts');
+
+  heart = open(s);
+  assert.equal(s._tryCommitFace(box(heart.x, heart.y), { closedBy: 'cross' }), true);
+  assert.equal(s.boss.beaten, true);
+  assert.equal(s.game.scoreBreakdown.boss, 3000);
+  assert.equal(s.redDotActive, false);
+  until(s, stage => stage.redDotActive);
+  assert.deepEqual(s.game.trackLog.filter(e => e.name.startsWith('boss_stage')).map(e => `${e.name}:${e.stage}`),
+    ['boss_stage_start:1', 'boss_stage_clear:1', 'boss_stage_start:2', 'boss_stage_clear:2']);
 });
 
 test('each selected pigment pays for one valid boss face; a 3,999-pixel loop spends and registers nothing', () => {
@@ -109,8 +280,7 @@ test('each selected pigment pays for one valid boss face; a 3,999-pixel loop spe
     g.addDropToInventory(color);
     assert.equal(g.selectColor(color), true);
     start(s);
-    until(s, stage => stage.eraser.exposed);
-    const { x, y } = s.eraser.heart;
+    const { x, y } = open(s);
 
     assert.equal(s._tryCommitFace(box(x, y, 64.5, 15.5), { closedBy: 'cross' }), false);
     assert.equal(s.eraser.hp, 3);
@@ -137,25 +307,56 @@ test('each selected pigment pays for one valid boss face; a 3,999-pixel loop spe
   }
 });
 
-test('the sweep trims trail and ward only, charge locks its aim, and one volley produces eight slow homing crumbs', () => {
+test('one attack per turn, each announced: the sweep trims trail and ward only, the charge locks its aim, the crumbs are six and slow', () => {
   const s = stageWith(); start(s);
-  const b = s.eraser;
-  const x = b.to.x, y = b.to.y;
-  s.trail = [{ x: x - 120, y, age: 0 }, { x, y, age: 0 }, { x: x - 70, y: y + 90, age: 0 }];
+  const b = s.eraser, r = balance.boss.stages[0];
+  until(s, () => b.turn === 'attack', 600);
+  assert.equal(b.pattern, 'sweep');
+  // The path runs across the heart's patch. Nothing moves until the warning has been shown.
+  const { x, y } = b.heart;
+  s.x = 170; s.y = 590;
+  s.trail = [{ x: x - 150, y: y + 150, age: 0 }, { x, y, age: 0 }, { x: 170, y: 590, age: 0 }];
   s.ward = { x, y, r: 30, life: 4, absorbLeft: 3 };
-  until(s, s => s.eraser.pattern === 'charge');
+  const rest = { ...b.body };
+  tick(s, Math.round(r.SWEEP_WARN_S * 60) - 2);
+  assert.deepEqual(b.body, rest);
+  assert.equal(s.trail.length, 3);
+  until(s, () => b.turn === 'telegraph');
   assert.equal(s.ward, null);
   assert.ok(!s.trail.some(p => p.x === x && p.y === y));
   assert.equal(s.game.collectedFaces.length, 0);
-  const aim = { ...b.to };
-  s.x = 170; s.y = 590;
-  until(s, s => s.eraser.pattern === 'crumbs');
-  assert.deepEqual(b.to, aim);
   assert.equal(s.game.ink, 3);
-  assert.equal(s.bullets.filter(p => p.crumb).length, 8);
+
+  until(s, () => b.turn === 'attack', 600);
+  assert.equal(b.pattern, 'charge');
+  const aim = { ...b.to };
+  assert.deepEqual(aim, { x: 170, y: 590 });
+  s.x = 900; s.y = 200; // stepping off the lane during the warning is enough
+  until(s, () => b.turn === 'telegraph');
+  assert.deepEqual(b.to, aim);
+  assert.deepEqual(b.body, aim);
+  assert.equal(s.game.ink, 3);
+  assert.equal(s.game.hitCount, 0);
+
+  // Two openings have gone by, so this one waits. Striking it sets the eraser going again.
+  until(s, () => b.exposed);
+  assert.equal(b.held, true);
+  assert.equal(s._tryCommitFace(box(b.heart.x, b.heart.y), { closedBy: 'cross' }), true);
+  until(s, () => b.turn === 'attack');
+  assert.equal(b.pattern, 'crumbs');
+  s.x = 600; s.y = 200;
+  tick(s, Math.round(r.CRUMB_WARN_S * 60) - 2);
+  assert.equal(s.bullets.length, 0);
+  until(s, () => s.bullets.length > 0, 10);
+  assert.equal(s.bullets.filter(p => p.crumb).length, 6);
   const bullet = s.bullets[0]; const oldAngle = Math.atan2(bullet.vy, bullet.vx);
   tick(s, 34);
   assert.notEqual(Math.atan2(bullet.vy, bullet.vx), oldAngle);
+  assert.ok(Math.abs(Math.hypot(bullet.vx, bullet.vy) - r.CRUMB_SPEED) < 1e-9);
+  // The player's turn starts with a clean page.
+  s.bullets.push({ x: 600, y: 300, vx: 0, vy: 0, r: 5, life: 9, crumb: true, speed: 0, homingBelow: 0 });
+  until(s, () => b.exposed, 600);
+  assert.equal(s.bullets.length, 0);
 });
 
 test('a filled sheet still allows timed heart tracings without duplicating an archived face or its rewards', () => {
@@ -165,11 +366,12 @@ test('a filled sheet still allows timed heart tracings without duplicating an ar
   s.game.addDropToInventory('cobalt', 3);
   start(s);
   for (let i = 0; i < 3; i++) {
-    until(s, s => s.eraser.exposed);
-    assert.equal(s.eraser.heart.traceOnly, true);
-    const p = s.eraser.heart;
+    const p = open(s);
+    assert.equal(p.traceOnly, true);
     assert.equal(s._tryCommitFace(box(p.x, p.y), { closedBy: 'cross' }), 'rejected');
   }
+  assert.equal(s.eraser.hp, 0);
+  until(s, stage => stage.redDotActive);
   assert.equal(s.game.facesTotal, 0);
   assert.equal(s.game.dropsByColor.cobalt, 3);
   assert.equal(s.game.collectedFaces.length, 0);

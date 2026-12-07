@@ -1,4 +1,4 @@
-import { Eraser } from './eraser.js';
+import { BossFight } from './boss.js';
 import { LIFT_SECONDS, fitImprint, makeFlap, drawFlap } from './paper-motion.js';
 import { findCorners } from './shape.js';
 import { AUGMENT } from './augments.js';
@@ -235,7 +235,7 @@ export class Stage2D {
     this.trailLen = 0;
     this.closedPolys = [];
     this.firstFlap = null;
-    this.eraser = null;
+    this.boss = null;
     this.enteredAtMs = this.game.timeMs;
     this.lastAssistTip = null;
     this.colorEffects = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
@@ -350,13 +350,13 @@ export class Stage2D {
 
     // Gentle 2D completeness decay (§8.4: 0.2/s) without dropping below gen floor
     const genFloor = this.game.generation >= 4 ? 48 : this.game.generation >= 3 ? 24 : this.game.generation >= 2 ? 10 : 0;
-    if (this.game.completeness > genFloor && !this.redDotActive &&
-        (this.eraser || this.game.completeness < this.compB.BOSS_ENTER_COMPLETE)) {
+    if (this.game.completeness > genFloor && !this.redDotActive && !this.boss?.beaten &&
+        (this.boss || this.game.completeness < this.compB.BOSS_ENTER_COMPLETE)) {
       this.game.completeness = Math.max(genFloor, this.game.completeness - this.b.P2_DECAY * dt);
     }
 
     // Staggered 2D enemy spawns (§8.6)
-    if (!this.eraser) {
+    if (!this.boss) {
       if (this.watcherCount === 0 && this.elapsed >= 5) this._spawnWatcher();
       if (this.watcherCount === 1 && this.elapsed >= 30) this._spawnWatcher();
       if (this.enemies.filter((e) => e.type === 'gray').length < 3 && this.elapsed >= 15 && this.game.rand() < dt * 0.25) {
@@ -544,20 +544,18 @@ export class Stage2D {
 
     // A fatal bullet always ends this run, including on the chapter's final tick.
     if (this.game.mode !== '2d') return;
-    if (this.game.facesTotal === 0 && !this.eraser &&
+    if (this.game.facesTotal === 0 && !this.boss &&
         this.game.timeMs - this.enteredAtMs >= this.b.P2_AUTO_CLOSE_S * 1000) {
       this._assistFirstFace();
     }
-    if (!this.eraser && (this.game.completeness >= this.compB.BOSS_ENTER_COMPLETE ||
+    if (!this.boss && (this.game.completeness >= this.compB.BOSS_ENTER_COMPLETE ||
         this.game.timeMs >= this.compB.BOSS_ENTER_GRACE_S * 1000)) {
       const by = this.game.completeness >= this.compB.BOSS_ENTER_COMPLETE ? 'completeness' : 'time';
       this.game.completeness = Math.max(this.game.completeness, this.compB.BOSS_ENTER_COMPLETE);
-      this.eraser = new Eraser(this);
-      this.enemies.length = 0;
-      this.bullets.length = 0;
+      this.boss = new BossFight(this, by);
       this.game.track('eraser_start', { by, timeMs: Math.round(this.game.timeMs) });
     }
-    this.eraser?.update(dt, this);
+    this.boss?.update(dt, this);
     if (this.game.mode !== '2d') return;
 
     if (this.redDotActive && this.game.completeness >= this.b.P2_GEN5_COMPLETE) {
@@ -659,8 +657,8 @@ export class Stage2D {
         const loop = [...this.trail.slice(i), cur];
         const { area } = polygonAreaAndCentroid(loop);
         if (area >= this.b.P2_CLOSE_MIN) {
-          const heart = this.eraser?.heart;
-          const trace = heart?.traceOnly && this.eraser.exposed && pointInPolygon(heart.x, heart.y, loop);
+          const heart = this.boss?.heart;
+          const trace = heart?.traceOnly && this.boss.strikeable && pointInPolygon(heart.x, heart.y, loop);
           if (!trace && this._measureLoop(loop).newArea < this.b.P2_CLOSE_MIN) continue;
           if (this.game.spendQuills(this.b.P2_FARCLOSE_COST)) {
             this._tryCommitFace(loop, { closedBy: 'quill' });
@@ -725,7 +723,7 @@ export class Stage2D {
    */
   _tryCommitFace(loopPts, { closedBy = 'direct' } = {}) {
     if (loopPts.length < 3) return false;
-    if (closedBy === 'auto' && (this.game.facesTotal > 0 || this.eraser ||
+    if (closedBy === 'auto' && (this.game.facesTotal > 0 || this.boss ||
         this.game.timeMs - this.enteredAtMs < this.b.P2_AUTO_CLOSE_S * 1000)) return false;
     // Never commit a face from malformed points: a NaN area would poison score and completeness.
     for (const pt of loopPts) if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return false;
@@ -734,9 +732,9 @@ export class Stage2D {
     if (!Number.isFinite(area) || !Number.isFinite(cx) || !Number.isFinite(cy)) return false;
     if (area < minimum) return false;
     if (newArea < minimum) {
-      // On a saturated page the eraser carries its own blank heart. A successful trace
+      // On a saturated page the boss carries its own blank heart. A successful trace
       // consumes the trail only; the existing area's score, pigment and parts stay unchanged.
-      if (closedBy !== 'direct' && closedBy !== 'auto' && this.eraser?.heart.traceOnly && this._strikeHeart(loopPts, false)) return 'rejected';
+      if (closedBy !== 'direct' && closedBy !== 'auto' && this.boss?.heart?.traceOnly && this._strikeHeart(loopPts, false)) return 'rejected';
       this.game.particles.burst(cx, cy, 6, 'pencil', 70, 'scrap', 0.3);
       this.game.particles.floatText(cx, cy - 10, 'Already filled', 'pencil', 0.8);
       return 'rejected';
@@ -935,33 +933,44 @@ export class Stage2D {
     }
   }
 
-  _strikeHeart(loop, freshFace = true) {
-    const boss = this.eraser;
-    if (!boss?.hp || !pointInPolygon(boss.heart.x, boss.heart.y, loop)) return false;
-    if (!boss.exposed) {
-      // An early close may just have inked the advertised patch.
-      if (freshFace) boss.chooseHeart(this);
-      return false;
-    }
-    boss.hit(this);
-    if (boss.hp === 0) {
-      this.game.score += this.compB.BOSS_BONUS_SCORE;
-      this.game.scoreBreakdown.boss += this.compB.BOSS_BONUS_SCORE;
-      this.game.completeness = clamp(this.game.completeness + this.compB.COMPLETE_BOSS, this.b.P2_GEN5_COMPLETE, 100);
-      this.game.generation = 5;
-      this.redDotActive = true;
-      this.bullets.length = 0;
-      const { x, y } = this.b.P2_RED_DOT_POS;
-      this.game.particles.ring(x, y, 120, 'vermilion', 0.65);
-      this.game.hud.queueToast('reddot', 'Reach the upper-right vermilion dot to enter 3D', this.game.timeMs / 1000, this.game.audio);
-    }
-    return true;
+  /** The boss stage in play is the eraser. Kept for QA hooks and tests that name it. */
+  get eraser() {
+    return this.boss?.config.id === 'eraser' ? this.boss.actor : null;
   }
 
-  _damageEye() {
-    return this.game.damageEye(this.x, this.y, () => {
+  /** A closed loop strikes the boss when its heart is inside. */
+  _strikeHeart(loop, freshFace = true) {
+    const heart = this.boss?.heart;
+    if (!heart || !pointInPolygon(heart.x, heart.y, loop)) return false;
+    return this.boss.strike(this, freshFace);
+  }
+
+  /** The last boss stage is down. The score and the finished picture are settled at the blow. */
+  _onBossBeaten() {
+    this.game.score += this.compB.BOSS_BONUS_SCORE;
+    this.game.scoreBreakdown.boss += this.compB.BOSS_BONUS_SCORE;
+    this.game.completeness = clamp(this.game.completeness + this.compB.COMPLETE_BOSS, this.b.P2_GEN5_COMPLETE, 100);
+    this.game.generation = 5;
+  }
+
+  /** Its pieces have gathered at the corner where the page folds. */
+  _openRedDot() {
+    this.redDotActive = true;
+    this.bullets.length = 0;
+    const { x, y } = this.b.P2_RED_DOT_POS;
+    this.game.particles.ring(x, y, 120, 'vermilion', 0.65);
+    this.game.hud.queueToast('reddot', 'Reach the upper-right vermilion dot to enter 3D', this.game.timeMs / 1000, this.game.audio);
+  }
+
+  /** `fromBoss` marks a hit dealt by the boss stage in play, which may cost less than a stray shot. */
+  _damageEye(fromBoss = false) {
+    const rules = fromBoss ? this.boss?.hitRules() : null;
+    const ink = this.game.ink;
+    const hurt = this.game.damageEye(this.x, this.y, () => {
       this.game.completeness = Math.max(0, this.game.completeness + (this.damageCompleteness ?? this.compB.COMPLETE_HIT));
-    });
+    }, rules ?? undefined);
+    if (hurt && rules?.spareLastInk && this.game.ink === ink) this.boss.onSpared(this);
+    return hurt;
   }
 
   _checkGenerationUpgrade(cx, cy) {
@@ -1119,13 +1128,13 @@ export class Stage2D {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
       const from = { x: b.x, y: b.y };
-      if (b.crumb && !b.deflected && b.life < 3) {
+      if (b.crumb && !b.deflected && b.life < b.homingBelow) {
         const current = Math.atan2(b.vy, b.vx);
         const target = Math.atan2(this.y - b.y, this.x - b.x);
         const delta = Math.atan2(Math.sin(target - current), Math.cos(target - current));
         const heading = current + clamp(delta, -dt * 1.35, dt * 1.35);
-        b.vx = Math.cos(heading) * 110;
-        b.vy = Math.sin(heading) * 110;
+        b.vx = Math.cos(heading) * b.speed;
+        b.vy = Math.sin(heading) * b.speed;
       }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
@@ -1161,7 +1170,7 @@ export class Stage2D {
       // Only the center 6px eye hurtbox takes damage (§0.1, §8.4)!
       if (Math.hypot(b.x - this.x, b.y - this.y) <= this.b.P2_EYE_R + b.r) {
         this.bullets.splice(i, 1);
-        this._damageEye();
+        this._damageEye(!!b.crumb);
         if (this.game.mode !== '2d') return;
       }
     }
@@ -1171,8 +1180,8 @@ export class Stage2D {
     let hint = 'WASD Roll · Close a loop · Space Lunge';
     if (this.redDotActive) {
       hint = 'Reach the upper-right vermilion dot to enter 3D';
-    } else if (this.eraser) {
-      hint = this.eraser.hint();
+    } else if (this.boss) {
+      hint = this.boss.hint();
     } else if (this.elapsed - this.lastFaceAt > 14) {
       hint = 'Roll across your trail to close a loop';
     }
@@ -1193,6 +1202,7 @@ export class Stage2D {
       completeness: Math.round(this.game.completeness),
       generation: this.game.generation,
       redDotActive: this.redDotActive,
+      boss: this.boss?.state() ?? null,
       eraser: this.eraser?.state() ?? null,
       purifiedCount: this.game.purifiedCount,
       colorEffects: { ...this.colorEffects },
@@ -1205,6 +1215,7 @@ export class Stage2D {
     return {
       player: { x: this.x, y: this.y },
       redDot: this.redDotActive ? this.b.P2_RED_DOT_POS : null,
+      boss: this.boss?.state() ?? null,
       eraser: this.eraser?.state() ?? null,
       marks: this.legacyMarks.filter(mark => !mark.purified).map(({ x, y, kind }) => ({ x, y, kind })),
       drops: this.drops.map((d) => ({ x: d.x, y: d.y })),
@@ -1462,7 +1473,7 @@ export class Stage2D {
       ctx.restore();
     }
 
-    this.eraser?.render(ctx);
+    this.boss?.render(ctx, this);
 
     // Vermilion Dot (2D -> 3D Gate, §3.8)
     if (this.redDotActive) {
@@ -1499,6 +1510,8 @@ export class Stage2D {
     if (!blinkHide) {
       this._drawTriangle(ctx, this.x, this.y, this.angle, this.b.P2_TRI_R, 1, false);
     }
+
+    this.boss?.renderOverlay(ctx, this);
   }
 
   _drawTriangle(ctx, x, y, angle, r, alpha, ghost) {
