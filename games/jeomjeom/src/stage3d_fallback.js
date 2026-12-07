@@ -76,7 +76,7 @@ export class Stage3DPlaceholder {
     this.game.hud.setFrame('blender', 'VIEWPORT_3D.BLEND');
     this.game.hud.queueToast(
       'parts3d',
-      'Roll the cube to the red dot with WASD',
+      'Solid — Roll the cube with WASD to reach the vermilion dot',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -221,7 +221,7 @@ export class Stage3DPlaceholder {
     return {
       gaugeText: `Parts ${this.parts.length}`,
       dimLabel: '3D · Solid',
-      hint: 'WASD to move · Space to fire a part · Reach the red dot',
+      hint: 'WASD Move · Space Throw part · Reach the vermilion dot',
     };
   }
 

@@ -8,7 +8,7 @@ const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
 
 /**
  * Renders the completed run's unique Artwork Archive (§3.10, §8.9) onto any target canvas.
- * Guarantees a non-empty artwork even on early game-over (§9.5 fallback).
+ * The paper, frame and signature remain visible even when the run has no marks.
  */
 export function renderArtworkCanvas(game, targetCanvas) {
   const w = targetCanvas.width;
@@ -65,15 +65,14 @@ export function renderArtworkCanvas(game, targetCanvas) {
     });
     ctx.stroke();
     ctx.restore();
-  } else {
-    // Fallback minimum dots (§9.5: never blank)
+  } else if (game.dotPath.length === 1) {
+    const [point] = game.dotPath;
     ctx.save();
-    ctx.fillStyle = PALETTE.ink;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc((360 + i * 240) * sx, (320 + (i % 2) * 80) * sy, 8 * sx, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = PALETTE.pencil;
+    ctx.globalAlpha = 0.32;
+    ctx.beginPath();
+    ctx.arc(point.x * sx, point.y * sy, 1.25 * sx, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -97,19 +96,14 @@ export function renderArtworkCanvas(game, targetCanvas) {
   }
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
-  const archivedFaces = game.collectedFaces.length ? game.collectedFaces : game.lastHandoffState?.collectedFaces || [];
-  const faces = archivedFaces.length > 0
-    ? archivedFaces
-    : [{
-        elementColor: game.selectedColor || 'vermilion',
-        points: [
-          { x: 520, y: 260 },
-          { x: 760, y: 290 },
-          { x: 640, y: 470 },
-        ],
-      }];
-
-  for (const f of faces) {
+  const inherited = game.collectedFaces.length ? game.collectedFaces : game.lastHandoffState?.collectedFaces || [];
+  const first = game.lastHandoffState?.graphics?.firstFace || game.firstArtworkFace;
+  const validFirst = first?.id && Array.isArray(first.outline) && first.outline.length >= 3 &&
+    first.outline.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  // Older first-face imprints carry only the outline. Keep the actual face's purification data.
+  const firstRecord = validFirst && inherited.find(face => face.id === first.id);
+  const archivedFaces = validFirst ? [firstRecord || first, ...inherited.filter(face => face.id !== first.id)] : inherited;
+  for (const f of archivedFaces) {
     const pts = f.points || f.outline?.map(([x, y]) => ({ x, y })) || [];
     if (pts.length < 3) continue;
     const uncolored = f.elementColor === 'none';
@@ -147,24 +141,28 @@ export function renderArtworkCanvas(game, targetCanvas) {
 
   // Keep the cleansed face even when it fell below the attack inventory's area cutoff.
   const legacy = readResultLegacy(game);
-  if (legacy) {
-    const terrain = terrainFaces({ legacy, collectedFaces: game.collectedFaces });
-    ctx.save();
-    ctx.scale(sx, sy);
-    const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
-    for (const [i, face] of terrain.entries()) {
-      if (face.outline?.length >= 3 && !archivedFaces.some(f => f.id === face.id)) {
-        ctx.strokeStyle = PALETTE.pencil;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        face.outline.forEach(([x,y], k) => k ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
-        ctx.closePath();
-        ctx.stroke();
-      }
-      drawPurifiedStamp(ctx, face, i === 0 && cleanseCard);
+  const terrain = terrainFaces({ legacy, collectedFaces: archivedFaces });
+  const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
+  ctx.save();
+  ctx.scale(sx, sy);
+  for (const [i, face] of terrain.entries()) {
+    if (face.outline?.length >= 3 && !archivedFaces.some(f => f.id === face.id)) {
+      ctx.strokeStyle = PALETTE.pencil;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      face.outline.forEach(([x,y], k) => k ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+      ctx.closePath();
+      ctx.stroke();
     }
-    ctx.restore();
+    drawPurifiedStamp(ctx, face, i === 0 && cleanseCard, PALETTE.vermilion);
   }
+  // A recorded purification also belongs in the print when it did not create a 3D platform.
+  for (const face of archivedFaces) {
+    if (face.purified === true && !terrain.some(platform => platform.id === face.id)) {
+      drawPurifiedStamp(ctx, face, false, PALETTE.vermilion);
+    }
+  }
+  ctx.restore();
 
   // Layer 4: 3D origami silhouette
   if (game.origamiSilhouette && game.origamiSilhouette.length >= 4) {
@@ -194,7 +192,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.font = `600 ${Math.max(11, Math.round(16 * sx))}px ui-monospace, monospace`;
   ctx.textAlign = 'right';
   ctx.fillText(
-    `DOTGEVO · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString()} #opengamejam`,
+    `DOTGEVO · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString('en-US')} #opengamejam`,
     w - 72 * sx,
     h - 48 * sy,
   );
@@ -232,16 +230,24 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.strokeRect(14 * sx, 14 * sy, w - 28 * sx, h - 28 * sy);
 }
 
+const DIMENSION_HEADINGS = {
+  '0D': 'You became a dot',
+  '1D': 'You became a line',
+  '2D': 'You became a plane',
+  '3D': 'You became a solid',
+};
+
+export function resultHeading(dimension, won) {
+  const heading = DIMENSION_HEADINGS[dimension] || (won ? 'Run complete' : 'Run ended');
+  return won ? heading : `${heading} · Out of ink`;
+}
+
+export function restartLabel(seconds) {
+  return seconds > 0 ? `Restart available in ${Math.ceil(seconds)}s` : 'R · Restart';
+}
+
 export function showResultScreen(game, won) {
-  const dimTitle = {
-    '0D': 'You became a dot',
-    '1D': 'You became a line',
-    '2D': 'You became a plane',
-    '3D': 'You folded into 3D',
-  };
-  document.getElementById('result-heading').textContent = won
-    ? dimTitle[game.reachedDimension] || 'You folded into 3D'
-    : `${dimTitle[game.reachedDimension] || 'Run over'} (out of ink)`;
+  document.getElementById('result-heading').textContent = resultHeading(game.reachedDimension, won);
 
   // Local persistence (§9.1 #8, localStorage only)
   let best = Math.round(game.score);
@@ -253,15 +259,15 @@ export function showResultScreen(game, won) {
     // ignore storage errors
   }
 
-  document.getElementById('res-score').textContent = Math.round(game.score).toLocaleString();
+  document.getElementById('res-score').textContent = Math.round(game.score).toLocaleString('en-US');
   document.getElementById('res-time').textContent = formatTime(game.timeMs);
   document.getElementById('res-combo').textContent = `×${game.comboMax.toFixed(1)}`;
-  document.getElementById('res-best').textContent = best.toLocaleString();
+  document.getElementById('res-best').textContent = best.toLocaleString('en-US');
   document.getElementById('result-breakdown').textContent =
     `Drops ${game.dotsCollectedTotal} (+${game.scoreBreakdown.drops}) · ` +
     `Vertices ${game.vertices} (+${game.scoreBreakdown.vertices}) · ` +
-    `Faces ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
-    `Enemies +${game.scoreBreakdown.enemies} · Bonuses +${game.scoreBreakdown.bonuses}`;
+    `Faces closed ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
+    `Enemy points +${game.scoreBreakdown.enemies} · Bonus +${game.scoreBreakdown.bonuses}`;
 
   const legacy = readResultLegacy(game);
   const lineage = document.getElementById('result-lineage');
@@ -291,8 +297,8 @@ export function showResultScreen(game, won) {
   }
 
   const btnRestart = document.getElementById('btn-restart');
-  btnRestart.disabled = true;
-  btnRestart.textContent = 'Restart in 2s…';
+  btnRestart.disabled = game.resultReadyTimer > 0;
+  btnRestart.textContent = restartLabel(game.resultReadyTimer);
   document.getElementById('result-details').open = false;
   game.resultOverlay.classList.remove('hidden');
   document.getElementById('result-heading').focus({ preventScroll: true });
@@ -306,7 +312,7 @@ export function downloadArchivePng(game) {
 
   const now = new Date();
   const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const filename = `dotgevo_${game.seed}_${ymd}.png`;
+  const filename = `jeomjeom_${game.seed}_${ymd}.png`;
   const dataUrl = full.toDataURL('image/png');
 
   const a = document.createElement('a');

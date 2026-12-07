@@ -1,6 +1,6 @@
 import { AUGMENT } from './augments.js';
 
-const TITLES = ['', 'Evolve into a Line', 'Evolve into a Plane', 'Evolve into a World'];
+const TITLES = ['', 'Evolve into a Line', 'Evolve into a Plane', 'Evolve into a Solid'];
 
 function element(tag, text, className) {
   const el = document.createElement(tag);
@@ -80,7 +80,7 @@ export class AugmentChoice {
 
   displayTime() {
     const seconds = Math.ceil((this.limit - this.elapsed) / 1000);
-    const text = `Auto in ${seconds}s`;
+    const text = `Auto-select in ${seconds}s`;
     if (this.countdown.textContent !== text) this.countdown.textContent = text;
   }
 
@@ -140,7 +140,7 @@ export function showAugmentResult(game, fresh) {
   const stamps = document.getElementById('result-augments');
   stamps.replaceChildren(...selected.map(id => {
     const card = AUGMENT[id];
-    return element('span', `${card.mark} ${card.name}${fresh.includes(id) ? ' · New' : ''}`);
+    return element('span', `${card.mark} ${card.name}${fresh.includes(id) ? ' · New discovery' : ''}`);
   }));
   const archive = document.getElementById('augment-archive');
   archive.hidden = !game.augmentsEnabled;

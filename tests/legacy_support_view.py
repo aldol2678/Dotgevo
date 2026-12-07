@@ -20,7 +20,6 @@ START = """async shape => {
   st.player.x = -4.2; st.player.z = 0.6; st.player.faceX = 1; st.player.faceZ = 0;
   const view = st.supportView;
   const batch = view.batches[shape];
-  const idle = st.renderer.info.render.calls;
   st.support = new LegacySupport(shape);
   st.support.cooldown = 0.02;
   // The overlay drawing the meshes replaced must stay unused.
@@ -29,15 +28,24 @@ START = """async shape => {
   const frames = [];
   const others = Object.entries(view.batches).filter(([key]) => key !== shape).map(([, b]) => b.mesh);
   const render = st.render.bind(st);
+  const sample = {};
   st.render = () => {
+    // Compare the very same scene with and without the troop. Projectiles share a draw call.
+    if (batch.mesh.visible && sample.without === undefined) {
+      batch.mesh.visible = false;
+      render();
+      sample.without = st.renderer.info.render.calls;
+      batch.mesh.visible = true;
+    }
     render();
+    if (sample.without !== undefined && sample.with === undefined) sample.with = st.renderer.info.render.calls;
     const a = st.support.active;
     const ys = [];
     for (let i = 1; i < batch.pos.length; i += 3) ys.push(batch.pos[i]);
     frames.push({
       active: !!a, visible: batch.mesh.visible, showing: view.showing,
       othersVisible: others.some(mesh => mesh.visible),
-      calls: st.renderer.info.render.calls, bullets: st.bullets.filter(b => b.active).length,
+      calls: st.renderer.info.render.calls,
       top: Math.max(...ys), first: [batch.pos[0], batch.pos[1], batch.pos[2]],
       plates: view.plateK.map(k => Math.round(k * 100) / 100),
       charges: a ? a.charges : null,
@@ -47,7 +55,7 @@ START = """async shape => {
       wall: a && a.charges !== undefined ? [a.x, a.y, a.z] : null,
     });
   };
-  window.supportProbe = { frames, idle, overlayDraws: () => overlayDraws };
+  window.supportProbe = { frames, sample, overlayDraws: () => overlayDraws };
 }"""
 
 # Two wads fired straight at the wall's face, so two plates must fold.
@@ -110,7 +118,7 @@ class LegacySupportView(TestCase):
                 page.evaluate(FIRE)
             page.wait_for_function("(() => { const f = supportProbe.frames; return f.some(x => x.active) && !f.at(-1).active; })()")
             page.wait_for_function("supportProbe.frames.at(-1).showing === null")
-            probe = page.evaluate("({ frames: supportProbe.frames, idle: supportProbe.idle, overlayDraws: supportProbe.overlayDraws() })")
+            probe = page.evaluate("({ frames: supportProbe.frames, sample: supportProbe.sample, overlayDraws: supportProbe.overlayDraws() })")
             debug = page.evaluate(f"{STATE}.stage3d.support")
         finally:
             page.close()
@@ -121,9 +129,9 @@ class LegacySupportView(TestCase):
         # While the rules have a troop out, its mesh is on screen — and only its mesh.
         self.assertTrue(all(f["visible"] and f["showing"] == shape for f in live))
         self.assertFalse(any(f["othersVisible"] for f in frames))
-        # One draw call per troop: nothing else moved in the scene but enemy wads (one call each).
-        for f in live:
-            self.assertLessEqual(f["calls"], probe["idle"] + 1 + f["bullets"], f)
+        sample = probe["sample"]
+        self.assertEqual(sample["with"] - sample["without"], 1, sample)
+        self.assertLessEqual(max(f["calls"] for f in frames), 60)
         self.assertEqual(probe["overlayDraws"], 0)
         # Gone once it has folded away, and the stage read-out agrees.
         self.assertFalse(frames[-1]["visible"])
@@ -159,7 +167,7 @@ class LegacySupportView(TestCase):
             after = [f for f in frames[frames.index(live[-1]) + 1:] if f["visible"]]
             self.assertTrue(after, "the crane vanished without unfolding")
         self.assertFalse(errors, errors)
-        print(f"{shape}: {len(live)} frames shown, {probe['idle']} → {max(f['calls'] - f['bullets'] for f in live)} draw calls")
+        print(f"{shape}: {len(live)} frames shown, {sample['without']} → {sample['with']} draw calls")
 
 
 if __name__ == "__main__":

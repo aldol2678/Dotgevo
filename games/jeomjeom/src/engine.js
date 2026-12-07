@@ -11,6 +11,7 @@ import { AugmentChoice, showAugmentResult } from './augment-ui.js';
 import { AudioSystem } from './audio.js';
 import { ParticlePool } from './particles.js';
 import { HudController } from './hud.js';
+import { resultHeading, restartLabel } from './result.js';
 import { Stage0D } from './stage0d.js';
 import { makeFaceHistory, readLegacy, recordFace } from './legacy.js';
 import { OPENING_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle } from './paper-motion.js';
@@ -142,10 +143,11 @@ export class GameEngine {
     this.time0dEndMs = null;
     this.time1dEndMs = null;
     this.time2dEndMs = null;
-    this.firstFaceCloseMs = null;
     this.firstFaceCloseMethod = null;
+    this.firstFaceCloseMs = null;
     this.pickupMarks = [];
     this.firstImprint = null;
+    this.firstFaceOutline = null;
     this.openingDirection = { x: 0, y: 0 };
 
     this.score = 0;
@@ -184,6 +186,7 @@ export class GameEngine {
     this.completeness = 0;
     this.collectedFaces = [];
     this.faceHistory = makeFaceHistory();
+    this.firstArtworkFace = null;
     this.dashMarks = [];
     this.style0D = 'whip';
     this.style1D = 'ward';
@@ -507,7 +510,7 @@ export class GameEngine {
     if (this.stageFactories.create3D && this.lastHandoffState) {
       this.stage3d = this.stageFactories.create3D(this);
       this.stage3d.enter(this.lastHandoffState, remaining);
-      this.hud.showNotice('Continuing in the simpler view', this.timeMs / 1000, this.audio);
+      this.hud.showNotice('Continuing in a simpler view', this.timeMs / 1000, this.audio);
     } else {
       this.stage3d = null;
       this.finishRun(true);
@@ -604,6 +607,14 @@ export class GameEngine {
   }
 
   recordLegacyFace(face) {
+    // The first accepted contour belongs to the artwork even if twelve larger faces displace its part.
+    if (!this.firstArtworkFace) {
+      this.firstArtworkFace = {
+        id: face.id, elementColor: face.elementColor,
+        ...(face.purified && { purified: true, pos: { ...face.pos } }),
+        outline: face.points.map(({ x, y }) => [x, y]),
+      };
+    }
     recordFace(this.faceHistory, face);
   }
 
@@ -686,6 +697,7 @@ export class GameEngine {
   }
 
   on2DComplete() {
+    if (this.mode === 'result') return;
     this._offerEvolution(3, () => this._beginFold());
   }
 
@@ -755,6 +767,12 @@ export class GameEngine {
         generation: this.generation,
         completeness: Math.round(this.completeness),
         palette: 'paper_ink',
+        ...(this.firstArtworkFace && { firstFace: {
+          id: this.firstArtworkFace.id,
+          elementColor: this.firstArtworkFace.elementColor,
+          ...(this.firstArtworkFace.purified && { purified: true, pos: { ...this.firstArtworkFace.pos } }),
+          outline: this.firstArtworkFace.outline.map(([x, y]) => [x, y]),
+        } }),
         frame: frameMap[this.hud._cache.frame] || 'photoshop',
       },
       resources: {
@@ -856,7 +874,7 @@ export class GameEngine {
   }
 
   finishRun(won) {
-    if (this.resultCommitted) return;
+    if (this.resultCommitted || this.mode === 'result') return;
     this.resultCommitted = true;
     this.finishedWallMs = this.wallMs;
     this.choice.reset();
@@ -902,29 +920,21 @@ export class GameEngine {
     if (!button) return;
     const seconds = Math.ceil(this.resultReadyTimer);
     button.disabled = seconds > 0;
-    const label = seconds > 0 ? `Restart in ${seconds}s…` : 'R · Restart';
+    const label = restartLabel(seconds);
     if (button.textContent !== label) button.textContent = label;
   }
 
   _showBasicResult(won) {
-    const dimTitle = {
-      '0D': 'You became a dot',
-      '1D': 'You became a line',
-      '2D': 'You became a plane',
-      '3D': 'You folded into 3D',
-    };
-    document.getElementById('result-heading').textContent = won
-      ? dimTitle[this.reachedDimension] || 'Run complete'
-      : dimTitle[this.reachedDimension];
-    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('result-heading').textContent = resultHeading(this.reachedDimension, won);
+    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('res-time').textContent = `${(this.timeMs / 1000).toFixed(2)}s`;
     document.getElementById('res-combo').textContent = `×${this.comboMax.toFixed(1)}`;
-    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('result-breakdown').textContent =
-      `Drops ${this.dotsCollectedTotal} · Line scraps ${this.quillsTotal} · Faces ${this.facesTotal}`;
+      `Drops ${this.dotsCollectedTotal} · Line fragments ${this.quillsTotal} · Faces closed ${this.facesTotal}`;
     const btnRestart = document.getElementById('btn-restart');
-    btnRestart.disabled = true;
-    btnRestart.textContent = 'Restart in 2s…';
+    btnRestart.disabled = this.resultReadyTimer > 0;
+    btnRestart.textContent = restartLabel(this.resultReadyTimer);
     this.resultOverlay.classList.remove('hidden');
   }
 
@@ -1261,6 +1271,8 @@ export class GameEngine {
         this.eyeY = this.stage2d.y;
         if (opts.drops) this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, ...opts.drops };
         this.ensureValidSelectedColor();
+        // This QA shortcut models late 2D so supplied paint stock can still produce coloured 3D parts.
+        if (loops.length && this.totalDropsRemaining > 0) this.generation = 3;
         for (const loop of loops) {
           if (loop.color) this.selectColor(loop.color);
           this.stage2d._tryCommitFace(loop.pts);
@@ -1406,7 +1418,7 @@ export class GameEngine {
     if (this.mode === '0d') stageInfo = this.stage0d.getHudInfo();
     else if (this.mode === '1d' && this.stage1d) stageInfo = this.stage1d.getHudInfo();
     else if (this.mode === '2d' && this.stage2d) stageInfo = this.stage2d.getHudInfo();
-    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'Folding the paper' };
+    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'The paper folds' };
     else if (this.mode === '3d' && this.stage3d) stageInfo = this.stage3d.getHudInfo();
 
     this.hud.sync({
@@ -1421,6 +1433,7 @@ export class GameEngine {
       selectedColor: this.selectedColor,
       quills: this.quills,
       facesCount: this.collectedFaces.length,
+      firstFaceOutline: this.firstFaceOutline,
       generation: this.generation,
       completeness: this.completeness,
       partsRemaining: this.mode === '3d' && this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,
@@ -1452,7 +1465,7 @@ export class GameEngine {
     }
     ctx.save();
 
-    if (this.shakeTimer > 0) {
+    if (this.shakeTimer > 0 && !this.reducedMotion?.matches) {
       const s = this.shakeMag * (this.shakeTimer / 0.22);
       ctx.translate((Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2);
     }
