@@ -245,6 +245,7 @@ export class GameEngine {
   restart(autoStart = true) {
     this._initRunState();
     this.paused = false;
+    this.audio.setPaused(false, { resume: false });
     if (autoStart) {
       this._beginPlay();
     } else {
@@ -978,6 +979,7 @@ export class GameEngine {
     const setPaused = (paused) => {
       if (this.mode === 'ready' || this.mode === 'result' || this.glLost) return;
       this.paused = paused;
+      this.audio.setPaused(paused);
       this.pauseOverlay.classList.toggle('hidden', !paused);
       if (this.choice.active) {
         this.choice.suspend(paused || document.hidden || !document.hasFocus());
@@ -1077,11 +1079,14 @@ export class GameEngine {
 
     // Auto-pause on tab blur (§5.1)
     document.addEventListener('visibilitychange', () => {
-      if (this.choice.active) { suspendChoice(); return; }
-      if (document.hidden && this.mode !== 'ready' && this.mode !== 'result') {
+      if (this.choice.active) {
+        suspendChoice();
+      } else if (document.hidden && this.mode !== 'ready' && this.mode !== 'result') {
         this.paused = true;
         this.pauseOverlay.classList.remove('hidden');
       }
+      // Nothing keeps sounding behind the pause menu or from a tab nobody is looking at.
+      this.audio.setPaused(this.paused || document.hidden);
     });
 
     // Prevent right-click menu on canvas (§5.1)
