@@ -115,7 +115,7 @@ test('a vertex is pinned on every second cut, two at most', () => {
   assert.deepEqual(pinned, [0, 1, 1, 2, 2, 2]);
 });
 
-test('plus then minus opens 2D with 5 line pieces and the third vertex', () => {
+test('plus then minus opens 2D with 5 line pieces and one transition vertex', () => {
   const { game, stage } = makeStage();
   stage._addGauge(10);
   stage.enemies.length = 0;
@@ -190,4 +190,99 @@ test('an anchor holds the line and the circuit window; a twist or 1.2s frees it 
   assert.equal(stage.latch, null);
   assert.equal(stage.cutsCount, cuts + 1);
   assert.equal(stage.enemies.includes(anchor), false);
+});
+
+test('a fatal eye hit ends the stage before a direct, automatic or capped transition', () => {
+  for (const route of ['direct', 'auto', 'cap']) {
+    const { stage, game } = makeStage();
+    stage._addGauge(10);
+    stage.enemies.length = 0;
+    if (route === 'direct') {
+      Object.assign(stage, stage.circuit.plus);
+      stage.update(DT, NO_INPUT);
+      Object.assign(stage, stage.circuit.minus);
+    } else if (route === 'auto') {
+      stage.circuit.sinceOn = stage.b.P1_CIRCUIT_AUTO_S - DT;
+    }
+    game.damageEye = () => { game.mode = 'result'; };
+    stage._spawnGearAt(stage.x, stage.y, 1);
+    stage.update(DT, NO_INPUT);
+    stage.completeByTimeCap();
+    assert.equal(game.mode, 'result', route);
+    assert.equal(stage.done, true, route);
+    assert.deepEqual([game.completed, game.quills, game.vertices], [0, 0, 0], route);
+    assert.equal(game.tracked.some(e => e.name === 'circuit'), false, route);
+  }
+});
+
+test('the last flight step cuts and stops at the charged distance', () => {
+  const { stage, game } = makeStage(300, 360);
+  const flyRight = { ...NO_INPUT, right: true };
+  stage.angle = Math.PI / 2;
+  stage._addGauge(4);
+  run(stage, 0.5, { ...NO_INPUT, spaceDown: true });
+  const distance = stage.b.P1_LAUNCH_SPEED * stage.b.P1_LAUNCH_S;
+  stage._spawnGearAt(stage.x + distance + 12, stage.y, 1);
+  stage.enemies[0].speed = 0;
+  game.damageEye = () => assert.fail('eye hit while flying');
+  run(stage, stage.b.P1_LAUNCH_S - DT, flyRight);
+  assert.equal(stage.cutsCount, 0);
+  stage.update(DT, flyRight);
+  assert.equal(stage.cutsCount, 1);
+  assert.equal(stage.launchTimer, 0);
+  assert.ok(Math.abs(stage.x - (300 + distance)) < 1e-8);
+
+  // A last step shorter than a fixed tick moves only for its remaining time.
+  const x = stage.x;
+  stage.launchTimer = DT / 2;
+  stage.update(DT, flyRight);
+  assert.ok(Math.abs(stage.x - x - stage.b.P1_LAUNCH_SPEED * DT / 2) < 1e-8);
+  assert.equal(stage.launchTimer, 0);
+});
+
+test('mouse aim preserves the anchored grip and Q still twists the body free', () => {
+  const { stage } = makeStage();
+  stage._addGauge(10);
+  const anchor = stage.enemies.find(e => e.side === 'plus');
+  stage.x = anchor.x + 60;
+  stage.y = anchor.y;
+  stage.angle = 0;
+  run(stage, 0.7);
+  assert.equal(stage.latch.anchor, anchor);
+  const before = stage.getEndpoints();
+  stage.update(DT, { ...NO_INPUT, mouseDown: true, mouseX: before.x2, mouseY: before.y2 + 180 });
+  assert.deepEqual(stage.getEndpoints(), before);
+  assert.equal(stage.latch.anchor, anchor);
+  assert.equal(stage.latch.turned, 0);
+  assert.equal(stage.bullets[0].vx, 0);
+  assert.ok(stage.bullets[0].vy > 0);
+  run(stage, 0.55, { ...NO_INPUT, q: true });
+  assert.equal(stage.latch, null);
+  assert.equal(stage.cutsCount, 1);
+});
+
+test('two cuts then any live transition grants exactly one extra vertex', () => {
+  for (const [route, reward] of [['direct', 5], ['auto', 3], ['cap', 0]]) {
+    const { stage, game } = makeStage();
+    cutGear(stage);
+    cutGear(stage);
+    assert.equal(game.vertices, 1);
+    const before = game.quills;
+    stage._addGauge(10);
+    stage.enemies.length = 0;
+    stage.looseDrops.length = 0;
+    stage.respawnQueue.length = 0;
+    if (route === 'direct') {
+      Object.assign(stage, stage.circuit.plus);
+      stage.update(DT, NO_INPUT);
+      Object.assign(stage, stage.circuit.minus);
+      stage.update(DT, NO_INPUT);
+    } else if (route === 'auto') {
+      run(stage, stage.b.P1_CIRCUIT_AUTO_S);
+    } else {
+      stage.completeByTimeCap();
+    }
+    stage.completeByTimeCap();
+    assert.deepEqual([game.completed, game.quills - before, game.vertices], [1, reward, 2], route);
+  }
 });

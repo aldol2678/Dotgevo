@@ -78,12 +78,13 @@ test('the window runs out without penalty and can be retried', () => {
   assert.equal(c.attempts, 2);
 });
 
-test('the window starts when the body leaves plus', () => {
+test('staying on plus starts one window and still gets the assist at 12s', () => {
   const c = live();
-  run(c, 3.0, ON_PLUS);
-  assert.ok(Math.abs(c.timeLeft - 3.5) < 1e-9);
-  assert.deepEqual(run(c, 3.4, FAR), []);
-  assert.deepEqual(run(c, 0.05, ON_MINUS), ['closed']);
+  assert.deepEqual(run(c, 3.0, ON_PLUS), ['armed']);
+  assert.ok(Math.abs(c.timeLeft - (0.5 + DT)) < 1e-9);
+  assert.deepEqual(run(c, 9.0, ON_PLUS), ['expired', 'auto']);
+  assert.equal(c.attempts, 1);
+  assert.equal(c.closedBy, 'auto');
 });
 
 test('the window does not run down while an anchor holds the line', () => {
@@ -119,18 +120,27 @@ test('the guide shows from 8s to 11s and the circuit closes itself at 12s', () =
   assert.equal(c.closedBy, 'auto');
 });
 
-test('the assist waits for an attempt in progress', () => {
-  const c = live();
-  run(c, 11.5, FAR);
-  assert.deepEqual(run(c, 0.1, ON_PLUS), ['armed']);
-  assert.deepEqual(run(c, 2.0, FAR), [], 'past 12s but the window is still open');
-  assert.deepEqual(run(c, 0.1, ON_MINUS), ['closed']);
-  assert.equal(c.closedBy, 'direct');
+test('a manual attempt or an anchor does not move the assist deadline', () => {
+  for (const held of [false, true]) {
+    const c = live();
+    run(c, 11.5, FAR);
+    assert.deepEqual(run(c, 0.1, ON_PLUS), ['armed']);
+    assert.deepEqual(run(c, 0.4, FAR, held), ['auto']);
+    assert.equal(c.closedBy, 'auto');
+  }
+});
 
-  const late = live();
-  run(late, 11.5, FAR);
-  run(late, 0.1, ON_PLUS);
-  assert.deepEqual(run(late, 3.6, FAR), ['expired', 'auto']);
+test('a valid minus contact wins on the deadline, but not after the manual window', () => {
+  const tie = live();
+  run(tie, 11.5, FAR);
+  tie.update(DT, ON_PLUS);
+  assert.equal(tie.update(CFG.autoS - tie.sinceOn, ON_MINUS), 'closed');
+
+  for (const [elapsed, expected] of [[CFG.seqS, 'closed'], [CFG.seqS + DT, 'expired']]) {
+    const c = live();
+    c.update(DT, ON_PLUS);
+    assert.equal(c.update(elapsed, ON_MINUS), expected);
+  }
 });
 
 test('a body that bridges both terminals closes at once', () => {

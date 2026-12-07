@@ -1,6 +1,8 @@
 // The 1D circuit (GDD §3.6): touch `+`, then `−` inside the window, and 2D opens.
 // Pure state machine: no game state, so it can be tested with `node --test`.
 
+const TIME_EPSILON = 1e-9; // seconds, for deadlines reached in fixed-size steps
+
 function distToSegment(px, py, s) {
   const dx = s.x2 - s.x1;
   const dy = s.y2 - s.y1;
@@ -39,6 +41,7 @@ export class Circuit {
     this.sinceOn = 0;
     this.timeLeft = 0;
     this.attempts = 0;
+    this.wasOnPlus = false;
     this.closedBy = null; // 'direct' | 'auto'
   }
 
@@ -51,7 +54,7 @@ export class Circuit {
 
   get guideOn() {
     return this.state !== 'off' && this.state !== 'closed' &&
-      this.sinceOn >= this.guideS && this.sinceOn < this.guideS + this.guideShowS;
+      this.sinceOn >= this.guideS - TIME_EPSILON && this.sinceOn < this.guideS + this.guideShowS - TIME_EPSILON;
   }
 
   /**
@@ -64,32 +67,28 @@ export class Circuit {
 
     const onPlus = touchesTerminal(this.plus, segments, this.touchR);
     const onMinus = touchesTerminal(this.minus, segments, this.touchR);
+    const enteredPlus = onPlus && !this.wasOnPlus;
+    this.wasOnPlus = onPlus;
 
+    let event = null;
     if (this.state === 'armed') {
-      if (onMinus) return this._close('direct');
-      if (onPlus) {
-        this.timeLeft = this.seqS; // still on `+`: the window starts when the body leaves it
-      } else if (!(held && this.holdPause)) {
-        this.timeLeft -= dt;
-        if (this.timeLeft <= 0) {
-          this.timeLeft = 0;
-          this.state = 'idle';
-          return 'expired'; // no penalty: touch `+` again
-        }
+      if (!(held && this.holdPause)) this.timeLeft -= dt;
+      if (onMinus && this.timeLeft >= -TIME_EPSILON) return this._close('direct');
+      if (this.timeLeft <= TIME_EPSILON) {
+        this.timeLeft = 0;
+        this.state = 'idle';
+        event = 'expired';
       }
-      return null;
-    }
-
-    if (onPlus) {
+    } else if (enteredPlus) {
       this.state = 'armed';
       this.timeLeft = this.seqS;
       this.attempts += 1;
       if (onMinus) return this._close('direct'); // a body long enough to bridge both
-      return 'armed';
+      event = 'armed';
     }
-    // An attempt in progress is never cut short: the assist waits for the window to run out.
-    if (this.sinceOn >= this.autoS) return this._close('auto');
-    return null;
+    // A valid direct finish above wins a tie. Only the manual window pauses at an anchor.
+    if (this.sinceOn >= this.autoS - TIME_EPSILON) return this._close('auto');
+    return event;
   }
 
   _close(by) {

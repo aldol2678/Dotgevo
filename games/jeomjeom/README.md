@@ -99,16 +99,25 @@ The tests cover the roadmap cases (36-point triangle → 3, 48-point square → 
 - **Spawn times**: stains at 0:08 and 0:18, one alive at a time (the second replaces the first, `P0_STAIN_MAX`). A cap of zero skips both stain spawns. Spitters at 0:21 and 0:27 (`P0_SPITTER_TIMES`), never before `P0_SPITTER_EXEMPT_S` (20s) whatever the table says, at most `P0_SPITTER_MAX` (2) alive.
 - **Aim line**: a spitter follows the player until its 0.35s telegraph starts, then the direction is fixed. A dotted line of `P0_SPITTER_AIM_LINE_LEN` (140px, alpha 0.45) shows it, and the shot leaves along that line even if the player moves during the warning. Before this the shot was aimed at the moment of firing and no line was drawn.
 
-## 1D circuit (GDD v1.2.2 §3.3 · §3.6 · §8.3 · §8.6)
+## 1D circuit (GDD v1.4.1 §3.3 · §3.6 · §8.3 · §8.6)
 
-2D opens when the circuit closes. The gauge-10 gate is gone.
+At 4 gauge points the elastic line unlocks. At 10 points the two terminals appear. A returned drop gives 1 point and a cut gives 4. A shot kill counts when its drop returns. The gauge decays 0.3 points/s down to the last unlock.
 
-- **Gauge**: a returned drop adds 1 and a cut adds 4 (`P1_GATE_PER_DROP`, `P1_GATE_PER_CUT`). A shot kill adds nothing by itself; the drop it leaves does. The gauge decays 0.3/s but never below an unlock.
-- **4 → elastic line**: hold Space up to 0.45s and release to fly at 900px/s for up to 0.3s, towards the held direction or straight along the line. A tap flies 40% as long (`P1_LAUNCH_MIN_POWER`). The whole body cuts while it flies, the eye takes no hit, and it bounces off a wall once.
-- **10 → circuit**: the terminals appear at (400,300) `+` and (880,420) `−`, numbered 1 and 2, with an anchor 80px behind each. Touch `+` with any part of the line, then `−` within 3.5s (`P1_CIRCUIT_SEQ_S`). The window starts when the line leaves `+`, a miss costs nothing, and `−` first does nothing. Closing gives 5 line pieces and the third vertex.
-- **Guide and assist**: 8s after the terminals appear a dotted line blinks from `+` to `−` for 3s; after 12s the circuit closes itself for 3 line pieces with a `[보조]` notice. The assist waits for an attempt that is still open.
-- **Anchors**: an anchor holds the line where it touches. Q/E turn the line around the grip and 60° snaps the anchor (`P1_ANCHOR_TWIST_DEG`); a launch tears free at once; otherwise it gives way after 1.2s (`P1_ANCHOR_HOLD_S`). All three count as a cut. The `+ → −` window does not run down while the line is held. Anchors do not hurt the eye and come back 4s later.
-- **Vertices**: one per two cuts, two at most; the third is pinned when 2D opens.
+Hold Space for up to 0.45s and release to fly at 900px/s towards the held direction or straight along the line. A full charge travels 270px in open space. The minimum flight lasts 40% as long. The whole body cuts and the eye stays protected through the final flight movement. The line can bounce once.
+
+Touch `+` at (400,300) with any part of the line. Its first contact starts the 3.5s window to reach `−` at (880,420). Waiting on `+` uses up that window. After expiry, leave and touch it again to retry. The guide blinks from 8 to 11s after the terminals appear. At 12s assistance completes any unfinished circuit, including an active attempt or an anchor hold.
+
+Each anchor stands 80px outside its terminal. While it holds the line, only the manual window pauses. Mouse fire aims from the fixed muzzle. Q/E or a drag rotates the body around its grip. A 60° twist, an elastic launch, or a 1.2s hold cuts the anchor. It returns after 4s.
+
+| First applicable outcome in a simulation step | Next screen | Extra line pieces | Extra vertices |
+| --- | --- | ---: | ---: |
+| Final eye hit | Result, with restart after 2s | 0 | 0 |
+| Valid direct connection | 2D | 5 | 1 |
+| Automatic connection at 12s | 2D | 3 | 1 |
+| 1D time cap at 28s | 2D | 0 | 1 |
+
+The first two earned vertices come from cuts, one per two cuts. A live transition awards a single additional vertex. With two previous cuts the player enters 2D with two vertices on all three routes.
+
 - **Records**: `track('evolve_1d', { stage })` and `track('circuit', { by: 'direct' | 'auto', attempts, sinceUnlockMs })`; `getDebugState().stage1d` has `stage`, `circuit`, `circuitBy`, `latched`, and `getWorldEntities().terminals` gives the terminal positions.
 - **Not in this pass**: the joint (G) and the wrap cut, the blade/whip body styles, and the stage-2/3 unlock toasts beyond the circuit notice. Stage 2 is announced by the hint line only, because the run already queues more unlock toasts than `TOAST_MAX_PER_RUN` allows.
 

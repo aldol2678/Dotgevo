@@ -298,12 +298,13 @@ export class Stage1D {
 
     this._updateLatch(dt);
     this._updateLaunch(dt, charging, ix, iy);
+    const flyingThisStep = this.launchTimer > 0;
 
     // Apply translation
     if (this.latch) {
       this.vx = 0;
       this.vy = 0;
-    } else if (this.launchTimer > 0) {
+    } else if (flyingThisStep) {
       this._flyLaunch(dt);
     } else {
       this.x = clamp(this.x + this.vx * dt, 40, this.W - 40);
@@ -317,9 +318,9 @@ export class Stage1D {
 
     // Update projectiles, enemies, cuts, loose drops
     this._updateBullets(dt);
-    this._updateEnemiesAndCuts(dt);
-    this._updateLooseDrops(dt);
+    this._updateEnemiesAndCuts(dt, flyingThisStep);
     if (this.done) return;
+    this._updateLooseDrops(dt);
     this._updateCircuit(dt);
     if (this.done) return;
 
@@ -384,9 +385,11 @@ export class Stage1D {
   }
 
   _flyLaunch(dt) {
-    this.launchTimer = Math.max(0, this.launchTimer - dt);
-    let nx = this.x + this.launchVx * dt;
-    let ny = this.y + this.launchVy * dt;
+    const flightDt = Math.min(dt, this.launchTimer);
+    this.launchTimer -= flightDt;
+    if (this.launchTimer < 1e-9) this.launchTimer = 0; // avoid an extra flight step at exact landings
+    let nx = this.x + this.launchVx * flightDt;
+    let ny = this.y + this.launchVy * flightDt;
     const hitX = nx < 40 || nx > this.W - 40;
     const hitY = ny < 44 || ny > this.H - 44;
     if (hitX || hitY) {
@@ -402,7 +405,7 @@ export class Stage1D {
     }
     this.x = nx;
     this.y = ny;
-    if (Math.random() < dt * 40) this.game.particles.burst(this.x, this.y, 1, 'pencil', 30, 'dot', 0.22);
+    if (Math.random() < flightDt * 40) this.game.particles.burst(this.x, this.y, 1, 'pencil', 30, 'dot', 0.22);
     if (this.launchTimer <= 0) {
       // Land with ordinary walking speed in the same direction.
       const k = this.b.P1_MOVE_SPEED / this.b.P1_LAUNCH_SPEED;
@@ -472,10 +475,12 @@ export class Stage1D {
       if (d > 8) {
         dirX = dx / d;
         dirY = dy / d;
-        this.angle = Math.atan2(dy, dx);
-        const ep2 = this.getEndpoints();
-        sx = ep2.x2;
-        sy = ep2.y2;
+        if (!this.latch) {
+          this.angle = Math.atan2(dy, dx);
+          const ep2 = this.getEndpoints();
+          sx = ep2.x2;
+          sy = ep2.y2;
+        }
       }
     }
 
@@ -567,9 +572,8 @@ export class Stage1D {
     }
   }
 
-  _updateEnemiesAndCuts(dt) {
+  _updateEnemiesAndCuts(dt, launching) {
     const ep = this.getEndpoints();
-    const launching = this.launchTimer > 0;
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -637,6 +641,10 @@ export class Stage1D {
         this.game.damageEye(this.x, this.y, () => {
           this.gauge = Math.max(this.stageFloor, this.gauge - 8);
         });
+        if (this.game.mode === 'result') {
+          this.done = true;
+          return;
+        }
       }
     }
   }
@@ -644,6 +652,7 @@ export class Stage1D {
   _killEnemy(index, byCut) {
     const e = this.enemies[index];
     if (!e) return;
+    if (this.latch?.anchor === e) this.latch = null;
     this.enemies.splice(index, 1);
     this.respawnQueue.push({ type: e.type, side: e.side, timer: e.type === 'anchor' ? this.b.P1_ANCHOR_RESPAWN_S : 2.0 });
 
@@ -739,7 +748,7 @@ export class Stage1D {
     if (this.done) return;
     this.done = true;
     this.latch = null;
-    // The last 1D vertex is pinned as 2D opens, by the circuit or by the time cap
+    // Every live transition adds one vertex; the other two are earned from cuts.
     if (this.verticesPinned < this.b.P1_VERTEX_CAP) {
       this.verticesPinned++;
       this.game.addVertex(this.x, this.y);
