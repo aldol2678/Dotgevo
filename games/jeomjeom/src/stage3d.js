@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { PALETTE, clamp } from './rng.js';
+import { AUGMENT } from './augments.js';
+import { LegacySupport } from './legacy-support.js';
+import { FoldParts } from './fold-parts.js';
+import { drawPurifiedStamp, placePlatform, terrainFaces, validLegacy, PLATFORM_LIMIT, PLATFORM_RISE } from './legacy.js';
 import {
   paperHex,
   pyramidGeo,
@@ -77,7 +81,7 @@ function isOnRaisedStep(step, x, z) {
 
 const DESK_HEX = '#211F1B';
 const ENEMY_PAPER_HEX = '#D9CEB6';
-const COLOR_LABEL = { ink: '먹', vermilion: '주홍', cobalt: '청', ochre: '황토', none: '연필' };
+const COLOR_LABEL = { ink: 'Ink', vermilion: 'Vermilion', cobalt: 'Cobalt', ochre: 'Ochre', none: 'Pencil' };
 
 export class Stage3D {
   static isSupported() {
@@ -403,14 +407,13 @@ export class Stage3D {
     this.scene.add(this.playerGroup);
 
     // Shield plates orbiting the player + the next glider riding on its shoulder.
-    this.shieldMeshes = [];
-    const sGeo = shieldGeo();
-    for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(sGeo, this.paperMats.ink);
-      m.visible = false;
-      this.scene.add(m);
-      this.shieldMeshes.push(m);
-    }
+    this.shieldRing = new THREE.InstancedMesh(shieldGeo(), new THREE.MeshLambertMaterial({
+      color: '#FFFFFF', map: this.grainTex, side: THREE.DoubleSide,
+    }), 6);
+    this.shieldRing.frustumCulled = false;
+    this.shieldRing.count = 0;
+    this.shieldRing.visible = false;
+    this.scene.add(this.shieldRing);
     this.gliderGeo = gliderGeo();
     this.nextGliderMesh = new THREE.Mesh(this.gliderGeo, this.paperMats.ink);
     this.nextGliderMesh.scale.setScalar(0.55);
@@ -496,6 +499,13 @@ export class Stage3D {
     this.scene.add(this.waveMesh);
 
     this.faceLifts = [];
+    const tile = new THREE.BoxGeometry(1, 1, 1);
+    tile.translate(0, 0.5, 0);
+    this.platformBatch = new THREE.InstancedMesh(tile,
+      new THREE.MeshLambertMaterial({ color: '#FFFFFF', map: this.grainTex }), PLATFORM_LIMIT);
+    this.platformBatch.frustumCulled = false;
+    this.platformBatch.receiveShadow = true;
+    this.scene.add(this.platformBatch);
     this._buildGuides();
   }
 
@@ -637,21 +647,26 @@ export class Stage3D {
       d.popDelay = undefined;
       d.mesh.visible = false;
     }
-    for (const f of this.faceLifts) {
-      this.scene.remove(f.mesh);
-      // The outline child owns its own EdgesGeometry; materials are shared and stay.
-      f.mesh.traverse((o) => {
-        if (o.geometry) o.geometry.dispose();
-      });
-    }
+    this.foldParts?.dispose();
+    this.foldParts = null;
     this.faceLifts = [];
+    this.platforms = [];
+    this.support = null;
+    this.platformFaces = [];
+    this.platformBatch.visible = false;
+    this.platformsUp = 0;
+    this.platformLanded = new Set();
+    this.stamped = false;
+    this.wideFirstStep = false;
+    this._setFirstStepWidth(1);
     this.washMesh.visible = false;
     this.waveMesh.visible = false;
     this.crane.group.visible = false;
     this.goalMesh.visible = false;
     this.playerGroup.visible = false;
     this.nextGliderMesh.visible = false;
-    for (const m of this.shieldMeshes) m.visible = false;
+    this.shieldRing.visible = false;
+    this.shieldRing.count = 0;
     this.lamp.color.set('#FFEFD8');
     this._applyFold(0);
   }
@@ -682,7 +697,20 @@ export class Stage3D {
       else if (f.tier === 'glider') this.gliders.push(part);
       else this.shields.push(part);
     }
+    if (validLegacy(state?.legacy)) {
+      this.support = new LegacySupport(state.legacy.dominantShape);
+    } else {
+      this.gliders.push({ id: 'legacy-1', color: 'none' }, { id: 'legacy-2', color: 'none' });
+    }
     this._buildFaceLifts(state?.collectedFaces || []);
+    this.platformFaces = terrainFaces(state);
+    this.platforms = this.platformFaces.map(face => placePlatform(face, this));
+    this.platformBatch.count = this.platforms.length;
+    this.platforms.forEach((p, i) => {
+      this.platformBatch.setColorAt(i, new THREE.Color(paperHex(p.color)).lerp(new THREE.Color('#F9F2DE'), 0.44));
+    });
+    if (this.platformBatch.instanceColor) this.platformBatch.instanceColor.needsUpdate = true;
+    this.wideFirstStep = !this.platforms.length && !!this.game.hasAugment?.('architect');
 
     this.imprint = { px: state?.eye?.x ?? this.W / 2, py: state?.eye?.y ?? this.H / 2 };
 
@@ -766,10 +794,57 @@ export class Stage3D {
     return out.set(this.Xc + this.cliffH * c + (d - this.cliffH), this.cliffH * s + lift, z);
   }
 
+  _setFirstStepWidth(multiplier) {
+    const first = this.steps[0], box = this.b.P3_STEP_BOXES[0];
+    if (!first) return;
+    const z = (box.z0 + box.z1) / 2;
+    const base = (box.z1 - box.z0) / 2;
+    const half = Math.min(base * multiplier, this.halfD - Math.abs(z));
+    first.z0 = z - half;
+    first.z1 = z + half;
+    first.mesh.scale.z = half / base;
+    this.stepLineKey = -1;
+  }
+
+  _raisePlatforms(progress) {
+    this.platformsUp = progress;
+    this.platformBatch.visible = progress > 0 && this.platforms.length > 0;
+    if (!this.platformBatch.visible) return;
+    if (!this.stamped) {
+      const ctx = this.snapCanvas.getContext('2d');
+      this.platformFaces.forEach((f, i) => {
+        if (f.outline?.length) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(68,60,50,0.35)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          f.outline.forEach(([x, y], n) => n ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawPurifiedStamp(ctx, f, i === 0 && this.game.hasAugment?.('purification'));
+      });
+      this.paperTex.needsUpdate = true;
+      this.stamped = true;
+    }
+    for (const [i, p] of this.platforms.entries()) {
+      this._m4.makeScale(p.x1 - p.x0, Math.max(0.001, progress * PLATFORM_RISE), p.z1 - p.z0)
+        .setPosition(p.x, p.base, p.z);
+      this.platformBatch.setMatrixAt(i, this._m4);
+    }
+    this.platformBatch.instanceMatrix.needsUpdate = true;
+  }
+
   _groundAt(x, z) {
     let h = x > this.Xc ? this.cliffH : 0;
     for (const s of this.steps) {
       if (isOnRaisedStep(s, x, z)) h = Math.max(h, s.top);
+    }
+    if (this.phase === 'play' && this.platformsUp === 1) {
+      for (const s of this.platforms) {
+        if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) h = Math.max(h, s.top);
+      }
     }
     const half = this.b.P3_BLOCK_SIZE / 2;
     for (const bl of this.blockPool) {
@@ -795,34 +870,9 @@ export class Stage3D {
   // ---------------------------------------------------------------- intro (fold)
 
   _buildFaceLifts(faces) {
-    faces.slice(0, 12).forEach((f, i) => {
-      let pts = Array.isArray(f.outline) && f.outline.length >= 3
-        ? f.outline.map((p) => ({ x: p[0], y: p[1] }))
-        : Array.isArray(f.points) && f.points.length >= 3 ? f.points : null;
-      const cx = f.pos?.x ?? this.W / 2;
-      const cy = f.pos?.y ?? this.H / 2;
-      if (!pts) {
-        const r = Math.sqrt((f.areaPx2 || 9000) / Math.PI);
-        pts = [0, 1, 2, 3].map((k) => ({ x: cx + Math.cos(k * 1.57) * r, y: cy + Math.sin(k * 1.57) * r }));
-      }
-      const shape = new THREE.Shape();
-      pts.forEach((p, k) => {
-        const sx = (p.x - cx) * this.U;
-        const sy = (p.y - cy) * this.U;
-        if (k === 0) shape.moveTo(sx, sy);
-        else shape.lineTo(sx, sy);
-      });
-      shape.closePath();
-      const geo = new THREE.ShapeGeometry(shape);
-      geo.rotateX(Math.PI / 2); // shape y → world z
-      const color = f.elementColor || 'none';
-      const mesh = new THREE.Mesh(geo, this.paperMats[color] || this.paperMats.none);
-      mesh.castShadow = true;
-      mesh.visible = false;
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), color === 'none' ? this.matLineDark : this.matLineLight));
-      this.scene.add(mesh);
-      this.faceLifts.push({ mesh, px: cx, py: cy, start: 0.04 * i, done: false, color, spin: (i % 2 ? 1 : -1) * (1.6 + (i % 3) * 0.5) });
-    });
+    if (!faces.length) return;
+    this.foldParts = new FoldParts(faces, this);
+    this.faceLifts = this.foldParts.pieces;
   }
 
   _applyIntro(t) {
@@ -902,6 +952,9 @@ export class Stage3D {
       f.mesh.scale.set(fold, 1, Math.max(0.12, fold * fold));
     }
 
+    this.foldParts?.update();
+    this._raisePlatforms(rise);
+
     if (this.foldStepFired < 2 && t >= tC) {
       this.foldStepFired = 2;
       this.game.audio.playFold(2);
@@ -935,6 +988,17 @@ export class Stage3D {
         const p = this.player;
         p.x = this.b.P3_START.x;
         p.z = this.b.P3_START.z;
+        if (this.wideFirstStep) this._setFirstStepWidth(AUGMENT.architect.width);
+        else if (this.platformFaces.length && this.game.hasAugment?.('architect')) {
+          this.platforms[0] = placePlatform(this.platformFaces[0], this, AUGMENT.architect.width);
+          this._raisePlatforms(1);
+        }
+        if (this.game.hasAugment?.('reverberation')) {
+          const distance = e => Math.hypot(e.x - p.x, e.z - p.z);
+          const near = this.enemies.filter(e => e.alive && distance(e) <= this.b.P3_TURRET_RANGE)
+            .sort((a, b) => distance(a) - distance(b)).slice(0, AUGMENT.reverberation.maxEnemies);
+          for (const e of near) e.stun = AUGMENT.reverberation.stun;
+        }
         p.y = 0;
         p.vx = p.vy = p.vz = 0;
         p.onGround = true;
@@ -943,8 +1007,8 @@ export class Stage3D {
         this.diamonds[0].pop = 1;
         for (const f of this.faceLifts) f.mesh.visible = false;
         const now = this.game.timeMs / 1000;
-        this.game.hud.queueToast('parts3d', '파츠 조립 — F 비행체 · 공중 Space 블록 · 방패는 자동', now, this.game.audio);
-        this.game.hud.queueToast('aitools', 'AI 툴 — 5 생성 · 6 질감 · 7 음파', now, this.game.audio);
+        this.game.hud.queueToast('parts3d', 'F throws a glider · Space in midair places a block · Shields block hits', now, this.game.audio);
+        this.game.hud.queueToast('aitools', 'Paper tools · 5 Summon · 6 Wash · 7 Pulse', now, this.game.audio);
       }
       this._syncVisuals(dt);
       return;
@@ -976,6 +1040,7 @@ export class Stage3D {
     this._updateSteps(dt);
     this._updateShots(dt);
     this._updateEnemies(dt);
+    this.support?.update(this, dt);
     this._updateBullets(dt);
     this._updateCrane(dt);
     this._updateWave(dt);
@@ -1018,8 +1083,10 @@ export class Stage3D {
       p.faceX = ix;
       p.faceZ = iz;
     }
-    p.vx = approach(p.vx, ix * b.P3_SPEED, b.P3_ACCEL * dt);
-    p.vz = approach(p.vz, iz * b.P3_SPEED, b.P3_ACCEL * dt);
+    const wings = this.game.hasAugment?.('paper_wings');
+    const speed = b.P3_SPEED * (wings && !p.onGround ? AUGMENT.paper_wings.airSpeed : 1);
+    p.vx = approach(p.vx, ix * speed, b.P3_ACCEL * dt);
+    p.vz = approach(p.vz, iz * speed, b.P3_ACCEL * dt);
 
     const r = b.P3_BODY_R;
     const minX = -this.halfW + 0.3;
@@ -1047,7 +1114,7 @@ export class Stage3D {
     }
     if (input.spacePressed) {
       if (p.onGround || p.coyote > 0) {
-        p.vy = b.P3_JUMP_V;
+        p.vy = b.P3_JUMP_V * (wings ? AUGMENT.paper_wings.jumpSpeed : 1);
         p.onGround = false;
         p.coyote = 0;
         this.game.audio.playDash();
@@ -1067,6 +1134,12 @@ export class Stage3D {
         const firstStep = this.steps[0];
         if (firstStep && landingHeight === firstStep.top && isOnRaisedStep(firstStep, p.x, p.z)) {
           this.cue.jump = 'done';
+        }
+        const platform = this.platforms.find(s => landingHeight === s.top &&
+          p.x >= s.x0 && p.x <= s.x1 && p.z >= s.z0 && p.z <= s.z1);
+        if (platform && !this.platformLanded.has(platform.id)) {
+          this.platformLanded.add(platform.id);
+          this.game.track('purified_landing', { faceId: platform.id, x: p.x, y: p.y, z: p.z });
         }
         this.game.audio.playRollBeat();
       }
@@ -1131,7 +1204,7 @@ export class Stage3D {
     this.flee = { t: 0, fx: this.goal.x, fz: this.goal.z, tx: to.x, tz: to.z };
     const s = this.toScreen(this.goal.x, this.goal.y, this.goal.z);
     this.game.particles.ring(s.x, s.y, 70, 'vermilion', 0.5);
-    this.game.particles.floatText(s.x, Math.max(70, s.y + 44), '주홍점이 달아난다', 'vermilion', 1.6);
+    this.game.particles.floatText(s.x, Math.max(70, s.y + 44), 'The red dot got away!', 'vermilion', 1.6);
     this.game.audio.playMagnet();
   }
 
@@ -1183,7 +1256,7 @@ export class Stage3D {
     if (this.fireCd > 0) return;
     const p = this.player;
     if (this.gliders.length === 0) {
-      this.promptNote = '비행체 없음 — 주홍 다이아를 주워라';
+      this.promptNote = 'No gliders. Stand on a red diamond.';
       this.promptHold = 1.2;
       return;
     }
@@ -1280,6 +1353,8 @@ export class Stage3D {
     const s = this.toScreen(p.x, p.y + 0.36, p.z);
     const shielded = this.shields.length > 0;
     const ink = this.game.ink;
+    const defense = shielded ? 'shield' : this.game.nextAugmentDefense?.();
+    const restores = !defense && ink > 1 && this.game.canRestoreInk?.();
     this.hits += 1;
     // Recorded before the damage lands: the last ink cell ends the run inside damageEye().
     this.game.track('3d_hit', {
@@ -1290,9 +1365,9 @@ export class Stage3D {
       z: Number(p.z.toFixed(2)),
       stageMs: Math.round(this.playT * 1000),
       timeMs: Math.round(this.game.timeMs),
-      outcome: shielded ? 'shield' : 'ink',
+      outcome: defense || 'ink',
       inkBefore: ink,
-      inkAfter: shielded ? ink : Math.max(0, ink - 1),
+      inkAfter: defense || restores ? ink : Math.max(0, ink - 1),
       shieldsBefore: this.shields.length,
       shieldsAfter: this.shields.length - (shielded ? 1 : 0),
       diamondsTaken: this.diamondsTaken,
@@ -1346,11 +1421,12 @@ export class Stage3D {
         e.pop = Math.min(1, e.pop + dt * 3);
         continue;
       }
+      // Arrival protection already freezes enemies. Preserve the full echo stun once they can act.
+      if (this.playT < b.P3_GRACE_S) continue;
       if (e.stun > 0) {
         e.stun -= dt;
         continue;
       }
-      if (this.playT < b.P3_GRACE_S) continue; // nobody moves until you have landed and looked around
       if (e.type === 'turret') {
         e.timer -= dt;
         const far = Math.hypot(p.x - e.x, p.z - e.z) > b.P3_TURRET_RANGE;
@@ -1423,6 +1499,7 @@ export class Stage3D {
       bu.z += bu.vz * dt;
       bu.life -= dt;
       let dead = bu.life <= 0 || bu.y < this._groundAt(bu.x, bu.z) - 0.02;
+      if (!dead && this.support?.blockBullet(bu)) dead = true;
       if (!dead && Math.hypot(bu.x - p.x, bu.y - (p.y + 0.36), bu.z - p.z) <= this.b.P3_HURT_R) {
         this._hurtPlayer('turret_bullet', bu.src);
         dead = true;
@@ -1469,7 +1546,7 @@ export class Stage3D {
         this.game.particles.floatText(
           s.x,
           s.y - 18,
-          raised ? `+${this.b.P3_DIAMOND_PARTS} 비행체 · 계단 ${this.stepsUp}/${this.steps.length}` : `+${this.b.P3_DIAMOND_PARTS} 비행체`,
+          raised ? `Gliders +${this.b.P3_DIAMOND_PARTS} · Steps ${this.stepsUp}/${this.steps.length}` : `Gliders +${this.b.P3_DIAMOND_PARTS}`,
           'vermilion',
           1.1,
         );
@@ -1551,6 +1628,7 @@ export class Stage3D {
    */
   renderOverlay(ctx) {
     if (this.phase !== 'play') return;
+    this.support?.draw(ctx, this);
     const p = this.player;
     const t = this.t;
 
@@ -1631,7 +1709,7 @@ export class Stage3D {
       // Summon costs one part (§8.8 AI_MESHY_COST); spend the most plentiful tier first.
       const pool = [this.shields, this.blocks, this.gliders].sort((a, c) => c.length - a.length)[0];
       if (!pool || pool.length === 0) {
-        this.promptNote = '파츠 없음 — 소환에는 파츠 1개가 든다';
+        this.promptNote = 'Collect 1 part to summon a crane';
         this.promptHold = 1.4;
         return;
       }
@@ -1641,7 +1719,7 @@ export class Stage3D {
     } else if (idx === 1) {
       text = ['watercolor wash', 'warm lamp paper'][this.washStage % 2];
     } else {
-      text = '접힌 것은 다시 평면이 되지 않는다';
+      text = 'Paper remembers every fold';
     }
     this.tool = { idx, t: 0, typing: this.b.AI_UI_TYPING_S, progress: this.b.AI_UI_PROGRESS_S[idx], text, part };
     this.game.audio.playToast();
@@ -1834,7 +1912,7 @@ export class Stage3D {
   // ---------------------------------------------------------------- HUD / debug
 
   getHudInfo() {
-    let promptText = '5 생성 · 6 질감 · 7 음파';
+    let promptText = this.stepsUp < this.steps.length ? 'Stand on a red diamond' : 'Cross the bridge to the red dot';
     let promptProgress = -1;
     if (this.tool) {
       const tl = this.tool;
@@ -1842,18 +1920,18 @@ export class Stage3D {
       promptText = tl.text.slice(0, typed) + (typed < tl.text.length ? '▌' : '');
       promptProgress = clamp((tl.t - tl.typing) / tl.progress, 0, 1);
     } else if (this.phase === 'play' && this.unfoldK >= 0) {
-      promptText = '다이아몬드 펼치는 중…';
+      promptText = 'Unfolding diamond…';
       promptProgress = this.unfoldK;
     } else if (this.promptHold > 0) {
       promptText = this.promptNote;
     } else if (this.phase === 'intro') {
-      promptText = '종이가 접힌다…';
+      promptText = 'Folding paper…';
     }
     const cds = [this.b.AI_MESHY_CD, this.b.AI_FAL_CD, this.b.AI_ELEVEN_CD];
     return {
-      gaugeText: `비행체 ${this.gliders.length} · 방패 ${this.shields.length} · 블록 ${this.blocks.length}`,
-      dimLabel: `3D · 계단 ${this.stepsUp}/${this.steps.length}`,
-      hint: 'WASD · Space 점프 · F 비행체 · 다이아 위에 서기',
+      gaugeText: `Gliders ${this.gliders.length} · Shields ${this.shields.length} · Blocks ${this.blocks.length}`,
+      dimLabel: `3D · Steps ${this.stepsUp}/${this.steps.length}`,
+      hint: 'WASD move · Space jump · F throw',
       keyCue: this.fCueOn ? { key: 'F', label: 'Throw glider' } : null,
       promptText,
       promptProgress,
@@ -1869,6 +1947,8 @@ export class Stage3D {
     const p = this.player;
     return {
       phase: this.phase,
+      support: this.support ? { shape: this.support.shape, active: !!this.support.active } : null,
+      purifiedPlatforms: this.platforms.map(p => ({ ...p, solid: this.phase === 'play' && this.platformsUp === 1 })),
       px: Number(p.x.toFixed(2)),
       py: Number(p.y.toFixed(2)),
       pz: Number(p.z.toFixed(2)),
@@ -1963,16 +2043,20 @@ export class Stage3D {
 
     // Parts riding with the player
     const showParts = this.phase === 'play' || this.phase === 'clear';
-    this.shieldMeshes.forEach((m, i) => {
-      const part = this.shields[i];
-      m.visible = showParts && !!part;
-      if (!m.visible) return;
-      const n = Math.min(this.shields.length, this.shieldMeshes.length);
-      const a = t * 1.7 + (i / n) * Math.PI * 2;
-      m.material = this.paperMats[part.color] || this.paperMats.none;
-      m.position.set(p.x + Math.cos(a) * 0.68, p.y + 0.42 + Math.sin(t * 3 + i) * 0.04, p.z + Math.sin(a) * 0.68);
-      m.rotation.y = -a + Math.PI / 2;
-    });
+    const plates = showParts ? Math.min(this.shields.length, this.shieldRing.instanceMatrix.count) : 0;
+    this.shieldRing.count = plates;
+    this.shieldRing.visible = plates > 0;
+    for (let i = 0; i < plates; i++) {
+      const a = t * 1.7 + (i / plates) * Math.PI * 2;
+      this._m4.makeRotationY(-a + Math.PI / 2);
+      this._m4.setPosition(p.x + Math.cos(a) * 0.68, p.y + 0.42 + Math.sin(t * 3 + i) * 0.04, p.z + Math.sin(a) * 0.68);
+      this.shieldRing.setMatrixAt(i, this._m4);
+      this.shieldRing.setColorAt(i, (this.paperMats[this.shields[i].color] || this.paperMats.none).color);
+    }
+    if (plates > 0) {
+      this.shieldRing.instanceMatrix.needsUpdate = true;
+      this.shieldRing.instanceColor.needsUpdate = true;
+    }
     const ng = this.gliders[0];
     this.nextGliderMesh.visible = showParts && !!ng;
     if (ng) {
@@ -2001,7 +2085,9 @@ export class Stage3D {
       s.mesh.scale.y = Math.max(0.001, s.h * easeOutBack(s.up));
     }
     for (const fl of this.stepFlights) {
-      fl.mesh.visible = fl.group.every((st) => st.up >= 1);
+      // The static merged flight has the original width baked in.
+      fl.mesh.visible = !(this.wideFirstStep && fl.group[0] === this.steps[0]) &&
+        fl.group.every((st) => st.up >= 1);
       if (fl.mesh.visible) for (const st of fl.group) st.mesh.visible = false;
     }
     this._syncStepLines();
@@ -2094,6 +2180,6 @@ export class Stage3D {
     if (this.phase === 'idle' || this.contextLost) return;
     this._resize();
     this.renderer.render(this.scene, this.camera);
-    if (this.phase === 'play') this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);
+    this.dcMax = Math.max(this.dcMax, this.renderer.info.render.calls);
   }
 }

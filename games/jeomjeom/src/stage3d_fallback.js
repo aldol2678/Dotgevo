@@ -1,4 +1,5 @@
 import { PALETTE, getElementHex, clamp } from './rng.js';
+import { validLegacy } from './legacy.js';
 
 /**
  * 3D Placeholder Scene (§9.5: Rotating Cube + Vermilion Dot).
@@ -38,10 +39,15 @@ export class Stage3DPlaceholder {
     this.done = false;
   }
 
-  enter(handoffState) {
+  enter(handoffState, remainingParts) {
     this.handoff = handoffState;
     this.bodyColor = handoffState?.body?.elementColor || 'ink';
     this.parts = (handoffState?.collectedFaces || []).map((f) => ({ ...f }));
+    if (Array.isArray(remainingParts)) {
+      this.parts = remainingParts.map(part => ({ ...part, elementColor: part.elementColor || part.color }));
+    } else if (!validLegacy(handoffState?.legacy)) {
+      this.parts.push(...['legacy-1', 'legacy-2'].map(id => ({ id, tier: 'glider', elementColor: 'none' })));
+    }
     this.darts = [];
     this.px = -2.4;
     this.pz = 1.4;
@@ -70,7 +76,7 @@ export class Stage3DPlaceholder {
     this.game.hud.setFrame('blender', 'VIEWPORT_3D.BLEND');
     this.game.hud.queueToast(
       'parts3d',
-      '입체 — WASD로 정육면체를 굴려 주홍점에 닿아라',
+      'Roll the cube to the red dot with WASD',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -213,9 +219,9 @@ export class Stage3DPlaceholder {
 
   getHudInfo() {
     return {
-      gaugeText: `파츠 ${this.parts.length}`,
-      dimLabel: '3D · 입체',
-      hint: 'WASD 이동 · Space 파츠 발사 · 주홍점에 닿으면 완료',
+      gaugeText: `Parts ${this.parts.length}`,
+      dimLabel: '3D · Solid',
+      hint: 'WASD to move · Space to fire a part · Reach the red dot',
     };
   }
 

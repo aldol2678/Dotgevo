@@ -1,4 +1,7 @@
+import { AUGMENT } from './augments.js';
 import { PALETTE, getElementHex, formatTime, mulberry32 } from './rng.js';
+
+import { readResultLegacy, drawPurifiedStamp, terrainFaces } from './legacy.js';
 
 const STORAGE_BEST_KEY = 'jeomjeom_best_v110';
 const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
@@ -94,8 +97,9 @@ export function renderArtworkCanvas(game, targetCanvas) {
   }
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
-  const faces = game.collectedFaces.length > 0
-    ? game.collectedFaces
+  const archivedFaces = game.collectedFaces.length ? game.collectedFaces : game.lastHandoffState?.collectedFaces || [];
+  const faces = archivedFaces.length > 0
+    ? archivedFaces
     : [{
         elementColor: game.selectedColor || 'vermilion',
         points: [
@@ -106,7 +110,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
       }];
 
   for (const f of faces) {
-    const pts = f.points || [];
+    const pts = f.points || f.outline?.map(([x, y]) => ({ x, y })) || [];
     if (pts.length < 3) continue;
     const uncolored = f.elementColor === 'none';
     ctx.save();
@@ -141,6 +145,27 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.restore();
   }
 
+  // Keep the cleansed face even when it fell below the attack inventory's area cutoff.
+  const legacy = readResultLegacy(game);
+  if (legacy) {
+    const terrain = terrainFaces({ legacy, collectedFaces: game.collectedFaces });
+    ctx.save();
+    ctx.scale(sx, sy);
+    const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
+    for (const [i, face] of terrain.entries()) {
+      if (face.outline?.length >= 3 && !archivedFaces.some(f => f.id === face.id)) {
+        ctx.strokeStyle = PALETTE.pencil;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        face.outline.forEach(([x,y], k) => k ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      drawPurifiedStamp(ctx, face, i === 0 && cleanseCard);
+    }
+    ctx.restore();
+  }
+
   // Layer 4: 3D origami silhouette
   if (game.origamiSilhouette && game.origamiSilhouette.length >= 4) {
     ctx.save();
@@ -169,11 +194,37 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.font = `600 ${Math.max(11, Math.round(16 * sx))}px ui-monospace, monospace`;
   ctx.textAlign = 'right';
   ctx.fillText(
-    `JEOMJEOM · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString()} #opengamejam`,
+    `DOTGEVO · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString()} #opengamejam`,
     w - 72 * sx,
     h - 48 * sy,
   );
   ctx.restore();
+
+  if (legacy) {
+    ctx.save();
+    ctx.fillStyle = PALETTE.pencil;
+    ctx.font = `600 ${Math.max(11, Math.round(19 * sx))}px ui-monospace, monospace`;
+    ctx.textAlign = 'right';
+    ctx.fillText(legacy.lineageTitle, w - 72 * sx, h - 83 * sy, w - 120 * sx);
+    ctx.restore();
+  }
+
+  // Collected seals live on the margin, clear of the drawing and signature.
+  const selected = game.selectedAugments || [];
+  selected.forEach((id, index) => {
+    const x = (42 + 34 * index) * sx;
+    const y = h - 55 * sy;
+    ctx.save();
+    ctx.strokeStyle = PALETTE.vermilion;
+    ctx.fillStyle = PALETTE.vermilion;
+    ctx.lineWidth = Math.max(1, 1.5 * sx);
+    ctx.strokeRect(x - 11 * sx, y - 11 * sy, 23 * sx, 23 * sy);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${Math.max(10, Math.round(19 * sx))}px system-ui, sans-serif`;
+    ctx.fillText(AUGMENT[id].mark, x, y);
+    ctx.restore();
+  });
 
   // Inner gallery frame border
   ctx.strokeStyle = 'rgba(20, 20, 20, 0.25)';
@@ -183,14 +234,14 @@ export function renderArtworkCanvas(game, targetCanvas) {
 
 export function showResultScreen(game, won) {
   const dimTitle = {
-    '0D': '당신은 점이 되었습니다',
-    '1D': '당신은 선이 되었습니다',
-    '2D': '당신은 면이 되었습니다',
-    '3D': '당신은 입체가 되었습니다',
+    '0D': 'You became a dot',
+    '1D': 'You became a line',
+    '2D': 'You became a plane',
+    '3D': 'You folded into 3D',
   };
   document.getElementById('result-heading').textContent = won
-    ? dimTitle[game.reachedDimension] || '당신은 입체가 되었습니다'
-    : `${dimTitle[game.reachedDimension] || '런 종료'} (잉크 소진)`;
+    ? dimTitle[game.reachedDimension] || 'You folded into 3D'
+    : `${dimTitle[game.reachedDimension] || 'Run over'} (out of ink)`;
 
   // Local persistence (§9.1 #8, localStorage only)
   let best = Math.round(game.score);
@@ -207,11 +258,15 @@ export function showResultScreen(game, won) {
   document.getElementById('res-combo').textContent = `×${game.comboMax.toFixed(1)}`;
   document.getElementById('res-best').textContent = best.toLocaleString();
   document.getElementById('result-breakdown').textContent =
-    `방울 ${game.dotsCollectedTotal} (+${game.scoreBreakdown.drops}) · ` +
-    `꼭짓점 ${game.vertices} (+${game.scoreBreakdown.vertices}) · ` +
-    `닫은 면 ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
-    `적 +${game.scoreBreakdown.enemies} · 보너스 +${game.scoreBreakdown.bonuses}`;
+    `Drops ${game.dotsCollectedTotal} (+${game.scoreBreakdown.drops}) · ` +
+    `Vertices ${game.vertices} (+${game.scoreBreakdown.vertices}) · ` +
+    `Faces ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
+    `Enemies +${game.scoreBreakdown.enemies} · Bonuses +${game.scoreBreakdown.bonuses}`;
 
+  const legacy = readResultLegacy(game);
+  const lineage = document.getElementById('result-lineage');
+  lineage.textContent = legacy?.lineageTitle || '';
+  lineage.hidden = !legacy;
   const previewCanvas = document.getElementById('archive-canvas');
   renderArtworkCanvas(game, previewCanvas);
 
@@ -227,6 +282,7 @@ export function showResultScreen(game, won) {
       score: Math.round(game.score),
       timeMs: Math.round(game.timeMs),
       reached: game.reachedDimension,
+      ...(legacy && { lineageTitle: legacy.lineageTitle }),
       thumb: thumb.toDataURL('image/png'),
     });
     localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(list.slice(0, 3)));
@@ -236,8 +292,10 @@ export function showResultScreen(game, won) {
 
   const btnRestart = document.getElementById('btn-restart');
   btnRestart.disabled = true;
-  btnRestart.textContent = '2초 후 재시작...';
+  btnRestart.textContent = 'Restart in 2s…';
+  document.getElementById('result-details').open = false;
   game.resultOverlay.classList.remove('hidden');
+  document.getElementById('result-heading').focus({ preventScroll: true });
 }
 
 export function downloadArchivePng(game) {
@@ -248,7 +306,7 @@ export function downloadArchivePng(game) {
 
   const now = new Date();
   const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const filename = `jeomjeom_${game.seed}_${ymd}.png`;
+  const filename = `dotgevo_${game.seed}_${ymd}.png`;
   const dataUrl = full.toDataURL('image/png');
 
   const a = document.createElement('a');

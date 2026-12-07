@@ -1,6 +1,6 @@
-# Dotgevo Prototype — Build 1
+# DOTGEVO — From Dot to Dimension
 
-Source snapshot of Moa’s first playable prototype (2026-12-06, design v1.1.0). This branch is an engineering handoff, not a release.
+A keyboard-first paper action game. Collect dots, connect a circuit, draw closed faces and fold the sheet into a playable world.
 
 ```sh
 cd games/jeomjeom
@@ -9,7 +9,13 @@ python3 -m http.server 8000
 
 Open http://localhost:8000/ in a desktop browser. JavaScript modules require HTTP; no install or build step is needed. Start with a key or click, move with WASD or arrow keys.
 
-The 2D→3D 60% gate is temporary. This snapshot does not implement the later GDD 2D changes or the boss.
+## Current playable route
+
+At each of the three evolutions, choose one of three cards with the arrow keys and Enter, or click a card. With no input, the highlighted card is selected after three seconds. Navigating with the keyboard gives eight seconds from the start of the offer. The game clock stops while choosing. Open with `?augments=off` to play the same route without cards.
+
+Close faces in 2D to raise completeness. At 85, or at 150 seconds of active run time, the Eraser arrives. Watch for its exposed red heart and close a face around it on three separate openings. Its defeat unlocks the red dot in the upper right. Touch the dot, take the final evolution card and follow the unfolding diamonds, tower and bridge in 3D.
+
+The dash and magnet habits of the dot select the blade or whip. Line cuts select the spiked or warded body in 2D. Closing a face around earlier marks cleanses it. Up to four cleansed faces form landable platforms when the page folds. Your lineage and selected cards appear on the finished artwork. A run can also end when the eye runs out of ink.
 
 ## 3D stage (GDD v1.2.2 §3.8.1 · §3.9.3 · §7)
 
@@ -84,7 +90,7 @@ Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`
 - **How corners are found**: the loop is reduced by dropping the point whose removal changes the area least while that is under `P2_VERTEX_MIN_AREA_FRAC` (4%) of the face, then any point where the outline turns less than `P2_VERTEX_MIN_TURN_DEG` (30°). The trail only keeps a point every 12px or more, so a corner usually falls between two samples; a short chord whose neighbouring sides meet within `P2_VERTEX_CORNER_GAP` (40px) is replaced by that meeting point. The result is clamped to 3–8.
 - **Snap close**: when the trail end comes within `P2_CLOSE_SNAP` of an earlier point, the game checks the recorded strokes before reducing the outline. For eight-direction movement it adds the inferred corner only when its area fits the two endpoints' reduction budget. This preserves the short sides of small pentagons. Free-angle strokes use the surviving sides to find a closing corner within `P2_VERTEX_CLOSE_GAP` (120px), or the midpoint of the gap.
 - **`closedBy`** on the local face record says how it was shut: `cross`, `snap`, `quill` (far-close) or `direct` (QA loops). It is not part of the handoff.
-- `shapeClass()` and `dominantShape()` (3 → `triangle`, 4 → `square`, 5–8 → `poly`; 40% rule, ties and empty runs are `poly`) are in `src/shape.js` for the `legacy` handoff. Nothing calls them yet.
+- `shapeClass()` and `dominantShape()` (3 → `triangle`, 4 → `square`, 5–8 → `poly`; 40% rule, ties and empty runs are `poly`) are in `src/shape.js` and contribute to the `legacy` handoff, which tracks shape counts across the run.
 - Area, the 4,000px² minimum, overlap exclusion, the 60,000px² cap, colour and `none`, tier, score, completeness and the top-12 order are untouched: the same loops give the same values as `e91744c` apart from `vertices`.
 
 ```sh
@@ -119,7 +125,7 @@ Each anchor stands 80px outside its terminal. While it holds the line, only the 
 The first two earned vertices come from cuts, one per two cuts. A live transition awards a single additional vertex. With two previous cuts the player enters 2D with two vertices on all three routes.
 
 - **Records**: `track('evolve_1d', { stage })` and `track('circuit', { by: 'direct' | 'auto', attempts, sinceUnlockMs })`; `getDebugState().stage1d` has `stage`, `circuit`, `circuitBy`, `latched`, and `getWorldEntities().terminals` gives the terminal positions.
-- **Not in this pass**: the joint (G) and the wrap cut, the blade/whip body styles, and the stage-2/3 unlock toasts beyond the circuit notice. Stage 2 is announced by the hint line only, because the run already queues more unlock toasts than `TOAST_MAX_PER_RUN` allows.
+- **Not in this pass**: the joint (G), the wrap cut and the stage-2/3 unlock toasts beyond the circuit notice. Stage 2 is announced by the hint line only, because the run already queues more unlock toasts than `TOAST_MAX_PER_RUN` allows.
 
 ## 2D walls (GDD v1.3.1 §2.4.3 · §3.4 · §8.6)
 
@@ -146,3 +152,16 @@ python tests/gameplay_smoke.py
 ```
 
 For an existing Chromium installation, set `CHROMIUM_PATH` to its executable.
+
+For the evolution choices, full zero-part route, fold/landing and embedded-runtime checks:
+
+```sh
+python tests/augment_choices.py
+python tests/augment_effects.py
+python tests/gameplay_full_run.py
+python tests/gameplay_zero_part_clear.py
+python tests/fold_legacy.py
+python tests/release_runtime.py
+```
+
+The full-run test starts at the title and uses keyboard input all the way to the results screen, with the card system enabled and disabled. Its browser clock is virtual. The zero-part route starts at the fold using the empty-inventory QA fixture. It earns all nine diamonds and reaches the final dot through keyboard input. The ten-restart test uses the public 3D completion callback to check resource reuse.
