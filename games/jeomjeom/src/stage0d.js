@@ -431,7 +431,7 @@ export class Stage0D {
       this.stageFloor = this.b.P0_EVOLVE_3;
       this.game.traits.add('magnet');
       this.game.triggerEvolution('E4', 'DOTGEVO_02', this.x, this.y);
-      this.game.hud.queueToast('magnet', 'Hold Space to pull drops toward you', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('magnet', 'Hold Space to draw in drops', this.game.timeMs / 1000, this.game.audio);
       this._spawnWideWave();
     } else if (this.gauge >= this.b.P0_EVOLVE_1D) {
       this._complete0D();
@@ -551,14 +551,14 @@ export class Stage0D {
       : this.stage === 2
         ? this.b.P0_EVOLVE_3
         : this.b.P0_EVOLVE_1D;
-    const stageNames = ['', '0D · Dot', '0D · Trail', '0D · Magnet'];
-    let hint = '';
+    const stageNames = ['', '0D · Dot', '0D · Afterimage', '0D · Magnet'];
+    let hint = 'Move with WASD or arrows to collect drops';
     if (this.elapsed - this.lastProgressAt > 16) {
       hint = 'Collect the drops';
-    } else if (this.stage === 2 && this.elapsed < 13) {
+    } else if (this.stage === 2) {
       hint = 'Shift or click to dash';
     } else if (this.stage === 3) {
-      hint = 'Hold Space to attract drops';
+      hint = 'Hold Space to draw in drops';
     }
     return {
       gaugeText: `${Math.floor(this.gauge)}/${nextGoal}`,

@@ -1,4 +1,5 @@
 import { ELEMENT_LIST, formatTime } from './rng.js';
+import { drawEditorMark } from './editor-marks.js';
 
 /**
  * Manages the Hybrid Art DOM Frame (§2.6), HUD (§5.4), and Unlock Toasts (§5.6).
@@ -10,6 +11,7 @@ export class HudController {
     this.app = document.getElementById('app');
     this.shell = document.getElementById('stage-shell');
     this.elFilename = document.getElementById('frame-filename');
+    this.elEditorMark = document.getElementById('editor-mark');
     this.elTime = document.getElementById('hud-time');
     this.elScore = document.getElementById('hud-score');
     this.elCombo = document.getElementById('hud-combo');
@@ -114,6 +116,7 @@ export class HudController {
     if (this._cache.frame !== frameName) {
       this.app.dataset.frame = frameName;
       this._cache.frame = frameName;
+      drawEditorMark(this.elEditorMark, frameName, this._cache.firstFaceOutline);
       const toolMap = { terminal: 'pencil', paint: 'line', photoshop: 'lasso', blender: 'cube' };
       const activeTool = toolMap[frameName] || 'pencil';
       this.elToolSlots.forEach((slot) => {
@@ -145,8 +148,8 @@ export class HudController {
     }
   }
 
-  /** System notice (`[Note]` unless tagged otherwise): shown immediately, outside the unlock-toast gap and per-run cap (§5.6). */
-  showNotice(text, nowSec, audio, tag = 'Note') {
+  /** System notice (`[Notice]` unless tagged otherwise): shown immediately, outside the unlock-toast gap and per-run cap (§5.6). */
+  showNotice(text, nowSec, audio, tag = 'Notice') {
     this.lastToastAt = nowSec;
     this.toastTimer = this.balance.effects.TOAST_SHOW_S;
     this.elToast.innerHTML = `<span class="toast-tag">[${tag}]</span>${text}`;
@@ -160,7 +163,7 @@ export class HudController {
     this.toastCount++;
     this.lastToastAt = nowSec;
     this.toastTimer = fx.TOAST_SHOW_S;
-    this.elToast.innerHTML = `<span class="toast-tag">[Unlock]</span>${text}`;
+    this.elToast.innerHTML = `<span class="toast-tag">[Unlocked]</span>${text}`;
     this.elToast.classList.add('show');
     if (audio) audio.playToast();
   }
@@ -182,16 +185,21 @@ export class HudController {
     this.elMuteBtn.classList.toggle('muted', muted);
     this.elMuteBtn.textContent = muted ? '✕' : '♪';
     this.elMuteBtn.setAttribute('aria-pressed', String(muted));
+    this.elMuteBtn.title = muted ? 'Unmute sound (M)' : 'Mute sound (M)';
   }
 
   sync(state) {
+    if (this._cache.firstFaceOutline !== state.firstFaceOutline) {
+      this._cache.firstFaceOutline = state.firstFaceOutline;
+      drawEditorMark(this.elEditorMark, this._cache.frame, state.firstFaceOutline);
+    }
     const timeStr = formatTime(state.timeMs);
     if (this._cache.time !== timeStr) {
       this.elTime.textContent = timeStr;
       this._cache.time = timeStr;
     }
 
-    const scoreStr = Math.floor(state.score).toLocaleString();
+    const scoreStr = Math.floor(state.score).toLocaleString('en-US');
     if (this._cache.score !== scoreStr) {
       this.elScore.textContent = scoreStr;
       this._cache.score = scoreStr;
@@ -216,7 +224,7 @@ export class HudController {
         }
       });
       this.elInk.dataset.low = String(state.ink === 1);
-      this.elInk.setAttribute('aria-label', `Ink ${state.ink}/${this.elInkPips.length}`);
+      this.elInk.setAttribute('aria-label', `Ink ${state.ink} of ${this.elInkPips.length}`);
       this._cache.ink = state.ink;
     }
 
@@ -254,7 +262,7 @@ export class HudController {
         sw.querySelector('.sw-cnt').textContent = cnt;
         sw.classList.toggle('selected', sel);
         sw.setAttribute('aria-pressed', String(sel));
-        sw.setAttribute('aria-label', `${sw.dataset.label} ${cnt}`);
+        sw.setAttribute('aria-label', `${sw.dataset.label}, ${cnt} ${cnt === 1 ? 'drop' : 'drops'}`);
         sw.classList.toggle('empty', cnt <= 0);
         this._cache[key] = sig;
       }
@@ -295,9 +303,7 @@ export class HudController {
       this._cache.parts = state.partsRemaining;
     }
 
-    const hint = state.hint || (dim === '0D'
-      ? (state.dimLabel.includes('Trail') ? 'Shift or click to dash' : 'Move with WASD or arrows to collect drops')
-      : '');
+    const hint = state.hint || '';
     if (this._cache.hint !== hint) {
       this.elHint.textContent = hint;
       this.elHint.title = hint;

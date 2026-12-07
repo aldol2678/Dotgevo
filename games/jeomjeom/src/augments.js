@@ -5,18 +5,18 @@ export const AUGMENT_SCHEMA = 'jeomjeom.augment/v1';
 export const POOL_VERSION = 'jam-mvp-1';
 
 export const AUGMENT = Object.freeze({
-  double_stroke: { stage: 1, name: 'Echo Line', mark: '∥', effect: 'A cut leaves an echo that strikes one more gear.', carry: 'Lunge 10% faster in 2D.', echoSeconds: 0.12, cooldown: 2, thrustSpeed: 1.1, maxThrustSpeed: 924 },
-  magnetism: { stage: 1, name: 'Magnetism', mark: '⊂', effect: 'Collect drops from 24 px farther away.', carry: 'Closed faces collect two nearby drops.', pickup: 24, outside: 48, maxDrops: 2 },
-  margin: { stage: 1, name: 'Margin', mark: '▣', effect: 'Block one ink hit.', carry: 'Keep unused protection in 2D and 3D.' },
-  velocity: { stage: 1, name: 'Velocity', mark: '»', effect: 'Move 12% faster.', carry: 'Move 8% faster in 2D.', move1d: 1.12, move2d: 1.08 },
-  purification: { stage: 2, name: 'Cleanse', mark: '✧', effect: 'Gain one drop for your first cleanse, or your first loop if the sheet is clean.', carry: 'Stamp your first cleansed 3D platform.' },
-  long_memory: { stage: 2, name: 'Long Memory', mark: '∞', effect: 'Your trail lasts 8 seconds.', trailSeconds: 8 },
-  precision: { stage: 2, name: 'Precision', mark: '⊙', effect: 'Close a loop from up to 52 px away.', snap: 52 },
-  reverberation: { stage: 2, name: 'Reverberate', mark: '≋', effect: 'Closing a loop stuns two nearby enemies.', carry: 'Stun two nearby enemies on arrival in 3D.', range: 64, maxEnemies: 2, stun: 0.65, cooldown: 3 },
-  paper_wings: { stage: 3, name: 'Paper Wings', mark: '⋀', effect: 'Jump higher and move 10% faster in the air.', jumpSpeed: 1.1, airSpeed: 1.1 },
+  double_stroke: { stage: 1, name: 'Echo Line', mark: '∥', effect: 'After a cut, an echo can hit 1 more gear. Recharges in 2s.', carry: 'Lunge 10% faster in 2D.', echoSeconds: 0.12, cooldown: 2, thrustSpeed: 1.1, maxThrustSpeed: 924 },
+  magnetism: { stage: 1, name: 'Magnetism', mark: '⊂', effect: 'Collect drops from 24 px farther away.', carry: 'Close a face to collect up to 2 drops within 48 px of its edge.', pickup: 24, outside: 48, maxDrops: 2 },
+  margin: { stage: 1, name: 'Margin', mark: '▣', effect: 'Block the next hit that would cost you ink.', carry: 'Carries into 2D and 3D until used.' },
+  velocity: { stage: 1, name: 'Velocity', mark: '»', effect: 'Move 12% faster in 1D.', carry: 'Move 8% faster in 2D.', move1d: 1.12, move2d: 1.08 },
+  purification: { stage: 2, name: 'Cleanse', mark: '✧', effect: 'Gain 1 drop from your first cleanse, or your first loop if the sheet is clean.', carry: 'Stamp your first cleansed 3D platform.' },
+  long_memory: { stage: 2, name: 'Long Memory', mark: '∞', effect: 'Your trail lasts 8s instead of 7s.', trailSeconds: 8 },
+  precision: { stage: 2, name: 'Precision', mark: '⊙', effect: 'Loops snap shut from 52 px away instead of 40 px.', snap: 52 },
+  reverberation: { stage: 2, name: 'Reverberate', mark: '≋', effect: 'Close a loop to stun up to 2 nearby enemies for 0.65s.', carry: 'On entering 3D, stun up to 2 nearby enemies for 0.65s.', range: 64, maxEnemies: 2, stun: 0.65, cooldown: 3 },
+  paper_wings: { stage: 3, name: 'Paper Wings', mark: '⋀', effect: 'Rise 10% faster when you jump and move 10% faster in midair.', jumpSpeed: 1.1, airSpeed: 1.1 },
   fortress: { stage: 3, name: 'Fortress', mark: '⬡', effect: 'Block one hit after shields and Margin run out.' },
-  architect: { stage: 3, name: 'Architect', mark: '▱', effect: 'Widen your first cleansed platform, or your first stair.', width: 1.15 },
-  restore: { stage: 3, name: 'Restore', mark: '✚', effect: 'Recover one ink now, or after your next surviving hit if full.' },
+  architect: { stage: 3, name: 'Architect', mark: '▱', effect: 'Widen the first cleansed platform by up to 15%, or the first step if none was cleansed.', width: 1.15 },
+  restore: { stage: 3, name: 'Restore', mark: '✚', effect: 'Recover 1 ink on entering 3D. If full, recover it after the first hit you survive.' },
 });
 
 const CHARGED = ['margin', 'fortress', 'restore'];

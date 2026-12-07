@@ -10,6 +10,7 @@ import {
   getElementHex,
   clamp,
 } from './rng.js';
+import { drawClosingStroke, measureFaceOutline } from './editor-marks.js';
 
 function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
   const rX = bx - ax;
@@ -270,7 +271,7 @@ export class Stage2D {
     this.game.hud.setFrame('photoshop', 'CANVAS_2D.PSD');
     this.game.hud.queueToast(
       'face',
-      'Roll a loop and cross your trail to fill a face',
+      'Plane — Roll in a loop to fill a face',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -756,18 +757,13 @@ export class Stage2D {
       closeGapPx: this.b.P2_VERTEX_CLOSE_GAP,
     });
 
-    // Determine fill color & spend drops if available (0 drops STILL allows closing! §9.1 #13)
-    const desiredCost = effArea > this.b.P2_PAINT_LARGE_AREA ? this.b.P2_PAINT_COST_LARGE : this.b.P2_PAINT_COST;
-    // No colour drops left -> uncoloured face ("none"): same tier and base attack in 3D, no colour effect (§3.9.3).
+    // Use the generation at closure. A face that unlocks paint is still a pencil outline (§3.7.2, §4.1.3).
     let faceColor = 'none';
-    if ((this.game.dropsByColor[this.game.selectedColor] || 0) > 0) {
-      faceColor = this.game.selectedColor;
-      this.game.dropsByColor[faceColor] = Math.max(0, this.game.dropsByColor[faceColor] - desiredCost);
-      this.game.ensureValidSelectedColor();
-    } else if (this.game.totalDropsRemaining > 0) {
+    if (this.game.generation >= 3 && this.game.totalDropsRemaining > 0) {
       this.game.ensureValidSelectedColor();
       faceColor = this.game.selectedColor;
-      this.game.dropsByColor[faceColor] = Math.max(0, this.game.dropsByColor[faceColor] - desiredCost);
+      const cost = effArea > this.b.P2_PAINT_LARGE_AREA ? this.b.P2_PAINT_COST_LARGE : this.b.P2_PAINT_COST;
+      this.game.dropsByColor[faceColor] = Math.max(0, this.game.dropsByColor[faceColor] - cost);
       this.game.ensureValidSelectedColor();
     }
 
@@ -791,10 +787,11 @@ export class Stage2D {
     this.game.facesTotal += 1;
     this.game.facesByColor[faceColor] = (this.game.facesByColor[faceColor] || 0) + 1;
     if (this.game.firstFaceCloseMs === null) {
-      this.game.firstFaceCloseMs = this.game.timeMs;
       this.game.firstFaceCloseMethod = closedBy;
+      this.game.firstFaceCloseMs = this.game.timeMs;
       this.firstFlap = makeFlap(loopPts, faceColor);
       this.game.firstImprint = fitImprint(loopPts, faceColor);
+      this.game.firstFaceOutline = measureFaceOutline(simplePts, faceColor);
     }
 
     if (purified) {
@@ -956,7 +953,7 @@ export class Stage2D {
       this.bullets.length = 0;
       const { x, y } = this.b.P2_RED_DOT_POS;
       this.game.particles.ring(x, y, 120, 'vermilion', 0.65);
-      this.game.hud.queueToast('reddot', 'Touch the red dot in the upper right to unfold', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('reddot', 'Reach the upper-right vermilion dot to enter 3D', this.game.timeMs / 1000, this.game.audio);
     }
     return true;
   }
@@ -975,11 +972,11 @@ export class Stage2D {
     } else if (this.game.generation === 2 && f >= this.b.P2_GEN3) {
       this.game.generation = 3;
       this.game.triggerEvolution('G5', null, cx, cy);
-      this.game.hud.queueToast('colorpencil', 'Color pencil unlocked. Closed faces become paper parts.', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('colorpencil', 'Colored pencil — Closed faces become paper parts', this.game.timeMs / 1000, this.game.audio);
     } else if (this.game.generation === 3 && f >= this.b.P2_GEN4) {
       this.game.generation = 4;
       this.game.triggerEvolution('A5', null, cx, cy);
-      this.game.hud.queueToast('layer', 'Shadow layer unlocked', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('layer', 'Layers — Paper cutouts now cast shadows', this.game.timeMs / 1000, this.game.audio);
     } else if (this.game.generation === 4 && this.game.completeness >= this.b.P2_GEN5_COMPLETE) {
       this.game.generation = 5;
       this.game.triggerEvolution('A5', null, cx, cy);
@@ -1171,13 +1168,13 @@ export class Stage2D {
   }
 
   getHudInfo() {
-    let hint = 'WASD to roll · Loop to fill · Space to jab';
+    let hint = 'WASD Roll · Close a loop · Space Lunge';
     if (this.redDotActive) {
-      hint = 'Touch the red dot in the upper right to unfold';
+      hint = 'Reach the upper-right vermilion dot to enter 3D';
     } else if (this.eraser) {
       hint = this.eraser.hint();
     } else if (this.elapsed - this.lastFaceAt > 14) {
-      hint = 'Loop back across your trail to fill a face';
+      hint = 'Roll across your trail to close a loop';
     }
     return {
       gaugeText: `${Math.floor(this.game.completeness)}%`,
@@ -1324,9 +1321,10 @@ export class Stage2D {
       if (!uncolored) drawDropShape(ctx, poly.cx, poly.cy, 5, poly.color, 0.9);
     }
 
-    if (this.firstFlap && !this.game.reducedMotion?.matches) {
+    if (this.game.firstFaceOutline && !this.game.reducedMotion?.matches) {
       const age = (this.game.timeMs - this.game.firstFaceCloseMs) / 1000;
       drawFlap(ctx, this.firstFlap, age / LIFT_SECONDS);
+      drawClosingStroke(ctx, this.game.firstFaceOutline, age);
     }
 
     // Fixed sketch walls (§8.6, v1.3.1): thin grey dashes, so they never read as the player's own ink trail
