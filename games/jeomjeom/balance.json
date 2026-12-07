@@ -65,13 +65,20 @@
     "P0_SPITTER_BULLET_SPEED": 250,
     "P0_STAIN_SLOW_FACTOR": 0.6,
     "P0_STAIN_SLOW_S": 1.0,
+    "P0_SPITTER_EXEMPT_S": 20,
     "P0_SPITTER_TIMES": [
-      3,
-      12
+      21,
+      27
     ],
+    "P0_SPITTER_MAX": 2,
+    "P0_SPITTER_AIM_LINE": true,
+    "P0_SPITTER_AIM_LINE_LEN": 140,
+    "P0_SPITTER_AIM_LINE_ALPHA": 0.45,
     "P0_STAIN_TIMES": [
-      20
+      8,
+      18
     ],
+    "P0_STAIN_MAX": 1,
     "P0_TIME_CAP_S": 30
   },
   "d1": {
@@ -131,6 +138,10 @@
     "P2_CLOSE_MIN": 4000,
     "P2_CLOSE_MAX": 60000,
     "P2_CLOSE_SNAP": 40,
+    "P2_VERTEX_MIN_AREA_FRAC": 0.04,
+    "P2_VERTEX_MIN_TURN_DEG": 30,
+    "P2_VERTEX_CORNER_GAP": 40,
+    "P2_VERTEX_CLOSE_GAP": 120,
     "P2_EYE_R": 6,
     "P2_DECAY": 0.2,
     "P2_GEN2": 1,

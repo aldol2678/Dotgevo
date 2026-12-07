@@ -162,10 +162,22 @@ export class Stage0D {
       r: 14,
       fireTimer: this.b.P0_SPITTER_FIRE_S,
       telegraph: 0,
+      // Unit direction of the next shot, fixed when the telegraph starts (§8.2): the line shown is the shot fired.
+      aimX: 0,
+      aimY: 0,
+      aimLocked: false,
     });
   }
 
   _spawnStain() {
+    // One stain at a time (§3.5): the 0:18 one replaces the 0:08 one.
+    const max = this.b.P0_STAIN_MAX ?? 1;
+    if (max <= 0) return;
+    while (this.enemies.filter((e) => e.type === 'stain').length >= max) {
+      const old = this.enemies.findIndex((e) => e.type === 'stain');
+      const gone = this.enemies.splice(old, 1)[0];
+      this.game.particles.burst(gone.x, gone.y, 6, 'pencil', 60, 'dot', 0.4);
+    }
     const side = this.x > this.W / 2 ? 80 : this.W - 80;
     const y = this.y > this.H / 2 ? 120 : this.H - 120;
     this.enemies.push({
@@ -193,9 +205,11 @@ export class Stage0D {
     if (this.magnetCd > 0) this.magnetCd = Math.max(0, this.magnetCd - dt);
 
     // Pacing enemy spawns (§3.5, §8.6)
+    // No spitter during the first P0_SPITTER_EXEMPT_S seconds, whatever the spawn table says (v1.3.1).
     while (this.spitterSpawned < this.b.P0_SPITTER_TIMES.length &&
-           this.elapsed >= this.b.P0_SPITTER_TIMES[this.spitterSpawned]) {
-      this._spawnSpitter(this.spitterSpawned);
+           this.elapsed >= Math.max(this.b.P0_SPITTER_TIMES[this.spitterSpawned], this.b.P0_SPITTER_EXEMPT_S ?? 0)) {
+      const alive = this.enemies.filter((e) => e.type === 'spitter').length;
+      if (alive < (this.b.P0_SPITTER_MAX ?? 2)) this._spawnSpitter(this.spitterSpawned);
       this.spitterSpawned++;
     }
     while (this.stainSpawned < this.b.P0_STAIN_TIMES.length &&
@@ -442,19 +456,27 @@ export class Stage0D {
         if (e.y < 55 || e.y > this.H - 55) e.vy *= -1;
 
         e.fireTimer -= dt;
-        if (e.fireTimer <= this.b.P0_SPITTER_TELEGRAPH_S && e.fireTimer > 0) {
-          e.telegraph = 1 - e.fireTimer / this.b.P0_SPITTER_TELEGRAPH_S;
-        } else if (e.fireTimer <= 0) {
-          e.fireTimer = this.b.P0_SPITTER_FIRE_S;
-          e.telegraph = 0;
+        // The aim follows the player until the telegraph starts, then stays put: moving during the
+        // 0.35s warning gets you out of the shot, and the shot goes where the line pointed.
+        if (!e.aimLocked) {
           const dx = this.x - e.x;
           const dy = this.y - e.y;
           const dist = Math.hypot(dx, dy) || 1;
+          e.aimX = dx / dist;
+          e.aimY = dy / dist;
+        }
+        if (e.fireTimer <= this.b.P0_SPITTER_TELEGRAPH_S && e.fireTimer > 0) {
+          e.telegraph = 1 - e.fireTimer / this.b.P0_SPITTER_TELEGRAPH_S;
+          e.aimLocked = true;
+        } else if (e.fireTimer <= 0) {
+          e.fireTimer = this.b.P0_SPITTER_FIRE_S;
+          e.telegraph = 0;
+          e.aimLocked = false;
           this.bullets.push({
             x: e.x,
             y: e.y,
-            vx: (dx / dist) * this.b.P0_SPITTER_BULLET_SPEED,
-            vy: (dy / dist) * this.b.P0_SPITTER_BULLET_SPEED,
+            vx: e.aimX * this.b.P0_SPITTER_BULLET_SPEED,
+            vy: e.aimY * this.b.P0_SPITTER_BULLET_SPEED,
             r: 5,
             life: 4.0,
           });
@@ -661,6 +683,20 @@ export class Stage0D {
     // Enemies
     for (const e of this.enemies) {
       if (e.type === 'spitter') {
+        // Aim line during the telegraph (§8.2): dotted, from the rim of the body along the fixed shot direction.
+        if (this.b.P0_SPITTER_AIM_LINE && e.aimLocked && e.telegraph > 0) {
+          ctx.save();
+          ctx.globalAlpha = this.b.P0_SPITTER_AIM_LINE_ALPHA ?? 0.45;
+          ctx.strokeStyle = PALETTE.vermilion;
+          ctx.lineWidth = 2;
+          ctx.lineCap = 'round';
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.moveTo(e.x + e.aimX * e.r, e.y + e.aimY * e.r);
+          ctx.lineTo(e.x + e.aimX * (e.r + this.b.P0_SPITTER_AIM_LINE_LEN), e.y + e.aimY * (e.r + this.b.P0_SPITTER_AIM_LINE_LEN));
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.save();
         const swell = 1 + e.telegraph * 0.4;
         ctx.strokeStyle = e.telegraph > 0.1 ? PALETTE.vermilion : PALETTE.pencil;

@@ -75,3 +75,26 @@ Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`
 - **Uncoloured faces**: a face closed with no drops (`none`) is a pencil outline only — no fill and no shadow on the play screen or the artwork card.
 - **Trail life**: `P2_TRAIL_LIFE` is 7.0s (GDD v1.3.1, was 5.0s); `P2_TRAIL_MAX` stays 2,400px. A ~480px square walked with the keyboard now closes; at 5.0s the tail expired first.
 - **No dev text on screen** (GDD §5.4, §9.1-29): the 3D frame title is `VIEWPORT_3D.BLEND`, the tool prompts read `origami summon` / `watercolor wash` / `warm lamp paper` / the narration line, and the Canvas2D fallback has no watermark or "placeholder" label.
+
+## Face corners (GDD v1.4.0 §3.9.3 · §3.11.4 · §7.2)
+
+`collectedFaces[].vertices` is now the number of corners the player drew (3–8), not the length of the drawn outline. Before this, every face was handed over as 8.
+
+- **Two separate things**: `outline` (and the face drawn on the paper and the artwork card) is still the 8-point reduced loop, unchanged. `vertices` comes from `findCorners()` in `src/shape.js`, which looks at the full loop at the moment the face closes.
+- **How corners are found**: the loop is reduced by dropping the point whose removal changes the area least while that is under `P2_VERTEX_MIN_AREA_FRAC` (4%) of the face, then any point where the outline turns less than `P2_VERTEX_MIN_TURN_DEG` (30°). The trail only keeps a point every 12px or more, so a corner usually falls between two samples; a short chord whose neighbouring sides meet within `P2_VERTEX_CORNER_GAP` (40px) is replaced by that meeting point. The result is clamped to 3–8.
+- **Snap close**: when the trail end comes within `P2_CLOSE_SNAP` of an earlier point, the game checks the recorded strokes before reducing the outline. For eight-direction movement it adds the inferred corner only when its area fits the two endpoints' reduction budget. This preserves the short sides of small pentagons. Free-angle strokes use the surviving sides to find a closing corner within `P2_VERTEX_CLOSE_GAP` (120px), or the midpoint of the gap.
+- **`closedBy`** on the local face record says how it was shut: `cross`, `snap`, `quill` (far-close) or `direct` (QA loops). It is not part of the handoff.
+- `shapeClass()` and `dominantShape()` (3 → `triangle`, 4 → `square`, 5–8 → `poly`; 40% rule, ties and empty runs are `poly`) are in `src/shape.js` for the `legacy` handoff. Nothing calls them yet.
+- Area, the 4,000px² minimum, overlap exclusion, the 60,000px² cap, colour and `none`, tier, score, completeness and the top-12 order are untouched: the same loops give the same values as `e91744c` apart from `vertices`.
+
+```sh
+cd games/jeomjeom
+node --test tests/*.test.mjs
+```
+
+The tests cover the roadmap cases (36-point triangle → 3, 48-point square → 4, pentagon → 5), other start points, both directions, three sampling densities, wobble, 4,000px² faces, concave outlines, and over 2,000 simulated trails snap-closed the way the 2D stage does it.
+
+## 0D opening (GDD v1.3.1 §3.5 · §8.2 · §8.6)
+
+- **Spawn times**: stains at 0:08 and 0:18, one alive at a time (the second replaces the first, `P0_STAIN_MAX`). A cap of zero skips both stain spawns. Spitters at 0:21 and 0:27 (`P0_SPITTER_TIMES`), never before `P0_SPITTER_EXEMPT_S` (20s) whatever the table says, at most `P0_SPITTER_MAX` (2) alive.
+- **Aim line**: a spitter follows the player until its 0.35s telegraph starts, then the direction is fixed. A dotted line of `P0_SPITTER_AIM_LINE_LEN` (140px, alpha 0.45) shows it, and the shot leaves along that line even if the player moves during the warning. Before this the shot was aimed at the moment of firing and no line was drawn.
