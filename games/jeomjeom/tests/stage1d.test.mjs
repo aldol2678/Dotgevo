@@ -29,7 +29,7 @@ function makeGame() {
     hud: {
       setFrame: noop,
       queueToast: noop,
-      showNotice: (text, _now, _audio, tag = '알림') => game.notices.push(`[${tag}]${text}`),
+      showNotice: (text, _now, _audio, tag = 'Note') => game.notices.push(`[${tag}]${text}`),
     },
     ensureValidSelectedColor: noop,
     triggerEvolution: noop,
@@ -142,7 +142,7 @@ test('left alone, the circuit closes itself after 12s for 3 line pieces and says
   run(stage, 0.3);
   assert.equal(game.completed, 1);
   assert.equal(game.quills, balance.d1.P1_CIRCUIT_AUTO_REWARD);
-  assert.deepEqual(game.notices.slice(-1), ['[보조]회로가 스스로 이어졌다']);
+  assert.deepEqual(game.notices.slice(-1), ['[Assist]Circuit closed automatically']);
   assert.equal(game.tracked.find((e) => e.name === 'circuit').by, 'auto');
 });
 
@@ -285,4 +285,84 @@ test('two cuts then any live transition grants exactly one extra vertex', () => 
     stage.completeByTimeCap();
     assert.deepEqual([game.completed, game.quills - before, game.vertices], [1, reward, 2], route);
   }
+});
+
+test('the inherited body sets length, contact radius and direct reward without changing assistance', () => {
+  for (const [style, length, radius, window, quills] of [
+    ['blade', 96, 8, 3.5, 5],
+    ['whip', 200, 44, 4.5, 6],
+  ]) {
+    const game = makeGame();
+    game.style0D = style;
+    const stage = new Stage1D(game);
+    stage.enter(400, 300);
+    assert.equal(2 * stage.halfLen, length);
+    assert.equal(stage.circuit.touchR, radius);
+    assert.equal(stage.circuit.seqS, window);
+    assert.equal(stage.circuit.autoS, 12);
+    stage._closeCircuit(false);
+    assert.equal(game.quills, quills);
+  }
+});
+
+test('the whip tail bends in motion and only its two drawn segments count for a terminal', () => {
+  const game = makeGame();
+  game.style0D = 'whip';
+  const stage = new Stage1D(game);
+  stage.enter(400, 300);
+  stage.enemies.length = 0;
+  run(stage, 0.5, { ...NO_INPUT, down: true });
+  const [tail, tip] = stage.getSegments();
+  assert.ok(tail.y1 < stage.y - 30);
+  assert.ok(Math.abs(tip.y2 - stage.y) < 0.01);
+  stage.circuit.plus = { x: tail.x1, y: tail.y1 };
+  stage.circuit.touchR = 1;
+  stage.circuit.activate();
+  assert.equal(stage.circuit.update(DT, stage.getSegments()), 'armed');
+});
+
+test('only six recent dash positions become pads and a missing legacy keeps the base circuit', () => {
+  const game = makeGame();
+  game.style0D = 'blade';
+  game.dashMarks = Array.from({ length: 8 }, (_, i) => ({ x: 200 + 70 * i, y: 300 }));
+  game.legacyMarks = { smudges: [{ x: 950, y: 180 }] };
+  const stage = new Stage1D(game);
+  stage.enter(340, 300);
+  assert.equal(stage.pads.length, 6);
+  assert.equal(stage._terrainSpeed(DT), 1.6);
+  stage.x = 950;
+  stage.y = 180;
+  assert.equal(stage._terrainSpeed(0.4), 0.85);
+  stage.x = 340;
+  stage.y = 300;
+  assert.equal(stage._terrainSpeed(0.5), 1);
+  assert.equal(stage._terrainSpeed(2.5), 1.6);
+  game.balance = { ...balance, legacy: { ...balance.legacy, LEGACY_ENABLED: false } };
+  const classic = new Stage1D(game);
+  assert.equal(classic.getSegments().length, 1);
+  assert.equal(classic.pads.length, 0);
+  assert.equal(classic.b.P1_LENGTH, balance.d1.P1_LENGTH);
+});
+
+test('1D augments change walking and direct pickup while the echo cannot earn a second cut', () => {
+  const first = makeStage(), fast = makeStage();
+  fast.game.hasAugment = id => id === 'velocity';
+  for (const { stage } of [first, fast]) run(stage, 0.25, { ...NO_INPUT, right: true });
+  assert.ok(Math.abs((fast.stage.x - 640) / (first.stage.x - 640) - 1.12) < 1e-9);
+  const { game, stage } = makeStage();
+  game.hasAugment = id => id === 'magnetism' || id === 'double_stroke';
+  stage.looseDrops.push({ x:stage.x + 45,y:stage.y,vx:0,vy:0,age:0,color:'ink' });
+  stage._updateLooseDrops(0);
+  assert.equal(stage.dropsRecoveredIn1D, 1);
+  cutGear(stage);
+  const echo = stage.echo;
+  assert.ok(echo);
+  stage._spawnGearAt(echo.x2, echo.y2, 1);
+  stage._spawnGearAt(echo.x1, echo.y1, 1);
+  stage.enemies.forEach(e => { e.hp = 1; });
+  stage._updateEcho(DT);
+  stage._updateEcho(DT);
+  assert.equal(stage.enemies.length, 1);
+  assert.equal(stage.cutsCount, 1);
+  assert.equal(game.tracked.filter(e => e.id === 'double_stroke').length, 1);
 });

@@ -6,10 +6,14 @@ import {
   createPaperTextureCanvas,
   clamp,
 } from './rng.js';
+import { AUGMENT_ENABLED, AugmentArchive, createAugmentState, handoffAugments, offerAugments, pickAugment, readHandoffAugments } from './augments.js';
+import { AugmentChoice, showAugmentResult } from './augment-ui.js';
 import { AudioSystem } from './audio.js';
 import { ParticlePool } from './particles.js';
 import { HudController } from './hud.js';
+import { resultHeading, restartLabel } from './result.js';
 import { Stage0D } from './stage0d.js';
+import { makeFaceHistory, readLegacy, recordFace } from './legacy.js';
 import { OPENING_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle } from './paper-motion.js';
 
 /**
@@ -38,6 +42,12 @@ export class GameEngine {
       () => this.triggerBgEasterEgg(),
     );
 
+    this.augmentsEnabled = (balance.common.AUGMENT_ENABLED ?? AUGMENT_ENABLED) &&
+      new URLSearchParams(window.location.search).get('augments') !== 'off';
+    this.choice = new AugmentChoice();
+    this.augmentArchive = new AugmentArchive();
+    this.heldKeys = new Set();
+    this.blockedKeys = new Set();
     this.pauseOverlay = document.getElementById('pause-overlay');
     this.glLostOverlay = document.getElementById('gl-lost-overlay');
     this.glLost = false;
@@ -118,6 +128,14 @@ export class GameEngine {
   _initRunState(seed = null) {
     this.seed = seed ?? (Math.floor(Date.now() % 900000) + 100000);
     this.runId = generateRunId();
+    this.choice.reset();
+    this.augmentState = createAugmentState();
+    this.augment3D = null;
+    this.resultCommitted = false;
+    this.playStartedAt = null;
+    this.finishedWallMs = null;
+    this.firstDirectFace = null;
+    this.choice.showStamps([], {}, '0D');
     this.startedAt = Date.now();
     this.rand = mulberry32(this.seed);
 
@@ -125,9 +143,11 @@ export class GameEngine {
     this.time0dEndMs = null;
     this.time1dEndMs = null;
     this.time2dEndMs = null;
+    this.firstFaceCloseMethod = null;
     this.firstFaceCloseMs = null;
     this.pickupMarks = [];
     this.firstImprint = null;
+    this.firstFaceOutline = null;
     this.openingDirection = { x: 0, y: 0 };
 
     this.score = 0;
@@ -135,6 +155,7 @@ export class GameEngine {
       drops: 0,
       vertices: 0,
       faces: 0,
+      purified: 0,
       enemies: 0,
       quills: 0,
       boss: 0,
@@ -159,9 +180,17 @@ export class GameEngine {
     this.quillsSpent = 0;
 
     this.vertices = 0;
+    this.legacyMarks = { pins: [], smudges: [] };
+    this.purifiedCount = 0;
     this.generation = 1;
     this.completeness = 0;
     this.collectedFaces = [];
+    this.faceHistory = makeFaceHistory();
+    this.purifiedArtworkFaces = this.faceHistory.purifiedFaces;
+    this.firstArtworkFace = null;
+    this.dashMarks = [];
+    this.style0D = 'whip';
+    this.style1D = 'ward';
     this.facesTotal = 0;
     this.facesByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, none: 0 };
     this.traits = new Set();
@@ -174,7 +203,8 @@ export class GameEngine {
     this.reachedDimension = '0D';
     this.won = false;
     this.handoffPayload = null;
-    this.resultReadyTimer = 0;
+    clearTimeout(this.restartButtonTimeout);
+    this.restartReadyAt = 0;
     this.trackLog = [];
     this.actionLockTimer = 0;
     this.heldLatch = { space: false, f: false, mouse: false, right: false };
@@ -225,6 +255,7 @@ export class GameEngine {
 
   _beginPlay(direction = { x: 0, y: 0 }) {
     this.openingDirection = direction;
+    this.playStartedAt = performance.now();
     this.audio.playStart();
     this.audio.setMusicLayer(1);
     this.mode = '0d';
@@ -275,6 +306,13 @@ export class GameEngine {
     this.ensureValidSelectedColor();
   }
 
+  stockBonusDrop(colorKey) {
+    if (!ELEMENT_LIST.includes(colorKey) || this.totalDropsRemaining >= this.balance.d0.P0_DROP_CAP) return false;
+    this.dropsByColor[colorKey]++;
+    this.ensureValidSelectedColor();
+    return true;
+  }
+
   collectInkDrop(colorKey, x, y) {
     if (this.mode === '0d') {
       this.pickupMarks.push({ x, y, color: colorKey });
@@ -310,6 +348,9 @@ export class GameEngine {
   }
 
   addVertex(x, y) {
+    if (this.mode === '1d' && this.legacyMarks.pins.length < this.balance.d2.PURIFY_PIN_MAX) {
+      this.legacyMarks.pins.push({ x, y });
+    }
     this.vertices += 1;
     const pts = Math.round(250 * this.multiplier);
     this.score += pts;
@@ -337,8 +378,21 @@ export class GameEngine {
   }
 
   damageEye(x, y, onGaugePenalty) {
-    if (this.invulnTimer > 0) return false;
+    if (this.invulnTimer > 0 || this.choice.active || this.mode === 'result') return false;
+    const defense = this.nextAugmentDefense();
+    if (defense) {
+      this.consumeCharge(defense);
+      this.grantInvuln(this.balance.common.INVULN_S);
+      this.particles.ring(x, y, 52, 'ochre', 0.35);
+      return false;
+    }
     this.ink = Math.max(0, this.ink - 1);
+    if (this.mode === '0d' || this.mode === '1d') {
+      this.legacyMarks.smudges.push({ x, y });
+      if (this.legacyMarks.smudges.length > this.balance.d2.PURIFY_SMUDGE_MAX) {
+        this.legacyMarks.smudges.shift();
+      }
+    }
     this.hitCount += 1;
     this.combo = 0;
     this.comboTimer = 0;
@@ -358,8 +412,64 @@ export class GameEngine {
     if (this.ink <= 0) {
       if (this.mode === '3d') window.JeomJeom.complete3D({ ok: false, reason: 'ink' });
       else this.finishRun(false);
+    } else if (this.mode === '3d') {
+      this.restoreInk();
     }
     return true;
+  }
+
+  get wallMs() {
+    return this.finishedWallMs ?? (this.playStartedAt === null ? 0 : Math.round(performance.now() - this.playStartedAt));
+  }
+
+  recordFirstDirectFace() {
+    if (this.firstDirectFace) return;
+    this.firstDirectFace = {
+      playMs: Math.round(this.timeMs), wallMs: this.wallMs, choiceMs: this.augmentState.choiceMs,
+      route: this.stage1d?.circuit.closedBy ?? 'cap', caps: { ...this.timeCapUsed },
+      methods: this.augmentState.picks.map(p => p.method),
+    };
+    this.track('first_direct_face', this.firstDirectFace);
+  }
+
+  hasAugment(id) {
+    if (!this.augmentsEnabled) return false;
+    if (this.mode === '3d' && this.augment3D) return this.augment3D.picks.includes(id);
+    return this.augmentState.picks.some(p => p.id === id);
+  }
+
+  get augmentCharges() {
+    return this.augment3D?.charges ?? this.augmentState.charges;
+  }
+
+  get selectedAugments() {
+    return this.augment3D ? this.augment3D.picks.filter(Boolean) : this.augmentState.picks.map(p => p.id);
+  }
+
+  updateAugmentStamps() {
+    this.choice.showStamps(this.selectedAugments, this.augmentCharges, this.reachedDimension);
+  }
+
+  consumeCharge(id) {
+    this.augmentCharges[id] = 0;
+    this.updateAugmentStamps();
+    this.track('augment_effect', { id, remaining: 0, dimension: this.reachedDimension });
+  }
+
+  nextAugmentDefense() {
+    if (this.augmentCharges.margin === 1) return 'margin';
+    if (this.mode === '3d' && this.augmentCharges.fortress === 1) return 'fortress';
+    return null;
+  }
+
+  canRestoreInk() {
+    return this.mode === '3d' && this.augmentCharges.restore === 1;
+  }
+
+  restoreInk() {
+    if (!this.canRestoreInk() || this.ink <= 0 || this.ink >= this.balance.common.INK_MAX) return;
+    this.consumeCharge('restore');
+    this.ink++;
   }
 
   /** Lightweight analytics hook (§10): listeners can subscribe to `jeomjeom:track`. */
@@ -387,20 +497,21 @@ export class GameEngine {
     if (!this.glLost || this.stage3d !== stage) return;
     this.glLost = false;
     if (this.glLostOverlay) this.glLostOverlay.classList.add('hidden');
-    this.hud.showNotice('화면을 복구했습니다', this.timeMs / 1000, this.audio);
+    this.hud.showNotice('Canvas restored', this.timeMs / 1000, this.audio);
     this.track('gl_context_restored', { timeMs: Math.round(this.timeMs) });
   }
 
   /** The context did not come back in time: carry the run on in the Canvas2D stage with the same handoff. */
   _fallbackFromLostGL() {
+    const remaining = this.stage3d?.parts;
     this.glLost = false;
     if (this.glLostOverlay) this.glLostOverlay.classList.add('hidden');
     if (this.stage3d && this.stage3d.exit) this.stage3d.exit();
     this.track('gl_fallback', { timeMs: Math.round(this.timeMs) });
     if (this.stageFactories.create3D && this.lastHandoffState) {
       this.stage3d = this.stageFactories.create3D(this);
-      this.stage3d.enter(this.lastHandoffState);
-      this.hud.showNotice('3D 화면을 되살리지 못해 간이 화면으로 이어갑니다', this.timeMs / 1000, this.audio);
+      this.stage3d.enter(this.lastHandoffState, remaining);
+      this.hud.showNotice('Continuing in a simpler view', this.timeMs / 1000, this.audio);
     } else {
       this.stage3d = null;
       this.finishRun(true);
@@ -482,7 +593,7 @@ export class GameEngine {
     const nowS = this.timeMs / 1000;
     if (this.mode === '0d' && !this.timeCapUsed.d0 && nowS >= this.balance.d0.P0_TIME_CAP_S) {
       this.timeCapUsed.d0 = true;
-      this.hud.showNotice('시간 초과 — 다음 차원으로', nowS, this.audio);
+      this.hud.showNotice('Time is up. On to the next dimension.', nowS, this.audio);
       this.track('time_cap', { dim: '0D', timeMs: Math.round(this.timeMs) });
       this.stage0d.completeByTimeCap();
     } else if (
@@ -490,13 +601,67 @@ export class GameEngine {
       nowS - (this.time0dEndMs ?? 0) / 1000 >= this.balance.d1.P1_TIME_CAP_S
     ) {
       this.timeCapUsed.d1 = true;
-      this.hud.showNotice('시간 초과 — 다음 차원으로', nowS, this.audio);
+      this.hud.showNotice('Time is up. On to the next dimension.', nowS, this.audio);
       this.track('time_cap', { dim: '1D', timeMs: Math.round(this.timeMs) });
       this.stage1d.completeByTimeCap();
     }
   }
 
+  recordLegacyFace(face) {
+    // The first accepted contour belongs to the artwork even if twelve larger faces displace its part.
+    if (!this.firstArtworkFace) {
+      this.firstArtworkFace = {
+        id: face.id, elementColor: face.elementColor,
+        ...(face.purified && { purified: true, pos: { ...face.pos } }),
+        outline: face.points.map(({ x, y }) => [x, y]),
+      };
+    }
+    recordFace(this.faceHistory, face);
+  }
+
+  _offerEvolution(stage, advance) {
+    const from = ['0d', '1d', '2d'][stage - 1];
+    if (this.mode !== from || this.choice.active || this.ink <= 0) return;
+    const offer = this.augmentsEnabled ? offerAugments(this.augmentState, this.seed, stage) : null;
+    if (!offer) { advance(); return; }
+    if (this.augmentState.picks.some(p => p.stage === stage)) return;
+    const reason = (stage === 1 && this.timeCapUsed.d0) || (stage === 2 && this.timeCapUsed.d1) ? 'cap' : 'natural';
+    const context = { seed: this.seed, mode: 'free', stage, poolVersion: this.augmentState.poolVersion, ids: offer.ids, reason };
+    this.track('augment_offer', { ...context, playMs: Math.round(this.timeMs), wallMs: this.wallMs });
+    this.captureChoiceInputs();
+    const runId = this.runId;
+    this.choice.open(offer, (id, method, ms) => {
+      if (this.runId !== runId || this.mode !== from) return;
+      if (!pickAugment(this.augmentState, stage, id, method, this.timeMs, ms)) return;
+      this.captureChoiceInputs();
+      this.track('augment_pick', {
+        ...context, id, method, playMs: Math.round(this.timeMs), choiceMs: ms,
+        wallMs: this.wallMs, charges: { ...this.augmentState.charges },
+      });
+      advance();
+      this.updateAugmentStamps();
+    });
+    this.choice.suspend(this.paused || document.hidden || !document.hasFocus());
+  }
+
+  captureChoiceInputs() {
+    for (const code of this.heldKeys) this.blockedKeys.add(code);
+    const i = this.input;
+    i.up = i.down = i.left = i.right = i.q = i.e = false;
+    if (i.spaceDown) this.heldLatch.space = true;
+    if (i.fDown) this.heldLatch.f = true;
+    if (i.mouseDown) this.heldLatch.mouse = true;
+    if (i.rightDown) this.heldLatch.right = true;
+    this._clearOneShotInputs();
+  }
+
   on0DComplete() {
+    this._offerEvolution(1, () => this._enter1D());
+  }
+
+  _enter1D() {
+    this.style0D = this.balance.legacy?.LEGACY_ENABLED !== false &&
+      this.stage0d.dashUses >= (this.balance.legacy?.L0_STYLE_DASH_MIN ?? 5) && this.stage0d.dashUses > this.stage0d.pullUses ? 'blade' : 'whip';
     this._lockActions();
     this.time0dEndMs = this.timeMs;
     this.triggerEvolution('G4', 'PAINT_1D.BMP', this.eyeX, this.eyeY);
@@ -513,6 +678,11 @@ export class GameEngine {
   }
 
   on1DComplete() {
+    this._offerEvolution(2, () => this._enter2D());
+  }
+
+  _enter2D() {
+    this.style1D = this.balance.legacy?.LEGACY_ENABLED !== false && this.stage1d.cutsCount >= (this.balance.legacy?.L1_STYLE_CUTS_MIN ?? 5) ? 'spike' : 'ward';
     this._lockActions();
     this.time1dEndMs = this.timeMs;
     this.triggerEvolution('D5', 'CANVAS_2D.PSD', this.eyeX, this.eyeY);
@@ -528,9 +698,17 @@ export class GameEngine {
   }
 
   on2DComplete() {
+    if (this.mode === 'result') return;
+    this._offerEvolution(3, () => this._beginFold());
+  }
+
+  _beginFold() {
+    this._lockActions();
+    this._render();
     this.time2dEndMs = this.timeMs;
     this.completeness = Math.max(90, this.completeness);
     this.generation = 5;
+    this.handoffPayload = this.buildHandoffSnapshot();
     if (this._glReady) {
       // Real 3D: the handoff happens the moment the fold starts (§7.1) and the 3D scene owns the 2.6s fold.
       // The last 2D frame becomes the paper texture, so nothing is cut.
@@ -548,9 +726,12 @@ export class GameEngine {
   }
 
   buildHandoffSnapshot() {
+    const legacy = readLegacy(this);
     const frameMap = { terminal: 'terminal', paint: 'paint', photoshop: 'photoshop', blender: 'blender' };
     return {
       schema: 'jeomjeom.handoff/v2',
+      ...(legacy && { legacy }),
+      ...(this.augmentsEnabled ? { augments: handoffAugments(this.augmentState) } : {}),
       run: {
         runId: this.runId,
         seed: this.seed,
@@ -587,6 +768,17 @@ export class GameEngine {
         generation: this.generation,
         completeness: Math.round(this.completeness),
         palette: 'paper_ink',
+        ...(this.firstArtworkFace && { firstFace: {
+          id: this.firstArtworkFace.id,
+          elementColor: this.firstArtworkFace.elementColor,
+          ...(this.firstArtworkFace.purified && { purified: true, pos: { ...this.firstArtworkFace.pos } }),
+          outline: this.firstArtworkFace.outline.map(([x, y]) => [x, y]),
+        } }),
+        ...(this.purifiedArtworkFaces.length && {
+          purifiedFaces: this.purifiedArtworkFaces.map(({ id, pos, outline, elementColor }) => ({
+            id, pos: { ...pos }, outline: outline.map(point => [...point]), elementColor, purified: true,
+          })),
+        }),
         frame: frameMap[this.hud._cache.frame] || 'photoshop',
       },
       resources: {
@@ -624,6 +816,7 @@ export class GameEngine {
           closedAtMs: f.closedAtMs,
           pos: f.pos,
           outline: f.outline,
+          ...(f.purified === true && { purified: true }),
         })),
       world: {
         width: this.W,
@@ -651,7 +844,7 @@ export class GameEngine {
   }
 
   executeHandoff() {
-    const snapshot = this.buildHandoffSnapshot();
+    const snapshot = this.handoffPayload ?? this.buildHandoffSnapshot();
     this.handoffPayload = snapshot;
     window.dispatchEvent(new CustomEvent('jeomjeom:dimension-complete', { detail: snapshot }));
     const res = window.JeomJeom.handoff(snapshot);
@@ -687,6 +880,10 @@ export class GameEngine {
   }
 
   finishRun(won) {
+    if (this.resultCommitted || this.mode === 'result') return;
+    this.resultCommitted = true;
+    this.finishedWallMs = this.wallMs;
+    this.choice.reset();
     this.won = won;
     this.previousImprint = this.firstImprint;
     this.mode = 'result';
@@ -702,34 +899,48 @@ export class GameEngine {
     this.score += bonusSum;
     this.scoreBreakdown.bonuses += bonusSum;
 
-    this.resultReadyTimer = this.balance.common.RESTART_DELAY_S;
+    this.restartReadyAt = performance.now() + this.balance.common.RESTART_DELAY_S * 1000;
+    this.restartButtonTimeout = setTimeout(() => this.updateRestartButton(), this.balance.common.RESTART_DELAY_S * 1000);
     if (this.stageFactories.showResult) {
       this.stageFactories.showResult(this, won);
     } else {
       // Lightweight fallback for earlier stages before Stage 4 result archive is wired
       this._showBasicResult(won);
     }
+    const lineageKey = won ? this.handoffPayload?.legacy?.lineageTitle ?? null : null;
+    const fresh = this.augmentsEnabled ? this.augmentArchive.record({
+      runId: this.runId, seed: this.seed, poolVersion: this.augmentState.poolVersion,
+      picks: this.selectedAugments, lineageKey, success: won,
+      reached: this.reachedDimension, score: Math.round(this.score), timeMs: Math.round(this.timeMs),
+    }) : [];
+    showAugmentResult(this, fresh);
+  }
+
+  get resultReadyTimer() {
+    return Math.max(0, (this.restartReadyAt - performance.now()) / 1000);
+  }
+
+  updateRestartButton() {
+    if (this.mode !== 'result') return;
+    const button = document.getElementById('btn-restart');
+    if (!button) return;
+    const seconds = Math.ceil(this.resultReadyTimer);
+    button.disabled = seconds > 0;
+    const label = restartLabel(seconds);
+    if (button.textContent !== label) button.textContent = label;
   }
 
   _showBasicResult(won) {
-    const dimTitle = {
-      '0D': '당신은 점이 되었습니다',
-      '1D': '당신은 선이 되었습니다',
-      '2D': '당신은 면이 되었습니다',
-      '3D': '당신은 입체가 되었습니다',
-    };
-    document.getElementById('result-heading').textContent = won
-      ? `${dimTitle[this.reachedDimension] || '클리어'} (프로토타입)`
-      : dimTitle[this.reachedDimension];
-    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('result-heading').textContent = resultHeading(this.reachedDimension, won);
+    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('res-time').textContent = `${(this.timeMs / 1000).toFixed(2)}s`;
     document.getElementById('res-combo').textContent = `×${this.comboMax.toFixed(1)}`;
-    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('result-breakdown').textContent =
-      `방울 ${this.dotsCollectedTotal} · 선 조각 ${this.quillsTotal} · 닫은 면 ${this.facesTotal}`;
+      `Drops ${this.dotsCollectedTotal} · Line fragments ${this.quillsTotal} · Faces closed ${this.facesTotal}`;
     const btnRestart = document.getElementById('btn-restart');
-    btnRestart.disabled = true;
-    btnRestart.textContent = '2초 후 재시작...';
+    btnRestart.disabled = this.resultReadyTimer > 0;
+    btnRestart.textContent = restartLabel(this.resultReadyTimer);
     this.resultOverlay.classList.remove('hidden');
   }
 
@@ -753,8 +964,53 @@ export class GameEngine {
       }
     };
 
+    document.getElementById('title-start').addEventListener('click', () => {
+      if (this.mode !== 'ready') return;
+      this._beginPlay();
+      this.canvas.focus({ preventScroll: true });
+    });
+    const pauseBtn = document.getElementById('pause-btn');
+    const resumeBtn = document.getElementById('btn-resume');
+    const setPaused = (paused) => {
+      if (this.mode === 'ready' || this.mode === 'result' || this.glLost) return;
+      this.paused = paused;
+      this.pauseOverlay.classList.toggle('hidden', !paused);
+      if (this.choice.active) {
+        this.choice.suspend(paused || document.hidden || !document.hasFocus());
+        this.choice.dialog.classList.toggle('hidden', paused);
+      }
+      if (paused) resumeBtn?.focus({ preventScroll: true });
+      else if (this.choice.active) this.choice.highlight();
+      else this.canvas.focus({ preventScroll: true });
+    };
+    pauseBtn?.addEventListener('click', () => setPaused(true));
+    resumeBtn?.addEventListener('click', () => setPaused(false));
+    document.getElementById('btn-pause-restart')?.addEventListener('click', () => this.restart(true));
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
+      if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+      const held = this.heldKeys.has(e.code);
+      this.heldKeys.add(e.code);
+      if (this.blockedKeys.has(e.code)) { e.preventDefault(); return; }
+      if (this.paused && this.choice.active) {
+        if ((e.code === 'Escape' || e.code === 'KeyP') && !held && !e.repeat) {
+          e.preventDefault();
+          setPaused(false);
+        }
+        return;
+      }
+      if (this.choice.active) {
+        e.preventDefault();
+        if (held || e.repeat) return;
+        if (e.code === 'Escape' || e.code === 'KeyP') {
+          setPaused(true);
+        } else {
+          this.choice.handleKey(e.code, e.shiftKey);
+        }
+        return;
+      }
+      if (e.code === 'Tab') return;
+      if ((e.code === 'Enter' || e.code === 'Space') && e.target?.closest?.('button, summary')) return;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
       if (this.mode === 'ready') {
@@ -770,14 +1026,11 @@ export class GameEngine {
           this.restart(true);
         } else if (e.code === 'Enter' && this.stageFactories.downloadArchivePng) {
           this.stageFactories.downloadArchivePng(this);
-        } else if (this.resultReadyTimer <= 0 && !['Enter', 'Escape'].includes(e.code)) {
-          this.restart(true);
         }
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        this.paused = !this.paused;
-        this.pauseOverlay.classList.toggle('hidden', !this.paused);
+        setPaused(!this.paused);
         return;
       }
       if (e.code === 'KeyR') {
@@ -804,11 +1057,27 @@ export class GameEngine {
     });
 
     window.addEventListener('keyup', (e) => {
+      this.heldKeys.delete(e.code);
+      this.blockedKeys.delete(e.code);
       setKey(e.code, false);
     });
 
+    const suspendChoice = () => this.choice.suspend(this.paused || document.hidden || !document.hasFocus());
+    window.addEventListener('blur', () => {
+      // A keyup can land on the window that stole focus.
+      for (const code of this.heldKeys) setKey(code, false);
+      this.heldKeys.clear();
+      this.blockedKeys.clear();
+      this.input.mouseDown = this.input.rightDown = false;
+      this.heldLatch.mouse = this.heldLatch.right = false;
+      this._clearOneShotInputs();
+      this.choice.suspend(true);
+    });
+    window.addEventListener('focus', suspendChoice);
+
     // Auto-pause on tab blur (§5.1)
     document.addEventListener('visibilitychange', () => {
+      if (this.choice.active) { suspendChoice(); return; }
       if (document.hidden && this.mode !== 'ready' && this.mode !== 'result') {
         this.paused = true;
         this.pauseOverlay.classList.remove('hidden');
@@ -838,6 +1107,7 @@ export class GameEngine {
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
+      if (this.choice.active) return;
       const p = toLogical(e);
       this.input.mouseX = p.x;
       this.input.mouseY = p.y;
@@ -894,13 +1164,23 @@ export class GameEngine {
         if (!state || state.schema !== 'jeomjeom.handoff/v2') {
           return { ok: false, reason: 'invalid_schema' };
         }
+        if (this.resultCommitted) {
+          // Acknowledge a late retry of the accepted handoff without reopening the result.
+          const accepted = this.lastHandoffState;
+          if (state === accepted || (state.run?.runId && state.run.runId === accepted?.run?.runId)) return { ok: true };
+          return { ok: false, reason: 'run_finished' };
+        }
         if (this.mode === '3d') return { ok: true }; // already accepted (retry safety)
         this.lastHandoffState = state;
+        this.choice.reset();
+        this.augment3D = readHandoffAugments(this.augmentsEnabled ? state.augments : null);
         if (this._glReady) {
           this.mode = '3d';
           this.reachedDimension = '3D';
           this.stage3d = this.stage3dGL;
           this.stage3d.enter(state, this.foldSnapshot);
+          this.restoreInk();
+          this.updateAugmentStamps();
           return { ok: true };
         }
         if (this.stageFactories.create3D) {
@@ -908,6 +1188,8 @@ export class GameEngine {
           this.reachedDimension = '3D';
           this.stage3d = this.stageFactories.create3D(this);
           this.stage3d.enter(state);
+          this.restoreInk();
+          this.updateAugmentStamps();
           return { ok: true };
         }
         this.finishRun(true);
@@ -920,12 +1202,20 @@ export class GameEngine {
       getDebugState: () => ({
         mode: this.mode,
         paused: this.paused,
+        wallMs: this.wallMs,
+        firstDirectFace: this.firstDirectFace,
+        augments: {
+          enabled: this.augmentsEnabled, offered: this.augmentState.offered, picks: this.augmentState.picks,
+          charges: { ...this.augmentCharges }, choiceMs: this.augmentState.choiceMs,
+          pending: this.choice.active ? this.choice.offer.stage : null,
+        },
         glLost: this.glLost,
         timeMs: Math.round(this.timeMs),
         time0dEndMs: this.time0dEndMs ? Math.round(this.time0dEndMs) : null,
         time1dEndMs: this.time1dEndMs ? Math.round(this.time1dEndMs) : null,
         time2dEndMs: this.time2dEndMs ? Math.round(this.time2dEndMs) : null,
-        firstFaceCloseMs: this.firstFaceCloseMs ? Math.round(this.firstFaceCloseMs) : null,
+        firstFaceCloseMs: this.firstFaceCloseMs === null ? null : Math.round(this.firstFaceCloseMs),
+        firstFaceCloseMethod: this.firstFaceCloseMethod,
         score: Math.round(this.score),
         ink: this.ink,
         combo: this.combo,
@@ -993,6 +1283,8 @@ export class GameEngine {
         this.eyeY = this.stage2d.y;
         if (opts.drops) this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, ...opts.drops };
         this.ensureValidSelectedColor();
+        // This QA shortcut models late 2D so supplied paint stock can still produce coloured 3D parts.
+        if (loops.length && this.totalDropsRemaining > 0) this.generation = 3;
         for (const loop of loops) {
           if (loop.color) this.selectColor(loop.color);
           this.stage2d._tryCommitFace(loop.pts);
@@ -1036,9 +1328,12 @@ export class GameEngine {
     if (this.glLost && performance.now() - this.glLostAt >= this.balance.common.GL_RESTORE_WAIT_S * 1000) {
       this._fallbackFromLostGL();
     }
-    if (!this.paused && !this.glLost) {
+    if (this.choice.active) {
+      this.accum = 0;
+      this.choice.advance(ts);
+    } else if (!this.paused && !this.glLost) {
       this.accum += rawDt;
-      while (this.accum >= this.FIXED_DT) {
+      while (this.accum >= this.FIXED_DT && !this.choice.active) {
         this._fixedUpdate(this.FIXED_DT);
         this.accum -= this.FIXED_DT;
       }
@@ -1053,6 +1348,7 @@ export class GameEngine {
   }
 
   _fixedUpdate(dt) {
+    if (this.choice.active) return;
     this.blinkPhase += dt * 0.35;
     if (this.eyeExprTimer > 0) {
       this.eyeExprTimer -= dt;
@@ -1069,18 +1365,7 @@ export class GameEngine {
     }
 
     if (this.mode === 'result') {
-      if (this.resultReadyTimer > 0) {
-        this.resultReadyTimer = Math.max(0, this.resultReadyTimer - dt);
-        const btnRestart = document.getElementById('btn-restart');
-        if (btnRestart) {
-          if (this.resultReadyTimer <= 0) {
-            btnRestart.disabled = false;
-            btnRestart.textContent = 'R · 다시 시작';
-          } else {
-            btnRestart.textContent = `${Math.ceil(this.resultReadyTimer)}초 후 재시작...`;
-          }
-        }
-      }
+      this.updateRestartButton();
       this._clearOneShotInputs();
       return;
     }
@@ -1120,7 +1405,8 @@ export class GameEngine {
       this.stage3d.update(simDt, this.input);
     }
     if (realHeld) Object.assign(this.input, realHeld);
-    this._checkTimeCaps();
+    if (!this.choice.active) this._checkTimeCaps();
+    if (this.choice.active) return;
 
     this.particles.update(simDt);
     this._syncHud();
@@ -1144,7 +1430,7 @@ export class GameEngine {
     if (this.mode === '0d') stageInfo = this.stage0d.getHudInfo();
     else if (this.mode === '1d' && this.stage1d) stageInfo = this.stage1d.getHudInfo();
     else if (this.mode === '2d' && this.stage2d) stageInfo = this.stage2d.getHudInfo();
-    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: '종이가 접힌다' };
+    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'The paper folds' };
     else if (this.mode === '3d' && this.stage3d) stageInfo = this.stage3d.getHudInfo();
 
     this.hud.sync({
@@ -1153,11 +1439,13 @@ export class GameEngine {
       multiplier: this.multiplier,
       ink: this.ink,
       gaugeText: stageInfo.gaugeText,
+      circuitStep: stageInfo.circuitStep,
       dimLabel: stageInfo.dimLabel,
       dropsByColor: this.dropsByColor,
       selectedColor: this.selectedColor,
       quills: this.quills,
       facesCount: this.collectedFaces.length,
+      firstFaceOutline: this.firstFaceOutline,
       generation: this.generation,
       completeness: this.completeness,
       partsRemaining: this.mode === '3d' && this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,
@@ -1189,7 +1477,7 @@ export class GameEngine {
     }
     ctx.save();
 
-    if (this.shakeTimer > 0) {
+    if (this.shakeTimer > 0 && !this.reducedMotion?.matches) {
       const s = this.shakeMag * (this.shakeTimer / 0.22);
       ctx.translate((Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2);
     }
@@ -1209,12 +1497,6 @@ export class GameEngine {
       } else {
         this.stage0d.renderReady(ctx);
       }
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.fillStyle = PALETTE.ink;
-      ctx.font = '18px system-ui, sans-serif';
-      ctx.fillText('클릭 시작 · WASD 이동 · 방울을 모아 면을 닫는다', center.x, center.y + 150);
-      ctx.restore();
     } else if (this.mode === '0d') {
       const progress = this.timeMs / (OPENING_SECONDS * 1000);
       const unfolding = this.paperOpening && progress < 1 && !this.reducedMotion?.matches;

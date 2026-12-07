@@ -209,6 +209,10 @@ export function shapeClass(vertices) {
 export function dominantShape(vertexCounts, minRatio = 0.4) {
   const tally = { triangle: 0, square: 0, poly: 0 };
   for (const v of vertexCounts || []) tally[shapeClass(v)] += 1;
+  return dominantShapeFromCounts(tally, minRatio);
+}
+
+export function dominantShapeFromCounts(tally, minRatio = 0.4) {
   const total = tally.triangle + tally.square + tally.poly;
   if (total === 0) return 'poly';
   const ranked = Object.entries(tally).sort((x, y) => y[1] - x[1]);
