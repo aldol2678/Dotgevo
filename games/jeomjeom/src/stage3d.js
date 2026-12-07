@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildMeshyCrane } from './meshy-crane.js';
 import { PALETTE, clamp } from './rng.js';
 import {
   paperHex,
@@ -485,6 +486,11 @@ export class Stage3D {
     // Summoned crane (tool 5).
     this.craneMat = this.paperMats.ink;
     this.crane = buildCrane(this.paperMats.ink, this.matLineLight);
+    this.meshyCrane = buildMeshyCrane(this.paperMats.ink);
+    if (this.meshyCrane) {
+      this.crane.group.add(this.meshyCrane);
+      for (const m of this.crane.meshes) m.visible = false;
+    }
     this.crane.group.visible = false;
     this.scene.add(this.crane.group);
 
@@ -735,6 +741,7 @@ export class Stage3D {
     const app = document.getElementById('app');
     if (app) delete app.dataset.gl;
     this.phase = 'idle';
+    this.game.audio.stopVoiceWave();
   }
 
   get partsCount() {
@@ -1639,11 +1646,11 @@ export class Stage3D {
       }
       part = pool.shift();
       // Prompt bar copy is player-facing only: no tool prefixes, model names or parameters (GDD §5.4, §9.1-29).
-      text = 'origami summon';
+      text = 'Summon: Paper crane';
     } else if (idx === 1) {
       text = ['Repaint: Cobalt wash', 'Repaint: Ochre wash'][this.washStage % 2];
     } else {
-      text = '접힌 것은 다시 평면이 되지 않는다';
+      text = 'Pulse: Clear nearby shots';
     }
     this.tool = { idx, t: 0, typing: this.b.AI_UI_TYPING_S, progress: this.b.AI_UI_PROGRESS_S[idx], text, part };
     this.game.audio.playToast();
@@ -1663,6 +1670,7 @@ export class Stage3D {
       this.craneState = { t: this.b.AI_MESHY_SUMMON_S, x: p.x, y: p.y + 1.0, z: p.z, color: tool.part.color, yaw: 0, flap: 0 };
       const mat = this.paperMats[tool.part.color] || this.paperMats.none;
       for (const m of this.crane.meshes) m.material = mat;
+      if (this.meshyCrane) this.meshyCrane.material = mat;
       const s = this.toScreen(p.x, p.y + 1, p.z);
       this.game.particles.burst(s.x, s.y, 14, tool.part.color === 'none' ? 'pencil' : tool.part.color, 130, 'scrap', 0.5);
       this.game.audio.playFaceClose(true);
@@ -2100,8 +2108,14 @@ export class Stage3D {
       this.crane.group.position.set(c.x, c.y, c.z);
       this.crane.group.rotation.y = c.yaw;
       const flap = Math.sin(c.flap) * 0.6;
-      this.crane.wingR.rotation.z = flap;
-      this.crane.wingL.rotation.z = -flap;
+      if (this.meshyCrane) {
+        // Unrigged Meshy geometry banks as a whole; do not bend the silhouette.
+        this.meshyCrane.rotation.z = flap * 0.22;
+        this.meshyCrane.rotation.x = Math.cos(c.flap * 0.5) * 0.08;
+      } else {
+        this.crane.wingR.rotation.z = flap;
+        this.crane.wingL.rotation.z = -flap;
+      }
       this.crane.group.scale.setScalar(Math.min(1, (this.b.AI_MESHY_SUMMON_S - c.t) * 5, c.t * 4 + 0.2) * 1.5);
     }
 

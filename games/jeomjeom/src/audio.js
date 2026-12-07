@@ -1,7 +1,9 @@
 /**
  * Synthesized WebAudio pentatonic SFX ladder (§5.3) + subtle 3-layer BGM pulse.
- * Zero external audio files; gracefully silent if muted or AudioContext unavailable.
+ * An optional bundled sponsor cue, never an external request; gracefully silent if muted or AudioContext unavailable.
  */
+import { PULSE_MP3_BASE64 } from './sponsor-pulse.js';
+
 const NOTES = {
   C4: 261.63,
   D4: 293.66,
@@ -25,6 +27,8 @@ export class AudioSystem {
     this.lastNote = 'C4';
     this._bgmTimer = 0;
     this._bgmStep = 0;
+    this._pulseBuffer = null;
+    this._pulseSource = null;
   }
 
   unlock() {
@@ -41,6 +45,14 @@ export class AudioSystem {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.45;
       this.master.connect(this.ctx.destination);
+      if (PULSE_MP3_BASE64) {
+        try {
+          const bytes = Uint8Array.from(atob(PULSE_MP3_BASE64), (c) => c.charCodeAt(0));
+          this.ctx.decodeAudioData(bytes.buffer)
+            .then((buffer) => { this._pulseBuffer = buffer; })
+            .catch(() => {});
+        } catch { /* the synthesized pulse remains available */ }
+      }
     } catch {
       this.ctx = null;
     }
@@ -48,6 +60,7 @@ export class AudioSystem {
 
   setMuted(flag) {
     this.muted = !!flag;
+    if (this.muted) this.stopVoiceWave();
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0 : 0.45, this.ctx.currentTime, 0.02);
     }
@@ -146,11 +159,32 @@ export class AudioSystem {
     }
   }
 
-  /** Tool 7: a short synthetic "voice" (two formant-like glides). Swappable for a recorded line later. */
+  /** Tool 7 starts the cue at the same event as the shockwave, not as a timer. */
   playVoiceWave() {
+    if (this.muted) return;
+    if (this._pulseBuffer && this.ctx?.state === 'running' && this.master) {
+      this.stopVoiceWave();
+      const voice = this.ctx.createBufferSource();
+      voice.buffer = this._pulseBuffer;
+      voice.connect(this.master);
+      voice.onended = () => {
+        voice.disconnect();
+        if (this._pulseSource === voice) this._pulseSource = null;
+      };
+      this._pulseSource = voice;
+      voice.start();
+      return;
+    }
     this._tone(196, 0.5, 'sawtooth', 0.07, 147);
     this._tone(392, 0.42, 'triangle', 0.09, 294);
     this._tone(88, 0.6, 'sine', 0.16, 55);
+  }
+
+  stopVoiceWave() {
+    if (!this._pulseSource) return;
+    const source = this._pulseSource;
+    this._pulseSource = null;
+    try { source.stop(); } catch { /* already ended */ }
   }
 
   update(dt) {
