@@ -186,6 +186,7 @@ export class GameEngine {
     this.completeness = 0;
     this.collectedFaces = [];
     this.faceHistory = makeFaceHistory();
+    this.purifiedArtworkFaces = this.faceHistory.purifiedFaces;
     this.firstArtworkFace = null;
     this.dashMarks = [];
     this.style0D = 'whip';
@@ -773,6 +774,11 @@ export class GameEngine {
           ...(this.firstArtworkFace.purified && { purified: true, pos: { ...this.firstArtworkFace.pos } }),
           outline: this.firstArtworkFace.outline.map(([x, y]) => [x, y]),
         } }),
+        ...(this.purifiedArtworkFaces.length && {
+          purifiedFaces: this.purifiedArtworkFaces.map(({ id, pos, outline, elementColor }) => ({
+            id, pos: { ...pos }, outline: outline.map(point => [...point]), elementColor, purified: true,
+          })),
+        }),
         frame: frameMap[this.hud._cache.frame] || 'photoshop',
       },
       resources: {
