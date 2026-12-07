@@ -217,7 +217,10 @@
     },
     "P2_CLOSE_OVERLAP_EXCLUDE": true,
     "P2_CLOSE_SETTLE_S": 1.5,
-    "P2_CLOSE_SETTLE_ALPHA": 0.2
+    "P2_CLOSE_SETTLE_ALPHA": 0.2,
+    "PURIFY_PIN_MAX": 3,
+    "PURIFY_SMUDGE_MAX": 5,
+    "PURIFY_LAYER_ALPHA": 0.35
   },
   "d3": {
     "P3_UNIT_PER_PX": 0.01,
