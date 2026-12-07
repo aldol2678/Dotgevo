@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { GameEngine } from '../src/engine.js';
+
+const noop = () => {};
+
+/**
+ * M2 X1 regression: in 2D, a lethal bullet hit and a red-dot touch can land
+ * in the same tick. The bullet calls damageEye -> finishRun(false), then the
+ * red-dot check (same update(), no mode guard) calls on2DComplete(), which
+ * either calls finishRun(true) again (non-GL: double bonus + win flip) or
+ * goes through executeHandoff -> handoff() (GL: ended run revives as 3D).
+ * The guard at the head of finishRun blocks the first path; the guard at
+ * the head of on2DComplete blocks the second. Both are tested here on a
+ * minimal fake engine state (Object.create on the prototype), following the
+ * stub style of the other tests.
+ */
+function makeFinishRunFake() {
+  const showResultCalls = [];
+  const fake = Object.create(GameEngine.prototype);
+  Object.assign(fake, {
+    mode: '2d',
+    won: undefined,
+    firstImprint: null,
+    previousImprint: undefined,
+    timeMs: 60000,
+    time2dEndMs: 60000,
+    ink: 2,
+    completeness: 95,
+    collectedFaces: [{}, {}, {}],
+    score: 1000,
+    scoreBreakdown: { bonuses: 0 },
+    resultReadyTimer: 0,
+    audio: { setMusicLayer: noop },
+    balance: {
+      common: { RUN_PAR_S: 150, RESTART_DELAY_S: 2 },
+      d2: { P2_FACE_CAP: 16 },
+    },
+    stageFactories: {
+      showResult: (_engine, won) => { showResultCalls.push(won); },
+    },
+  });
+  return { fake, showResultCalls };
+}
+
+test('finishRun: second call in the same tick is ignored (M2 X1)', () => {
+  const { fake, showResultCalls } = makeFinishRunFake();
+  // First call: lost run (lethal hit). bonus = 0 + 800 + 1900 + 900 = 3600.
+  GameEngine.prototype.finishRun.call(fake, false);
+  // Second call: red-dot completion trying to flip it to a win.
+  GameEngine.prototype.finishRun.call(fake, true);
+
+  assert.equal(fake.mode, 'result');
+  assert.equal(fake.won, false, 'a loss must not flip to a win');
+  assert.equal(fake.score, 4600, 'end-of-run bonus must be added exactly once');
+  assert.equal(fake.scoreBreakdown.bonuses, 3600);
+  assert.deepEqual(showResultCalls, [false], 'result screen shown once');
+});
+
+test('finishRun: a single normal call still settles the run', () => {
+  const { fake, showResultCalls } = makeFinishRunFake();
+  GameEngine.prototype.finishRun.call(fake, true);
+
+  assert.equal(fake.mode, 'result');
+  assert.equal(fake.won, true);
+  // clear 3600 + ink 800 + comp 1900 + handoff 900 = 7200
+  assert.equal(fake.score, 8200);
+  assert.deepEqual(showResultCalls, [true]);
+});
+
+function makeOn2DCompleteFake({ mode, glReady }) {
+  const calls = { handoff: 0, finishRun: 0 };
+  const fake = Object.create(GameEngine.prototype);
+  Object.assign(fake, {
+    mode,
+    timeMs: 60000,
+    time2dEndMs: undefined,
+    completeness: 95,
+    generation: 4,
+    stage3dGL: glReady ? {} : null,
+    foldSnapshot: { getContext: () => ({ drawImage: noop }) },
+    canvas: {},
+    stageFactories: {},
+    executeHandoff: () => { calls.handoff += 1; },
+    finishRun: (_won) => { calls.finishRun += 1; },
+  });
+  return { fake, calls };
+}
+
+test('on2DComplete: ignored once the run already ended (GL branch, M2 X1)', () => {
+  const { fake, calls } = makeOn2DCompleteFake({ mode: 'result', glReady: true });
+  GameEngine.prototype.on2DComplete.call(fake);
+
+  assert.equal(calls.handoff, 0, 'ended run must not revive into 3D');
+  assert.equal(fake.mode, 'result');
+  assert.equal(fake.generation, 4, '2D completion must not advance generation');
+});
+
+test('on2DComplete: ignored once the run already ended (non-GL branch, M2 X1)', () => {
+  const { fake, calls } = makeOn2DCompleteFake({ mode: 'result', glReady: false });
+  GameEngine.prototype.on2DComplete.call(fake);
+
+  assert.equal(calls.finishRun, 0, 'finishRun must not run a second time');
+  assert.equal(fake.mode, 'result');
+});
+
+test('on2DComplete: live 2D run still completes normally', () => {
+  const { fake, calls } = makeOn2DCompleteFake({ mode: '2d', glReady: false });
+  GameEngine.prototype.on2DComplete.call(fake);
+
+  assert.equal(calls.finishRun, 1, 'live completion reaches finishRun once');
+  assert.equal(fake.time2dEndMs, 60000);
+  assert.equal(fake.generation, 5);
+});

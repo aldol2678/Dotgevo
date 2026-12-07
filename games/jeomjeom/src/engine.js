@@ -529,6 +529,7 @@ export class GameEngine {
   }
 
   on2DComplete() {
+    if (this.mode === 'result') return; // M2 X1: 종료된 런의 2D 완료 차단 (GL 분기는 finishRun을 거치지 않고 handoff로 부활하므로 여기도 가드)
     this.time2dEndMs = this.timeMs;
     this.completeness = Math.max(90, this.completeness);
     this.generation = 5;
@@ -688,6 +689,7 @@ export class GameEngine {
   }
 
   finishRun(won) {
+    if (this.mode === 'result') return; // M2 X1: 같은 틱 중복 종료 방지 (2D 치명적 피격 + 주홍점 접촉)
     this.won = won;
     this.previousImprint = this.firstImprint;
     this.mode = 'result';
