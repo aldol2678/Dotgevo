@@ -991,21 +991,20 @@ export class GameEngine {
       const held = this.heldKeys.has(e.code);
       this.heldKeys.add(e.code);
       if (this.blockedKeys.has(e.code)) { e.preventDefault(); return; }
-      if (this.paused && this.choice.active) {
-        if ((e.code === 'Escape' || e.code === 'KeyP') && !held && !e.repeat) {
-          e.preventDefault();
-          setPaused(false);
-        }
+      const fresh = !held && !e.repeat;
+      if (this.paused && !held && e.code !== 'Tab') {
+        // A key first pressed in the menu belongs to it until keyup, even after Resume.
+        this.blockedKeys.add(e.code);
+      }
+      if (this.mode !== 'ready' && this.mode !== 'result' && (e.code === 'Escape' || e.code === 'KeyP')) {
+        e.preventDefault();
+        if (fresh) setPaused(!this.paused);
         return;
       }
       if (this.choice.active) {
+        if (this.paused) return; // Allow the native pause-menu buttons and Tab navigation.
         e.preventDefault();
-        if (held || e.repeat) return;
-        if (e.code === 'Escape' || e.code === 'KeyP') {
-          setPaused(true);
-        } else {
-          this.choice.handleKey(e.code, e.shiftKey);
-        }
+        if (fresh) this.choice.handleKey(e.code, e.shiftKey);
         return;
       }
       if (e.code === 'Tab') return;
@@ -1022,25 +1021,22 @@ export class GameEngine {
         return;
       }
       if (this.mode === 'result') {
-        if (e.code === 'KeyR' && this.resultReadyTimer <= 0) {
+        if (e.code === 'KeyR' && fresh && this.resultReadyTimer <= 0) {
           this.restart(true);
         } else if (e.code === 'Enter' && this.stageFactories.downloadArchivePng) {
           this.stageFactories.downloadArchivePng(this);
         }
         return;
       }
-      if (e.code === 'Escape' || e.code === 'KeyP') {
-        setPaused(!this.paused);
-        return;
-      }
       if (e.code === 'KeyR') {
-        this.restart(true);
+        if (fresh) this.restart(true);
         return;
       }
       if (e.code === 'KeyM') {
-        this.toggleMute();
+        if (fresh) this.toggleMute();
         return;
       }
+      if (this.paused) return;
       if (e.code === 'Digit1') this.selectColor('ink');
       if (e.code === 'Digit2') this.selectColor('vermilion');
       if (e.code === 'Digit3') this.selectColor('cobalt');
@@ -1107,7 +1103,7 @@ export class GameEngine {
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
-      if (this.choice.active) return;
+      if (this.paused || this.choice.active) return;
       const p = toLogical(e);
       this.input.mouseX = p.x;
       this.input.mouseY = p.y;
