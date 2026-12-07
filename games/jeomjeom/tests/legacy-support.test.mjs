@@ -60,3 +60,54 @@ test('a poly crane homes to one enemy after 15s; empty fields consume no resourc
   assert.equal(support.active, null);
   assert.deepEqual(stage.parts, []);
 });
+
+for (const [shape, period] of [['triangle', 18], ['poly', 15]]) {
+  test(`${shape} stays ready on an empty field and restarts its period when a target returns`, () => {
+    const stage = makeStage(2);
+    const support = new LegacySupport(shape);
+    const enemy = stage.enemies[0];
+    const launches = [];
+    stage.game.track = (name, detail) => launches.push([name, detail.shape]);
+    const launch = ['legacy_support', shape];
+    const tick = 1 / 60;
+
+    advance(support, stage, period - tick);
+    assert.deepEqual(launches, []);
+    support.update(stage, tick);
+    assert.deepEqual(launches, [launch]);
+
+    // The first attack clears the field, which then remains empty across two deadlines.
+    advance(support, stage, period * 2 + 2.5);
+    assert.equal(enemy.alive, false);
+    assert.equal(support.active, null);
+    assert.deepEqual(launches, [launch]);
+
+    enemy.alive = true;
+    support.update(stage, tick);
+    assert.deepEqual(launches, [launch, launch]);
+    assert.ok(support.active);
+
+    // Refill the field again before the next deadline. Waiting earned no extra casts.
+    advance(support, stage, 3);
+    assert.equal(enemy.alive, false);
+    enemy.alive = true;
+    advance(support, stage, period - 3 - tick);
+    assert.deepEqual(launches, [launch, launch]);
+    support.update(stage, tick);
+    assert.deepEqual(launches, [launch, launch, launch]);
+  });
+}
+
+test('a square still raises its wall every 20 seconds on an empty field', () => {
+  const stage = makeStage();
+  stage.enemies = [];
+  const support = new LegacySupport('square');
+  const tick = 1 / 60;
+
+  for (let cycle = 0; cycle < 2; cycle++) {
+    advance(support, stage, 20 - tick);
+    assert.equal(support.active, null);
+    support.update(stage, tick);
+    assert.equal(support.active.charges, 3);
+  }
+});
