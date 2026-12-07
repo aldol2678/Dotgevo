@@ -126,9 +126,9 @@ export class GameEngine {
     this.time1dEndMs = null;
     this.time2dEndMs = null;
     this.firstFaceCloseMs = null;
-    this.firstFaceOutline = null;
     this.pickupMarks = [];
     this.firstImprint = null;
+    this.firstFaceOutline = null;
     this.openingDirection = { x: 0, y: 0 };
 
     this.score = 0;

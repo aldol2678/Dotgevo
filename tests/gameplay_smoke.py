@@ -125,8 +125,10 @@ class GameplaySmoke(TestCase):
         result = page.evaluate("""() => {
             const game = JeomJeom.debugEngine;
             game.restart();
-            game.on0DComplete();
-            game.on1DComplete();
+            game.mode = '2d';
+            game.reachedDimension = '2D';
+            game.stage2d = game.stageFactories.create2D(game);
+            game.stage2d.enter(game.eyeX, game.eyeY);
             game.stage2d.drops = [];
             game.dropsByColor.vermilion = 3;
             game.selectColor('vermilion');
@@ -150,11 +152,13 @@ class GameplaySmoke(TestCase):
         self.assertEqual(result["first"], "none")
 
         # Existing 3D QA callers may supply a late-game stock and coloured loop directly.
-        fixture_color = page.evaluate("""() => {
+        skipped = page.evaluate("""() => {
             JeomJeom.restart2D();
-            JeomJeom.debugSkipTo3D({drops:{cobalt:1}, loops:[{color:'cobalt', pts:[[200,200],[360,200],[280,300]]}]});
-            return JeomJeom.getDebugState().handoffPayload.collectedFaces[0].elementColor;
+            return JeomJeom.debugSkipTo3D({drops:{cobalt:1}, loops:[{color:'cobalt', pts:[[200,200],[360,200],[280,300]]}]});
         }""")
+        self.assertEqual(skipped, {"ok": True, "faces": 1})
+        page.wait_for_function(f"{STATE}?.handoffPayload?.collectedFaces?.length === 1")
+        fixture_color = page.evaluate(f"{STATE}.handoffPayload.collectedFaces[0].elementColor")
         self.assertEqual(fixture_color, "cobalt")
 
 

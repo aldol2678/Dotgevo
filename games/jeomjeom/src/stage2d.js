@@ -653,9 +653,9 @@ export class Stage2D {
     this.game.facesByColor[faceColor] = (this.game.facesByColor[faceColor] || 0) + 1;
     if (this.game.firstFaceCloseMs === null) {
       this.game.firstFaceCloseMs = this.game.timeMs;
-      this.game.firstFaceOutline = measureFaceOutline(simplePts, faceColor);
       this.firstFlap = makeFlap(loopPts, faceColor);
       this.game.firstImprint = fitImprint(loopPts, faceColor);
+      this.game.firstFaceOutline = measureFaceOutline(simplePts, faceColor);
     }
 
     // Every 3 closed faces -> +1 Ink up to INK_MAX (§3.7.2)
