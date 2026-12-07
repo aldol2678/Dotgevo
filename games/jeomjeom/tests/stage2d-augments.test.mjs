@@ -125,6 +125,7 @@ test('Precision closes a real 46 px endpoint gap and leaves minimum area and ove
 
 test('Magnetism collects at most two outside drops by outline distance after normal and ochre absorption', () => {
   const { stage, game } = makeStage(['magnetism']);
+  game.generation = 3;
   game.dropsByColor.ochre = 4;
   game.selectedColor = 'ochre';
   const coords = [[300,250],[450,155],[748,250],[749,250],[710,230],[735,260]];

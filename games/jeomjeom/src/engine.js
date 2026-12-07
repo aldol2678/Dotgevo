@@ -143,10 +143,11 @@ export class GameEngine {
     this.time0dEndMs = null;
     this.time1dEndMs = null;
     this.time2dEndMs = null;
-    this.firstFaceCloseMs = null;
     this.firstFaceCloseMethod = null;
+    this.firstFaceCloseMs = null;
     this.pickupMarks = [];
     this.firstImprint = null;
+    this.firstFaceOutline = null;
     this.openingDirection = { x: 0, y: 0 };
 
     this.score = 0;
@@ -185,6 +186,7 @@ export class GameEngine {
     this.completeness = 0;
     this.collectedFaces = [];
     this.faceHistory = makeFaceHistory();
+    this.firstArtworkFace = null;
     this.dashMarks = [];
     this.style0D = 'whip';
     this.style1D = 'ward';
@@ -605,6 +607,13 @@ export class GameEngine {
   }
 
   recordLegacyFace(face) {
+    // The first accepted contour belongs to the artwork even if twelve larger faces displace its part.
+    if (!this.firstArtworkFace) {
+      this.firstArtworkFace = {
+        id: face.id, elementColor: face.elementColor,
+        outline: face.points.map(({ x, y }) => [x, y]),
+      };
+    }
     recordFace(this.faceHistory, face);
   }
 
@@ -687,6 +696,7 @@ export class GameEngine {
   }
 
   on2DComplete() {
+    if (this.mode === 'result') return;
     this._offerEvolution(3, () => this._beginFold());
   }
 
@@ -756,6 +766,11 @@ export class GameEngine {
         generation: this.generation,
         completeness: Math.round(this.completeness),
         palette: 'paper_ink',
+        ...(this.firstArtworkFace && { firstFace: {
+          id: this.firstArtworkFace.id,
+          elementColor: this.firstArtworkFace.elementColor,
+          outline: this.firstArtworkFace.outline.map(([x, y]) => [x, y]),
+        } }),
         frame: frameMap[this.hud._cache.frame] || 'photoshop',
       },
       resources: {
@@ -857,7 +872,7 @@ export class GameEngine {
   }
 
   finishRun(won) {
-    if (this.resultCommitted) return;
+    if (this.resultCommitted || this.mode === 'result') return;
     this.resultCommitted = true;
     this.finishedWallMs = this.wallMs;
     this.choice.reset();
@@ -1254,6 +1269,8 @@ export class GameEngine {
         this.eyeY = this.stage2d.y;
         if (opts.drops) this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, ...opts.drops };
         this.ensureValidSelectedColor();
+        // This QA shortcut models late 2D so supplied paint stock can still produce coloured 3D parts.
+        if (loops.length && this.totalDropsRemaining > 0) this.generation = 3;
         for (const loop of loops) {
           if (loop.color) this.selectColor(loop.color);
           this.stage2d._tryCommitFace(loop.pts);
@@ -1414,6 +1431,7 @@ export class GameEngine {
       selectedColor: this.selectedColor,
       quills: this.quills,
       facesCount: this.collectedFaces.length,
+      firstFaceOutline: this.firstFaceOutline,
       generation: this.generation,
       completeness: this.completeness,
       partsRemaining: this.mode === '3d' && this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,
@@ -1445,7 +1463,7 @@ export class GameEngine {
     }
     ctx.save();
 
-    if (this.shakeTimer > 0) {
+    if (this.shakeTimer > 0 && !this.reducedMotion?.matches) {
       const s = this.shakeMag * (this.shakeTimer / 0.22);
       ctx.translate((Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2);
     }

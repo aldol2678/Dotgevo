@@ -23,7 +23,7 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 
 - **Contract**: 2D calls `JeomJeom.handoff(state)` with `jeomjeom.handoff/v2` the moment the fold starts; 3D reports through `JeomJeom.complete3D({ ok, clearanceMs, scoreBonus, origamiSilhouette })`, or `{ ok:false, reason:"ink" }`. Faces carry `tier` (`shield`/`glider`/`block`), `elementColor` (incl. `none`) and `outline`; the 12 largest are handed over.
 - **Fold (2.6s, no cut)**: the last 2D frame is the paper texture. Crease → the right third folds into a cliff + plateau → enemies, the dot and your parts pop up → input unlocks.
-- **Play**: WASD move, Space jump, F throw a glider (ink pierces 2, vermilion explodes), Space in mid-air pops a block under you (3s), shields absorb one hit each automatically. Vermilion diamonds appear one at a time; each gives +2 gliders and folds one stair out of the paper (3 up the cliff, 3 up the tower under the dot). Clearable with zero inherited parts, no kills, keyboard only.
+- **Play**: WASD move, Space jump, F throw a glider (ink pierces 2, vermilion explodes), Space in mid-air pops a block under you (3s), shields absorb one hit each automatically. Each vermilion diamond gives two gliders and unfolds one stair. Three stairs climb the cliff, three form the tower and three make the bridge to the dot. The route supports keyboard-only play with zero inherited parts.
 - **Tool slots 5 / 6 / 7**: summon (costs 1 part, 6s), retexture (3s, +1 stair), voice wave (stun 1.5s). Typing + progress play in the prompt bar; nothing is fetched at runtime and no vendor names are shown.
 - **Placeholders to swap**: origami meshes (`src/origami3d.js`), paper grain and the retexture wash are procedural, and the voice wave is a synth tone. Generated GLB / texture / audio assets can replace them without touching stage logic.
 - **Fallback**: without WebGL2 the old Canvas2D fold + placeholder (`fold3d.js`, `stage3d_fallback.js`) still runs.
@@ -42,7 +42,7 @@ The stage runs in three acts, nine diamonds and nine stairs (`P3_DIAMONDS`, `P3_
 - The dot can only be caught where it comes to rest after fleeing. Reaching it earlier (a tower jump, stacked blocks) makes it flee at once instead of ending the stage.
 - A diamond is unfolded by standing on it for `P3_DIAMOND_UNFOLD_S` (2.0s). Stepping off keeps the progress; the prompt bar shows it. Set it to 0 for the old instant pickup.
 - Tool 6 folds a free stair for its first two uses only (`AI_FAL_STEP_BONUS_MAX`).
-- `P3_PAR_S` is 90. A finished flight of three stairs is drawn as one mesh and all stair edges share one line buffer (peak 59 draw calls in bot runs with the first-minute guides, budget 60).
+- `P3_PAR_S` is 90. The settled stairs share one mesh, with a separate transform for each stair that is still moving. All visible stair edges share one ink mesh.
 - Bot runs (software rendering, near-optimal routing): zero parts 51–54s, six parts with tools 52s, skipping two stairs with tool 6 42s. Human times are not measured yet.
 
 ### First-minute guides (0-parts route, GDD v1.4.0 §9.1-14)
@@ -69,6 +69,37 @@ Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`
 - The baseline bot never throws because nothing tells it to; with F from the start the baseline route is already clearable.
 - If the same bot never sidesteps an outlined wad, all three routes still take the third diamond with ink 3, but only one of three finishes (the other two die at 7/9 to `turret_1` / `turret_2` wads while standing on diamonds).
 - **Open point**: a player who stands on the south-east edge of the first diamond is inside `star_1`'s chase radius. Arriving promptly there is still fine (F tag at 2.3s, star arrives ~3.6s), but arriving 2s late means one hit at ~4.0s before any glider is in hand (the run still finishes, ink 2). No enemy timing was changed in this pass.
+
+### Desk, ink edges, lamp and the last dot (Duri's four visual proposals, 2026-12-07)
+
+The 3D stage now matches the pop-up-book key art. Nothing here changes a rule, a hitbox or a timer.
+
+- **Paper desk + unfolding sketch** (`src/desk3d.js`): the dark void is a warm paper desk. On it, in ink and pencil:
+  the sheet's grid running on past its edges and fading out, the dashed outline of where the right third lay before
+  it folded up, glue tabs, two dimension lines, and unfolding diagrams of a cube, pyramid, tetrahedron, octahedron
+  and stair. An edge two cells share is a dashed fold, a free edge is a solid cut. All of it is one line mesh. It lies
+  outside the sheet. The camera follows the fractional CSS dimensions so the top-down first frame fills
+  the viewport with the original sheet, including at 390px wide.
+- **Ink edges + paper props**: stair edges are thin ink beams (`EDGE_HW`, 0.016 wide) instead of 1px GL lines, so
+  they keep the weight of the 2D ink line on any display. Five triangular braces hold the plateau up and six small
+  pagodas stand on the desk, all in one mesh. They stand up when the fold completes, are never on the sheet and are
+  never collided with.
+- **Grain + low slanted lamp**: paper speckle and fibres are added to the grain and grid-paper textures. The lamp
+  comes from behind-left at about 39° (`P3_LAMP_POS`, `P3_LAMP_TARGET`, `P3_LAMP`) and the fill is a sky/desk-bounce
+  hemisphere (`P3_AMBIENT`), so tops, left faces and front faces get three different tones and every upper stair
+  throws a shadow on the tread below it. The desk itself has no texture: it fills more than half the screen and a
+  grain there cost more in software WebGL than everything else in this change together.
+- **The last dot**: a turning vermilion paper diamond (`P3_GOAL_SIZE`, `P3_GOAL_SPIN`) instead of a flat disc.
+  Under it a dashed ring with a diamond mark lies on whatever surface is below (floor, plateau, stair, bridge or a
+  popped block; `P3_GOAL_RING_R`), and a dashed plumb line joins the two, so the height reads from the ground.
+  The catch radius `P3_GOAL_R` is unchanged.
+- **Render budget.** The renderer instances repeated paper faces, groups crease lines by ink, and draws only the
+  visible stair geometry. With all nine stairs up, two shields, a thrown glider, a raised block and two turret
+  shots, the integration base used 60 draw calls, the initial art change used 66, and the reviewed version used
+  42 (3,196 triangles). A 12-face fold peaked at 58. With all actor pools filled and all three tool effects
+  visible, the highest count across ten stair configurations was 56. These counts include shadows.
+  The GDD budget is 60 calls per frame.
+  The 1080p frame-rate target still needs a hardware measurement.
 
 ## QA fixes (GDD v1.2.2 §3.3 · §3.5 · §3.7.2 · §5.6)
 
@@ -139,7 +170,9 @@ smoke test. It opens the game over HTTP, checks the balance response and moves t
 dot with a real keypress. The QA shortcut starts the normal 2D-to-3D fold with no
 faces. Arrow keys steer onto the first diamond. The test checks the visible F prompt,
 presses F, and tracks the same glider mesh moving across two rendered frames. It also
-checks that one glider was spent and the prompt disappeared.
+checks that one glider was spent and the prompt disappeared. It checks the 60-draw-call budget during a
+12-face fold, during combat and while the stairs unfold with all three tool effects visible. At a 390px
+viewport it samples both edges of a known sheet on the first WebGL frame.
 A Canvas2D fallback or browser error fails this WebGL check.
 
 Run from the repository root (Node 24 and Python 3.12):
@@ -159,9 +192,15 @@ For the evolution choices, full zero-part route, fold/landing and embedded-runti
 python tests/augment_choices.py
 python tests/augment_effects.py
 python tests/gameplay_full_run.py
+python tests/first_face_wall_clock.py --method manual
+python tests/first_face_wall_clock.py --method auto
+python tests/first_face_artwork.py
 python tests/gameplay_zero_part_clear.py
 python tests/fold_legacy.py
+python tests/responsive_layout.py
 python tests/release_runtime.py
 ```
 
-The full-run test starts at the title and uses keyboard input all the way to the results screen, with the card system enabled and disabled. Its browser clock is virtual. The zero-part route starts at the fold using the empty-inventory QA fixture. It earns all nine diamonds and reaches the final dot through keyboard input. The ten-restart test uses the public 3D completion callback to check resource reuse.
+The full-run test starts at the title and uses keyboard input all the way to the results screen, with the card system enabled and disabled. Its browser clock is virtual. The separate first-face test uses the browser’s real clock at 1280×720. It includes both card choices and logs the seed, circuit route and close method. The zero-part route starts at the fold using the empty-inventory QA fixture. It earns all nine diamonds and reaches the final dot through keyboard input. The ten-restart test uses the public 3D completion callback to check resource reuse.
+
+The artwork test follows the first accepted outline into the fold and the downloaded 1920×1080 PNG, including a run in which twelve larger faces claim all the combat slots. The layout test opens the interface at 320, 390 and 1280 pixels wide with sound muted, and exercises both motion preferences. The runtime checks include WebGL context loss, recovery and the timed Canvas fallback.

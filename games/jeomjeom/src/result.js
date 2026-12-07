@@ -97,7 +97,11 @@ export function renderArtworkCanvas(game, targetCanvas) {
   }
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
-  const archivedFaces = game.collectedFaces.length ? game.collectedFaces : game.lastHandoffState?.collectedFaces || [];
+  const inherited = game.collectedFaces.length ? game.collectedFaces : game.lastHandoffState?.collectedFaces || [];
+  const first = game.lastHandoffState?.graphics?.firstFace || game.firstArtworkFace;
+  const validFirst = first?.id && Array.isArray(first.outline) && first.outline.length >= 3 &&
+    first.outline.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  const archivedFaces = validFirst ? [first, ...inherited.filter(face => face.id !== first.id)] : inherited;
   const faces = archivedFaces.length > 0
     ? archivedFaces
     : [{

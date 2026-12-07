@@ -38,9 +38,9 @@ function tick(s, n = 1, input = {}) {
     s.update(dt, input);
   }
 }
-function box(x, y, r = 49) {
-  return [{ x: x - r, y: y - r }, { x: x + r, y: y - r },
-    { x: x + r, y: y + r }, { x: x - r, y: y + r }];
+function box(x, y, halfWidth = 49, halfHeight = halfWidth) {
+  return [{ x: x - halfWidth, y: y - halfHeight }, { x: x + halfWidth, y: y - halfHeight },
+    { x: x + halfWidth, y: y + halfHeight }, { x: x - halfWidth, y: y + halfHeight }];
 }
 function start(s) {
   s.game.completeness = 85; tick(s);
@@ -102,6 +102,41 @@ test('loops outside the heart or with insufficient area cannot damage it; two mi
   assert.equal(s.redDotActive, false);
 });
 
+test('each selected pigment pays for one valid boss face; a 3,999-pixel loop spends and registers nothing', () => {
+  for (const color of ['ink', 'vermilion', 'cobalt', 'ochre']) {
+    const s = stageWith(), g = s.game;
+    g.generation = 3;
+    g.addDropToInventory(color);
+    assert.equal(g.selectColor(color), true);
+    start(s);
+    until(s, stage => stage.eraser.exposed);
+    const { x, y } = s.eraser.heart;
+
+    assert.equal(s._tryCommitFace(box(x, y, 64.5, 15.5), { closedBy: 'cross' }), false);
+    assert.equal(s.eraser.hp, 3);
+    assert.equal(g.dropsByColor[color], 1);
+    assert.equal(g.collectedFaces.length, 0);
+    assert.equal(s.closedPolys.length, 0);
+    assert.equal(g.firstFaceCloseMs, null);
+
+    assert.equal(s._tryCommitFace(box(x, y, 40, 25), { closedBy: 'cross' }), true);
+    assert.equal(s.eraser.hp, 2);
+    assert.equal(g.dropsByColor[color], 0);
+    assert.equal(g.collectedFaces[0].areaPx2, 4000);
+    assert.equal(g.collectedFaces[0].elementColor, color);
+    assert.equal(s.closedPolys[0].color, color);
+    assert.equal(g.firstImprint.color, color);
+
+    until(s, stage => stage.eraser.exposed);
+    const next = s.eraser.heart;
+    assert.equal(s._tryCommitFace(box(next.x, next.y), { closedBy: 'cross' }), true);
+    assert.equal(s.eraser.hp, 1);
+    assert.equal(s.closedPolys[1].color, 'none');
+    assert.equal(g.facesByColor.none, 1);
+    assert.equal(g.totalDropsRemaining, 0);
+  }
+});
+
 test('the sweep trims trail and ward only, charge locks its aim, and one volley produces eight slow homing crumbs', () => {
   const s = stageWith(); start(s);
   const b = s.eraser;
@@ -124,7 +159,11 @@ test('the sweep trims trail and ward only, charge locks its aim, and one volley 
 });
 
 test('a filled sheet still allows timed heart tracings without duplicating an archived face or its rewards', () => {
-  const s = stageWith(); s.closedMask.fill(1); start(s);
+  const s = stageWith();
+  s.closedMask.fill(1);
+  s.game.generation = 3;
+  s.game.addDropToInventory('cobalt', 3);
+  start(s);
   for (let i = 0; i < 3; i++) {
     until(s, s => s.eraser.exposed);
     assert.equal(s.eraser.heart.traceOnly, true);
@@ -132,8 +171,9 @@ test('a filled sheet still allows timed heart tracings without duplicating an ar
     assert.equal(s._tryCommitFace(box(p.x, p.y), { closedBy: 'cross' }), 'rejected');
   }
   assert.equal(s.game.facesTotal, 0);
-  assert.equal(s.game.totalDropsRemaining, 0);
+  assert.equal(s.game.dropsByColor.cobalt, 3);
   assert.equal(s.game.collectedFaces.length, 0);
+  assert.equal(s.closedPolys.length, 0);
   assert.equal(s.game.scoreBreakdown.faces, 0);
   assert.equal(s.game.scoreBreakdown.boss, 3000);
   assert.equal(s.redDotActive, true);
@@ -190,6 +230,7 @@ test('legacy records only real 0D/1D hits and the first three 1D pins', () => {
 test('a closed ink edge sends approaching gray dots back; an uncolored face has no rebound', () => {
   for (const color of ['ink', 'none']) {
     const s = stageWith();
+    s.game.generation = 3;
     s.game.dropsByColor.ink = color === 'ink' ? 1 : 0;
     assert.equal(s._tryCommitFace(box(600, 370, 60), { closedBy: 'cross' }), true);
     const gray = { type: 'gray', x: 539.4, y: 366, r: 8 };
@@ -217,12 +258,14 @@ test('a hostile shot crosses a cobalt trail and physically reverses without dama
 
 test('vermilion burns beyond a closed edge, ochre collects drops up to 120 px from the edge', () => {
   const red = stageWith();
+  red.game.generation = 3;
   red.game.selectedColor = 'vermilion'; red.game.dropsByColor.vermilion = 2;
   red.enemies = [{ x: 779, y: 370, type: 'watcher' }, { x: 781, y: 370, type: 'watcher' }];
   assert.equal(red._tryCommitFace(box(620, 370, 80), { closedBy: 'cross' }), true);
   assert.deepEqual(red.enemies.map(e => e.x), [781]);
   assert.equal(red.colorEffects.vermilion, 1);
   const gold = stageWith();
+  gold.game.generation = 3;
   gold.game.selectedColor = 'ochre'; gold.game.dropsByColor.ochre = 2;
   gold.drops = [{ x: 819, y: 375, color: 'ink' }, { x: 821, y: 375, color: 'ink' }];
   assert.equal(gold._tryCommitFace(box(620, 370, 80), { closedBy: 'cross' }), true);
@@ -233,6 +276,7 @@ test('vermilion burns beyond a closed edge, ochre collects drops up to 120 px fr
 test('after eight seconds the first-face assist joins only a real 3,000-pixel trail; cleanup and rewards occur once', () => {
   const s = stageWith({ pins: [{ x: 625, y: 351 }], smudges: [] });
   s.game.ink = 1;
+  s.game.addDropToInventory('vermilion');
   s.game.timeMs = 7990;
   // A straight stroke still has zero area. Failing here must not spend the assist.
   s.trail = [{ x: 540, y: 360, age: 0 }, { x: 590, y: 360, age: 0 }, { x: 640, y: 360, age: 0 }];
@@ -247,6 +291,9 @@ test('after eight seconds the first-face assist joins only a real 3,000-pixel tr
   const first = s.game.collectedFaces[0];
   assert.equal(first.areaPx2, 3000);
   assert.equal(first.closedBy, 'auto');
+  assert.equal(first.elementColor, 'none');
+  assert.equal(s.closedPolys[0].color, 'none');
+  assert.equal(s.game.dropsByColor.vermilion, 1);
   assert.equal(first.purified, true);
   assert.equal(s.game.ink, 2);
   assert.equal(s.game.firstFaceCloseMethod, 'auto');

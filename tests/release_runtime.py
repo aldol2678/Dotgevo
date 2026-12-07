@@ -85,6 +85,33 @@ class ReleaseRuntime(TestCase):
         game.wait_for_function(f"{STATE}.mode === '0d'")
         self.assertTrue(game.evaluate("JeomJeom.debugEngine.audio.muted"))
 
+    def test_webgl_context_recovers_or_continues_in_canvas(self):
+        page = self.page(["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        page.goto(self.url + "?qa&augments=off")
+        page.wait_for_function(f"{STATE}?.webgl3d")
+        page.keyboard.press("ArrowRight")
+        self.assertTrue(page.evaluate("JeomJeom.debugSkipTo3D({loops:[]}).ok"))
+        page.wait_for_function(f"{STATE}.stage3d?.phase === 'play'")
+        self.assertTrue(page.evaluate("""() => {
+            const gl = document.querySelector('#gl-canvas').getContext('webgl2');
+            window.testContextLoss = gl.getExtension('WEBGL_lose_context');
+            return Boolean(window.testContextLoss);
+        }"""))
+        page.evaluate("testContextLoss.loseContext()")
+        page.wait_for_function(f"{STATE}.glLost")
+        frozen = page.evaluate(f"{STATE}.timeMs")
+        page.wait_for_timeout(150)
+        self.assertEqual(page.evaluate(f"{STATE}.timeMs"), frozen)
+        page.evaluate("testContextLoss.restoreContext()")
+        page.wait_for_function(f"{STATE}.trackLog.some(e => e.name === 'gl_context_restored')")
+        page.wait_for_function(f"time => {STATE}.timeMs > time && !{STATE}.glLost", arg=frozen)
+
+        page.evaluate("testContextLoss.loseContext()")
+        page.wait_for_function(f"{STATE}.trackLog.some(e => e.name === 'gl_fallback')")
+        page.wait_for_function(f"{STATE}.stage3d?.distToGoal > 0")
+        self.assertFalse(page.evaluate(f"{STATE}.glLost"))
+        self.assertEqual(page.evaluate(f"{STATE}.mode"), "3d")
+
     def test_ten_webgl_restarts_reuse_scene_resources(self):
         page = self.page(["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         page.goto(self.url + "?qa&augments=off")
