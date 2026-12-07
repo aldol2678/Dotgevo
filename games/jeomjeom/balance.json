@@ -1,0 +1,540 @@
+{
+  "version": "1.2.2-3d2",
+  "common": {
+    "LOGIC_HZ": 60,
+    "RUN_PAR_S": 170,
+    "RUN_TARGET_TOTAL_S": 240,
+    "INK_MAX": 3,
+    "INVULN_S": 1.2,
+    "HITSTOP_MS": 90,
+    "COMBO_WINDOW_S": 1.2,
+    "COMBO_STEP": 0.1,
+    "COMBO_CAP": 4.0,
+    "WORLD_W": 1280,
+    "WORLD_H": 720,
+    "PARTICLE_CAP": 300,
+    "RESTART_DELAY_S": 2.0,
+    "EVOLVE_INPUT_LOCK_S": 0.3,
+    "GL_RESTORE_WAIT_S": 3.0
+  },
+  "legacy": {
+    "LEGACY_ENABLED": true,
+    "L0_STYLE_DASH_MIN": 5,
+    "L0_DASH_MARK_MAX": 8,
+    "L0_SMUDGE_MAX": 5,
+    "L0_ACCEL_PAD_COUNT": 6,
+    "L0_ACCEL_PAD_W": 48,
+    "L0_ACCEL_PAD_H": 12,
+    "L0_ACCEL_PAD_BOOST": 1.6,
+    "L0_ACCEL_PAD_S": 0.35,
+    "L0_ACCEL_PAD_CD": 2.5,
+    "L0_SMUDGE_SLOW": 0.85,
+    "L0_SMUDGE_SLOW_S": 0.4,
+    "L1_STYLE_CUTS_MIN": 5,
+    "L1_BLADE_LENGTH": 96,
+    "L1_BLADE_THICK": 12,
+    "L1_BLADE_SPEED": 190,
+    "L1_BLADE_PIVOT": 150,
+    "L1_BLADE_DROP_RETURN_CD": 2.4,
+    "L1_BASE_DROP_RETURN_CD": 3.0,
+    "L1_BLADE_CIRCUIT_TOUCH": -20,
+    "L1_WHIP_LENGTH": 200,
+    "L1_WHIP_THICK": 8,
+    "L1_WHIP_SPEED": 140,
+    "L1_WHIP_PIVOT": 100,
+    "L1_WHIP_CIRCUIT_SEQ_S": 4.5,
+    "L1_WHIP_CIRCUIT_TOUCH": 16,
+    "L1_WHIP_QUILL_PER_CIRCUIT": 6,
+    "L1_WHIP_CURVE_MAX_DEG": 35,
+    "L1_WHIP_CURVE_LAG_S": 0.25,
+    "L2_SPIKE_LUNGE_SPEED": 840,
+    "L2_SPIKE_LUNGE_PIERCE": 2,
+    "L2_SPIKE_LUNGE_CD": 1.1,
+    "L2_WARD_S": 4,
+    "L2_WARD_ABSORB": 5,
+    "L2_WARD_ABSORB_COBALT": 8,
+    "L2_WARD_HIT_COMPLETE": -7,
+    "L3_SUPPORT_SHADOWS": false
+  },
+  "colors": {
+    "paper": "#F4EFE4",
+    "paperShade": "#E4DCC8",
+    "ink": "#141414",
+    "pencil": "#8C8678",
+    "vermilion": "#E4451F",
+    "cobalt": "#2A5DB0",
+    "ochre": "#C8912B"
+  },
+  "d0": {
+    "P0_EYE_R": 5,
+    "P0_SPEED": 200,
+    "P0_ACCEL": 2200,
+    "P0_FRICTION": 12,
+    "P0_PICKUP_R": 18,
+    "P0_DASH_SPEED": 480,
+    "P0_DASH_S": 0.12,
+    "P0_DASH_INVULN_S": 0.15,
+    "P0_DASH_CD": 0.85,
+    "P0_DASH_AFTERIMAGES": 4,
+    "P0_MAGNET_CHARGE": 0.5,
+    "P0_MAGNET_R": 220,
+    "P0_MAGNET_S": 1.2,
+    "P0_MAGNET_PULL_ACCEL": 900,
+    "P0_MAGNET_CD": 3.0,
+    "P0_DECAY": 0.35,
+    "P0_EVOLVE_2": 6,
+    "P0_EVOLVE_3": 14,
+    "P0_EVOLVE_1D": 24,
+    "P0_DROP_CAP": 40,
+    "P0_DROP_FIELD_MIN": 16,
+    "P0_DROP_FIELD_MAX": 20,
+    "P0_DROP_RESPAWN_S": 0.5,
+    "P0_DROP_MIX": {
+      "ink": 0.7,
+      "vermilion": 0.1,
+      "cobalt": 0.1,
+      "ochre": 0.1
+    },
+    "P0_DROP_TINT_S": 0.4,
+    "P0_OCHRE_PULL_R": 120,
+    "P0_SPAWN_NO_PLAYER_R": 220,
+    "P0_SPAWN_WALL_MARGIN": 60,
+    "P0_SPITTER_FIRE_S": 1.4,
+    "P0_SPITTER_TELEGRAPH_S": 0.35,
+    "P0_SPITTER_BULLET_SPEED": 250,
+    "P0_STAIN_SLOW_FACTOR": 0.6,
+    "P0_STAIN_SLOW_S": 1.0,
+    "P0_SPITTER_EXEMPT_S": 20,
+    "P0_SPITTER_TIMES": [
+      21,
+      27
+    ],
+    "P0_SPITTER_MAX": 2,
+    "P0_SPITTER_AIM_LINE": true,
+    "P0_SPITTER_AIM_LINE_LEN": 140,
+    "P0_SPITTER_AIM_LINE_ALPHA": 0.45,
+    "P0_STAIN_TIMES": [
+      8,
+      18
+    ],
+    "P0_STAIN_MAX": 1,
+    "P0_TIME_CAP_S": 30
+  },
+  "d1": {
+    "P1_LENGTH": 140,
+    "P1_THICKNESS": 10,
+    "P1_EYE_R": 6,
+    "P1_MOVE_SPEED": 160,
+    "P1_INERTIA_S": 0.25,
+    "P1_PIVOT_DPS": 120,
+    "P1_AXIS_SWAP_S": 0.15,
+    "P1_PULL_MAX_S": 0.45,
+    "P1_PULL_MOVE_MUL": 0.4,
+    "P1_LAUNCH_SPEED": 900,
+    "P1_LAUNCH_S": 0.3,
+    "P1_LAUNCH_MIN_POWER": 0.4,
+    "P1_JOINT_MIN": 60,
+    "P1_JOINT_MAX": 300,
+    "P1_WRAP_RADIUS": 70,
+    "P1_DECAY": 0.3,
+    "P1_EVOLVE_2": 4,
+    "P1_EVOLVE_3": 10,
+    "P1_GATE_PER_DROP": 1,
+    "P1_GATE_PER_CUT": 4,
+    "P1_GATE_PER_CIRCUIT": 10,
+    "P1_TERMINAL_PLUS": [400, 300],
+    "P1_TERMINAL_MINUS": [880, 420],
+    "P1_CIRCUIT_TOUCH_R": 28,
+    "P1_CIRCUIT_SEQ_S": 3.5,
+    "P1_CIRCUIT_HOLD_PAUSE": true,
+    "P1_CIRCUIT_GUIDE_S": 8,
+    "P1_CIRCUIT_GUIDE_SHOW_S": 3,
+    "P1_CIRCUIT_AUTO_S": 12,
+    "P1_CIRCUIT_AUTO_REWARD": 3,
+    "P1_ANCHOR_OFFSET": 80,
+    "P1_ANCHOR_SPAWN_S": 0.6,
+    "P1_ANCHOR_HOLD_S": 1.2,
+    "P1_ANCHOR_TWIST_DEG": 60,
+    "P1_ANCHOR_RESPAWN_S": 4.0,
+    "P1_CUT_INVULN_S": 0.2,
+    "P1_CUT_HITSTOP_MS": 60,
+    "P1_SHOT_SPEED": 720,
+    "P1_SHOT_LIFE": 0.9,
+    "P1_SHOT_R": 4,
+    "P1_SHOT_COST": 1,
+    "P1_SHOT_CD_LOW": 0.3,
+    "P1_SHOT_CD_MID": 0.24,
+    "P1_SHOT_CD_HIGH": 0.18,
+    "P1_QUILL_PER_CUT": 1,
+    "P1_QUILL_CUT_CD": 3.0,
+    "P1_QUILL_PER_CIRCUIT": 5,
+    "P1_QUILL_CAP": 20,
+    "P1_DROP_RETURN_MIN": 1,
+    "P1_DROP_RETURN_MAX": 2,
+    "P1_ENEMY_GEARS": 3,
+    "P1_ENEMY_ANCHORS": 2,
+    "P1_VERTEX_PER_CUTS": 2,
+    "P1_VERTEX_CAP": 3,
+    "P1_TIME_CAP_S": 28
+  },
+  "d2": {
+    "P2_TRI_R": 32,
+    "P2_SQUARE_R": 40,
+    "P2_TRI_SPEED": 320,
+    "P2_SQUARE_SPEED": 260,
+    "P2_ROLL_DPS": 5.7,
+    "P2_ROLL_LOCK_S": 0.06,
+    "P2_LUNGE_SPEED": 760,
+    "P2_LUNGE_S": 0.22,
+    "P2_LUNGE_CD": 1.4,
+    "P2_SHIELD_IDLE_S": 0.15,
+    "P2_MORPH_S": 0.12,
+    "P2_MORPH_CD": 0.6,
+    "P2_TRAIL_LIFE": 7.0,
+    "P2_TRAIL_MAX": 2400,
+    "P2_CLOSE_MIN": 4000,
+    "P2_CLOSE_MAX": 60000,
+    "P2_CLOSE_SNAP": 40,
+    "P2_AUTO_CLOSE_S": 8,
+    "P2_AUTO_CLOSE_MIN": 3000,
+    "P2_VERTEX_MIN_AREA_FRAC": 0.04,
+    "P2_VERTEX_MIN_TURN_DEG": 30,
+    "P2_VERTEX_CORNER_GAP": 40,
+    "P2_VERTEX_CLOSE_GAP": 120,
+    "P2_EYE_R": 6,
+    "P2_DECAY": 0.2,
+    "P2_GEN2": 1,
+    "P2_GEN3": 3,
+    "P2_GEN4": 5,
+    "P2_GEN5_COMPLETE": 90,
+    "P2_SHAPE_SQUARE": 3,
+    "P2_SHAPE_MORPH": 6,
+    "P2_SLASH_COST": 2,
+    "P2_SLASH_RANGE": 300,
+    "P2_SLASH_WIDTH": 40,
+    "P2_SLASH_CD": 1.5,
+    "P2_WARD_COST": 1,
+    "P2_WARD_S": 3.0,
+    "P2_WARD_ABSORB": 3,
+    "P2_WARD_ABSORB_COBALT": 6,
+    "P2_FARCLOSE_COST": 1,
+    "P2_FARCLOSE_MAX": 400,
+    "P2_PAINT_COST": 1,
+    "P2_PAINT_COST_LARGE": 2,
+    "P2_PAINT_LARGE_AREA": 20000,
+    "P2_QUILL_FROM_CUT": 1,
+    "P2_QUILL_CUT_CD": 2.0,
+    "P2_QUILL_FROM_CLOSE": 1,
+    "P2_FACE_CAP": 12,
+    "P2_WALL_SLIDE_MIN": 0.35,
+    "P2_WALL_SLIDE_MUL": 0.6,
+    "P2_WALL_WIDTH": 2,
+    "P2_WALL_DASH": [6, 4],
+    "P2_WALL_ALPHA": 0.7,
+    "P2_WALLS": [
+      {
+        "x1": 320,
+        "y1": 180,
+        "x2": 520,
+        "y2": 180
+      },
+      {
+        "x1": 760,
+        "y1": 540,
+        "x2": 980,
+        "y2": 540
+      },
+      {
+        "x1": 1080,
+        "y1": 200,
+        "x2": 1080,
+        "y2": 420
+      }
+    ],
+    "P2_RED_DOT_POS": {
+      "x": 1180,
+      "y": 96
+    },
+    "P2_CLOSE_OVERLAP_EXCLUDE": true,
+    "P2_CLOSE_SETTLE_S": 1.5,
+    "P2_CLOSE_SETTLE_ALPHA": 0.2,
+    "PURIFY_SCORE_MULT": 1.5,
+    "PURIFY_COMPLETE_MULT": 1.5,
+    "PURIFY_PIN_INK": 1,
+    "PURIFY_PIN_MAX": 3,
+    "PURIFY_SMUDGE_DROPS": 2,
+    "PURIFY_SMUDGE_MAX": 5,
+    "PURIFY_LAYER_ALPHA": 0.35
+  },
+  "d3": {
+    "P3_UNIT_PER_PX": 0.01,
+    "P3_PAPER_T": 0.12,
+    "P3_CREASE_FRAC": 0.6667,
+    "P3_CLIFF_H": 1.8,
+    "P3_CAM_FOV": 38,
+    "P3_CAM_POS": [
+      0.5,
+      9.6,
+      10.6
+    ],
+    "P3_CAM_TARGET": [
+      0.35,
+      0.9,
+      -0.2
+    ],
+    "P3_START": {
+      "x": -5.0,
+      "z": 0.8
+    },
+    "P3_SPEED": 3.2,
+    "P3_ACCEL": 30,
+    "P3_BODY_R": 0.3,
+    "P3_STEP_UP": 0.2,
+    "P3_JUMP_V": 4.72,
+    "P3_GRAVITY": 18,
+    "P3_HURT_R": 0.42,
+    "P3_GOAL_R": 0.6,
+    "P3_DIAMONDS": [
+      {
+        "x": -5.6,
+        "z": -0.5
+      },
+      {
+        "x": -4.6,
+        "z": 2.8
+      },
+      {
+        "x": -2.2,
+        "z": -2.6
+      },
+      {
+        "x": 3.4,
+        "z": 3.1
+      },
+      {
+        "x": 2.6,
+        "z": -0.3
+      },
+      {
+        "x": 4.2,
+        "z": 2.9
+      },
+      {
+        "x": -1.6,
+        "z": -0.2
+      },
+      {
+        "x": -5.7,
+        "z": 2.0
+      },
+      {
+        "x": -2.6,
+        "z": -3.0
+      }
+    ],
+    "P3_DIAMOND_R": 0.55,
+    "P3_DIAMOND_PARTS": 2,
+    "P3_TURRETS": [
+      {
+        "x": 0.2,
+        "z": -1.9
+      },
+      {
+        "x": 1.3,
+        "z": -0.5
+      },
+      {
+        "x": 4.1,
+        "z": 2.0
+      },
+      {
+        "x": 4.3,
+        "z": -0.2
+      }
+    ],
+    "P3_TURRET_PERIOD": 3.0,
+    "P3_TURRET_TELEGRAPH": 0.5,
+    "P3_TURRET_RANGE": 5.5,
+    "P3_BULLET_SPEED": 2.9,
+    "P3_BULLET_LIFE": 4.0,
+    "P3_STARS": [
+      {
+        "x": -1.8,
+        "z": 2.7
+      },
+      {
+        "x": -3.0,
+        "z": -2.7
+      },
+      {
+        "x": -0.6,
+        "z": -1.4
+      }
+    ],
+    "P3_STAR_SPEED": 1.5,
+    "P3_GLIDER_SPEED": 9,
+    "P3_GLIDER_LIFE": 1.6,
+    "P3_GLIDER_CD": 0.3,
+    "P3_GLIDER_HIT_R": 0.5,
+    "P3_INK_PIERCE": 2,
+    "P3_VERMILION_BLAST_R": 1.2,
+    "P3_BLOCK_SIZE": 1.0,
+    "P3_BLOCK_S": 3.0,
+    "P3_CRANE_SPEED": 5.0,
+    "P3_CLEAR_BONUS": 1500,
+    "P3_PAR_S": 90,
+    "P3_TIME_BONUS_PER_S": 20,
+    "P3_PART_LEFT_BONUS": 100,
+    "AI_UI_TYPING_S": 0.35,
+    "AI_UI_PROGRESS_S": [
+      1.0,
+      1.2,
+      0.8
+    ],
+    "AI_MESHY_COST": 1,
+    "AI_MESHY_SUMMON_S": 6,
+    "AI_MESHY_CD": 10,
+    "AI_FAL_RETEXTURE_S": 3,
+    "AI_FAL_CD": 8,
+    "AI_ELEVEN_R": 3.0,
+    "AI_ELEVEN_STUN_S": 1.5,
+    "AI_ELEVEN_CD": 8,
+    "P3_GRACE_S": 2.0,
+    "P3_STAR_AGGRO_R": 3.2,
+    "P3_STAR_LEASH_S": 2.5,
+    "P3_STEP_BOXES": [
+      {
+        "x0": -0.266,
+        "x1": 0.534,
+        "z0": 0.4,
+        "z1": 2.4,
+        "base": 0,
+        "top": 0.45
+      },
+      {
+        "x0": 0.534,
+        "x1": 1.334,
+        "z0": 0.4,
+        "z1": 2.4,
+        "base": 0,
+        "top": 0.9
+      },
+      {
+        "x0": 1.334,
+        "x1": 2.134,
+        "z0": 0.4,
+        "z1": 2.4,
+        "base": 0,
+        "top": 1.35
+      },
+      {
+        "x0": 2.8,
+        "x1": 4.4,
+        "z0": -1.6,
+        "z1": -0.8,
+        "base": 1.8,
+        "top": 2.25
+      },
+      {
+        "x0": 2.8,
+        "x1": 4.4,
+        "z0": -2.4,
+        "z1": -1.6,
+        "base": 1.8,
+        "top": 2.7
+      },
+      {
+        "x0": 2.8,
+        "x1": 4.4,
+        "z0": -3.3,
+        "z1": -2.4,
+        "base": 1.8,
+        "top": 3.15
+      },
+      {
+        "x0": 2.134,
+        "x1": 2.8,
+        "z0": -3.3,
+        "z1": -2.4,
+        "base": 1.8,
+        "top": 3.15
+      },
+      {
+        "x0": 1.134,
+        "x1": 2.134,
+        "z0": -3.3,
+        "z1": -2.4,
+        "base": 0,
+        "top": 3.15
+      },
+      {
+        "x0": -1.066,
+        "x1": 1.134,
+        "z0": -3.3,
+        "z1": -2.4,
+        "base": 0,
+        "top": 3.15
+      }
+    ],
+    "P3_GOAL_Y": 3.9,
+    "P3_GOAL_SIZE": 0.3,
+    "P3_GOAL_SPIN": 1.5,
+    "P3_GOAL_RING_R": 0.46,
+    "P3_AMBIENT": 2.2,
+    "P3_LAMP": 1.6,
+    "P3_LAMP_POS": [-5.7, 8.4, -9.0],
+    "P3_LAMP_TARGET": [-0.5, 0, 0],
+    "P3_DIAMOND_POP_DELAY_S": 0.8,
+    "P3_DIAMOND_UNFOLD_S": 2.0,
+    "P3_REFOLD_AT_STEPS": [
+      6
+    ],
+    "P3_REFOLD_DELAY_S": 1.5,
+    "P3_FLEE_AT_STEP": 6,
+    "P3_FLEE_S": 1.4,
+    "P3_GOAL_FLEE": {
+      "x": -1.3,
+      "z": -2.85
+    },
+    "AI_FAL_STEP_BONUS_MAX": 2,
+    "P3_CUE_F_S": 3.0,
+    "P3_CUE_JUMP_RANGE": 1.2,
+    "P3_CUE_THREAT_R": 3.2
+  },
+  "completeness": {
+    "COMPLETE_PER_DROP": 0.1,
+    "COMPLETE_HIT": -10,
+    "COMPLETE_BOSS": 18,
+    "BOSS_ENTER_COMPLETE": 85,
+    "BOSS_ENTER_GRACE_S": 150,
+    "BOSS_WEAK_CYCLE_S": 2.2,
+    "BOSS_WEAK_WINDOW_S": 0.9,
+    "BOSS_WEAK_TELEGRAPH_S": 0.3,
+    "BOSS_ASSIST_CYCLE_S": 1.6,
+    "BOSS_HP": 3,
+    "BOSS_BONUS_SCORE": 3000,
+    "COMPLETE_PER_CLOSE_BASE": 6,
+    "COMPLETE_AREA_DIV": 5000,
+    "COMPLETE_PER_CLOSE_MAX": 16
+  },
+  "effects": {
+    "TOAST_SHOW_S": 1.2,
+    "TOAST_FADE_S": 0.2,
+    "TOAST_MIN_GAP_S": 6.0,
+    "TOAST_MAX_PER_RUN": 8,
+    "FOLD_CREASE_S": 0.3,
+    "FOLD_UP_S": 0.8,
+    "FOLD_POPUP_S": 0.9,
+    "FOLD_HANDOFF_S": 0.6
+  },
+  "archive": {
+    "ART_W": 1920,
+    "ART_H": 1080,
+    "ART_DOT_PATH_MAX": 400,
+    "ART_STROKES_MAX": 40,
+    "ART_SEQUENCE_S": 3.6,
+    "ART_LAYER_STEP_S": 0.45,
+    "ART_THUMB_W": 480,
+    "ART_KEEP_LOCAL": 3
+  }
+}
