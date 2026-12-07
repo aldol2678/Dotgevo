@@ -17,6 +17,7 @@ const noop = () => {};
  */
 function makeFinishRunFake(t) {
   const showResultCalls = [];
+  const narration = [];
   const fake = Object.create(GameEngine.prototype);
   const oldDocument = globalThis.document;
   globalThis.document = { getElementById: () => ({ replaceChildren: noop }) };
@@ -41,7 +42,7 @@ function makeFinishRunFake(t) {
     choice: { reset: noop },
     augmentState: { picks: [] },
     augmentsEnabled: false,
-    audio: { setMusicLayer: noop },
+    audio: { setMusicLayer: noop, playNarration: (line) => narration.push(line) },
     balance: {
       common: { RUN_PAR_S: 150, RESTART_DELAY_S: 2 },
       d2: { P2_FACE_CAP: 16 },
@@ -50,11 +51,11 @@ function makeFinishRunFake(t) {
       showResult: (_engine, won) => { showResultCalls.push(won); },
     },
   });
-  return { fake, showResultCalls };
+  return { fake, showResultCalls, narration };
 }
 
 test('finishRun: second call in the same tick is ignored (M2 X1)', (t) => {
-  const { fake, showResultCalls } = makeFinishRunFake(t);
+  const { fake, showResultCalls, narration } = makeFinishRunFake(t);
   // First call: lost run (lethal hit). bonus = 0 + 800 + 1900 + 900 = 3600.
   GameEngine.prototype.finishRun.call(fake, false);
   // Second call: red-dot completion trying to flip it to a win.
@@ -65,21 +66,23 @@ test('finishRun: second call in the same tick is ignored (M2 X1)', (t) => {
   assert.equal(fake.score, 4600, 'end-of-run bonus must be added exactly once');
   assert.equal(fake.scoreBreakdown.bonuses, 3600);
   assert.deepEqual(showResultCalls, [false], 'result screen shown once');
+  assert.deepEqual(narration, [], 'the ending line is for wins only');
 });
 
 test('finishRun: a single normal call still settles the run', (t) => {
-  const { fake, showResultCalls } = makeFinishRunFake(t);
+  const { fake, showResultCalls, narration } = makeFinishRunFake(t);
   GameEngine.prototype.finishRun.call(fake, true);
 
   assert.equal(fake.mode, 'result');
   assert.equal(fake.won, true);
+  assert.deepEqual(narration, ['n4'], 'a win speaks the ending line once');
   // clear 3600 + ink 800 + comp 1900 + handoff 900 = 7200
   assert.equal(fake.score, 8200);
   assert.deepEqual(showResultCalls, [true]);
 });
 
 function makeOn2DCompleteFake({ mode, glReady }) {
-  const calls = { handoff: 0, finishRun: 0 };
+  const calls = { handoff: 0, finishRun: 0, narration: [] };
   const fake = Object.create(GameEngine.prototype);
   Object.assign(fake, {
     mode,
@@ -87,6 +90,7 @@ function makeOn2DCompleteFake({ mode, glReady }) {
     ink: 2,
     augmentsEnabled: false,
     choice: { active: false },
+    audio: { playNarration: (line) => calls.narration.push(line) },
     balance: { common: { EVOLVE_INPUT_LOCK_S: 0.15 } },
     _render: noop,
     buildHandoffSnapshot: () => ({}),
@@ -108,6 +112,7 @@ test('on2DComplete: ignored once the run already ended (GL branch, M2 X1)', () =
   GameEngine.prototype.on2DComplete.call(fake);
 
   assert.equal(calls.handoff, 0, 'ended run must not revive into 3D');
+  assert.deepEqual(calls.narration, [], 'an ended run stays silent');
   assert.equal(fake.mode, 'result');
   assert.equal(fake.generation, 4, '2D completion must not advance generation');
 });
@@ -125,6 +130,7 @@ test('on2DComplete: live 2D run still completes normally', () => {
   GameEngine.prototype.on2DComplete.call(fake);
 
   assert.equal(calls.finishRun, 1, 'live completion reaches finishRun once');
+  assert.deepEqual(calls.narration, ['n3'], 'the fold line plays once as the fold begins');
   assert.equal(fake.time2dEndMs, 60000);
   assert.equal(fake.generation, 5);
 });
