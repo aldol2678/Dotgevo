@@ -2120,7 +2120,10 @@ export class Stage3D {
     this._sizeKey = key;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
+    // The 2D canvas fills the CSS box, whose height can be fractional (390 × 219.375, for example).
+    // Using the rounded drawing-buffer ratio here exposes a strip of desk along the first fold frame.
+    const bounds = shell.getBoundingClientRect();
+    this.camera.aspect = bounds.width && bounds.height ? bounds.width / bounds.height : w / h;
     this.camera.updateProjectionMatrix();
   }
 

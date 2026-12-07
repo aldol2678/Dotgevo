@@ -20,6 +20,32 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 class GameplaySmoke(TestCase):
+    def check_mobile_fold_edges(self, page):
+        page.set_viewport_size({"width": 390, "height": 844})
+        pixels = page.evaluate("""() => {
+            const engine = JeomJeom.debugEngine;
+            const stage = engine.stage3d;
+            const paper = document.createElement('canvas');
+            paper.width = engine.W;
+            paper.height = engine.H;
+            const ctx = paper.getContext('2d');
+            ctx.fillStyle = '#466da9';
+            ctx.fillRect(0, 0, paper.width, paper.height);
+            stage.enter({...engine.lastHandoffState, collectedFaces: []}, paper);
+            stage.render();
+            const gl = stage.renderer.getContext();
+            const w = gl.drawingBufferWidth;
+            const y = Math.floor(gl.drawingBufferHeight / 2);
+            return [0, Math.floor(w / 2), w - 1].map(x => {
+                const pixel = new Uint8Array(4);
+                gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+                return Array.from(pixel);
+            });
+        }""")
+        for actual, expected in zip(pixels[1], [70, 109, 169, 255], strict=True):
+            self.assertAlmostEqual(actual, expected, delta=1)
+        self.assertEqual(pixels, [pixels[1]] * 3)
+
     def check_3d_budget(self, page):
         # A rendering fixture. Advance the real fold and trigger the normal part handlers in a single browser turn.
         measured = page.evaluate("""() => {
@@ -196,6 +222,7 @@ class GameplaySmoke(TestCase):
                 expect(cue).to_be_hidden()
                 print(f"First input moved the dot. WebGL pickup: 0 → {pickup['gliders']} gliders; throw → {after['gliders']}.")
                 self.check_3d_budget(page)
+                self.check_mobile_fold_edges(page)
                 self.assertFalse(errors, errors)
             except Exception:
                 print("Browser errors:", errors, flush=True)

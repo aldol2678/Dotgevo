@@ -72,7 +72,8 @@ The 3D stage now matches the pop-up-book key art. Nothing here changes a rule, a
   the sheet's grid running on past its edges and fading out, the dashed outline of where the right third lay before
   it folded up, glue tabs, two dimension lines, and unfolding diagrams of a cube, pyramid, tetrahedron, octahedron
   and stair. An edge two cells share is a dashed fold, a free edge is a solid cut. All of it is one line mesh. It lies
-  outside the sheet, so the top-down first frame of the fold is pixel-identical to before.
+  outside the sheet. The camera follows the fractional CSS dimensions so the top-down first frame fills
+  the viewport with the original sheet, including at 390px wide.
 - **Ink edges + paper props**: stair edges are thin ink beams (`EDGE_HW`, 0.016 wide) instead of 1px GL lines, so
   they keep the weight of the 2D ink line on any display. Five triangular braces hold the plateau up and six small
   pagodas stand on the desk, all in one mesh. They stand up when the fold completes, are never on the sheet and are
@@ -164,7 +165,8 @@ dot with a real keypress. The QA shortcut starts the normal 2D-to-3D fold with n
 faces. Arrow keys steer onto the first diamond. The test checks the visible F prompt,
 presses F, and tracks the same glider mesh moving across two rendered frames. It also
 checks that one glider was spent and the prompt disappeared. It checks the 60-draw-call budget during a
-12-face fold, during combat and while the stairs unfold with all three tool effects visible.
+12-face fold, during combat and while the stairs unfold with all three tool effects visible. At a 390px
+viewport it samples both edges of a known sheet on the first WebGL frame.
 A Canvas2D fallback or browser error fails this WebGL check.
 
 Run from the repository root (Node 24 and Python 3.12):
