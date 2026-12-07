@@ -84,11 +84,11 @@ export function placePlatform(face, stage, widthMultiplier = 1) {
 }
 
 /** The same ink seal appears on the lifted sheet and on every archive rendering. */
-export function drawPurifiedStamp(ctx, face, highlight = false) {
-  if (!face.pos) return;
+export function drawPurifiedStamp(ctx, face, highlight = false, strokeColor) {
+  if (!Number.isFinite(face.pos?.x) || !Number.isFinite(face.pos?.y)) return;
   ctx.save();
   ctx.translate(face.pos.x, face.pos.y);
-  ctx.strokeStyle = face.elementColor === 'none' ? PALETTE.pencil : getElementHex(face.elementColor);
+  ctx.strokeStyle = strokeColor ?? (face.elementColor === 'none' ? PALETTE.pencil : getElementHex(face.elementColor));
   ctx.lineWidth = highlight ? 4 : 2.5;
   const r = highlight ? 13 : 10;
   ctx.beginPath();

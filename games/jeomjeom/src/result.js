@@ -8,7 +8,7 @@ const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
 
 /**
  * Renders the completed run's unique Artwork Archive (§3.10, §8.9) onto any target canvas.
- * Guarantees a non-empty artwork even on early game-over (§9.5 fallback).
+ * The paper, frame and signature remain visible even when the run has no marks.
  */
 export function renderArtworkCanvas(game, targetCanvas) {
   const w = targetCanvas.width;
@@ -65,15 +65,14 @@ export function renderArtworkCanvas(game, targetCanvas) {
     });
     ctx.stroke();
     ctx.restore();
-  } else {
-    // Fallback minimum dots (§9.5: never blank)
+  } else if (game.dotPath.length === 1) {
+    const [point] = game.dotPath;
     ctx.save();
-    ctx.fillStyle = PALETTE.ink;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc((360 + i * 240) * sx, (320 + (i % 2) * 80) * sy, 8 * sx, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = PALETTE.pencil;
+    ctx.globalAlpha = 0.32;
+    ctx.beginPath();
+    ctx.arc(point.x * sx, point.y * sy, 1.25 * sx, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -98,18 +97,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
   const archivedFaces = game.collectedFaces.length ? game.collectedFaces : game.lastHandoffState?.collectedFaces || [];
-  const faces = archivedFaces.length > 0
-    ? archivedFaces
-    : [{
-        elementColor: game.selectedColor || 'vermilion',
-        points: [
-          { x: 520, y: 260 },
-          { x: 760, y: 290 },
-          { x: 640, y: 470 },
-        ],
-      }];
-
-  for (const f of faces) {
+  for (const f of archivedFaces) {
     const pts = f.points || f.outline?.map(([x, y]) => ({ x, y })) || [];
     if (pts.length < 3) continue;
     const uncolored = f.elementColor === 'none';
@@ -147,24 +135,28 @@ export function renderArtworkCanvas(game, targetCanvas) {
 
   // Keep the cleansed face even when it fell below the attack inventory's area cutoff.
   const legacy = readResultLegacy(game);
-  if (legacy) {
-    const terrain = terrainFaces({ legacy, collectedFaces: game.collectedFaces });
-    ctx.save();
-    ctx.scale(sx, sy);
-    const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
-    for (const [i, face] of terrain.entries()) {
-      if (face.outline?.length >= 3 && !archivedFaces.some(f => f.id === face.id)) {
-        ctx.strokeStyle = PALETTE.pencil;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        face.outline.forEach(([x,y], k) => k ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
-        ctx.closePath();
-        ctx.stroke();
-      }
-      drawPurifiedStamp(ctx, face, i === 0 && cleanseCard);
+  const terrain = terrainFaces({ legacy, collectedFaces: archivedFaces });
+  const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
+  ctx.save();
+  ctx.scale(sx, sy);
+  for (const [i, face] of terrain.entries()) {
+    if (face.outline?.length >= 3 && !archivedFaces.some(f => f.id === face.id)) {
+      ctx.strokeStyle = PALETTE.pencil;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      face.outline.forEach(([x,y], k) => k ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+      ctx.closePath();
+      ctx.stroke();
     }
-    ctx.restore();
+    drawPurifiedStamp(ctx, face, i === 0 && cleanseCard, PALETTE.vermilion);
   }
+  // A recorded purification also belongs in the print when it did not create a 3D platform.
+  for (const face of archivedFaces) {
+    if (face.purified === true && !terrain.some(platform => platform.id === face.id)) {
+      drawPurifiedStamp(ctx, face, false, PALETTE.vermilion);
+    }
+  }
+  ctx.restore();
 
   // Layer 4: 3D origami silhouette
   if (game.origamiSilhouette && game.origamiSilhouette.length >= 4) {
