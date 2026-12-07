@@ -6,6 +6,7 @@ on:
     paths:
       - 'games/jeomjeom/**'
       - 'tests/gameplay_smoke.py'
+      - 'tests/webgl_recovery.py'
       - '.github/workflows/gameplay.yml'
 
 permissions:
@@ -35,3 +36,5 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps --only-shell chromium
       - run: python tests/gameplay_smoke.py
+      - name: Test WebGL context restoration and Canvas fallback
+        run: python tests/webgl_recovery.py -v
