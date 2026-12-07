@@ -66,6 +66,8 @@ New on-screen copy is English (team localisation rule); nothing here relies on s
 - **Threats** — a star that is rolling at you gets a dashed vermilion outline, a wad within `P3_CUE_THREAT_R` (3.2) a solid one, and a turret about to fold a wad draws its aim line and a closing ring on you for the 0.5s telegraph.
 - Timers run only while playing (not during the fold, a pause or hitstop) and everything resets on a new run. The Canvas2D fallback is unchanged.
 
+**A fatal hit ends the run first**, as in 1D and 2D. If the last ink cell is lost on the same frame the player reaches the resting dot, the stage stops there: no clear chime or ring, no `3d_clear`, and the result reads “Out of ink”. `python tests/goal_catch_tie.py` checks this and that the same arrival without the wad is a clear. `getDebugState().won` is `true` or `false` while the result sheet is up and `null` otherwise, so read it before restarting.
+
 **Hit record** (`?qa`): every valid hit tracks one `3d_hit` — `cause` (`star_contact` | `turret_bullet`), `sourceId` (`star_0`…, `turret_0`… in `balance.json` order; a wad carries the turret that fired it), player `x y z` in world units, `stageMs`, `timeMs`, `outcome` (`shield` | `ink`), `inkBefore/After`, `shieldsBefore/After`, `diamondsTaken`, `stepsUp`. Contacts ignored by invulnerability are not recorded; the fatal hit is recorded once, before the result screen. `getDebugState().trackLog` keeps the last 64 events, so subscribe to `jeomjeom:track` for long runs. `getDebugState().stage3d.cue` reports `{ stand, f, jump, firstThrowMs }`; `getWorldEntities()` lists enemy `id`s and each wad's `sourceId`.
 
 Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`), ink 3, WebGL (software rendering). The bot decides every 250ms on the game clock and only follows what is on screen (diamond, stairs, F tag, a star rolling at it, a glowing turret, an outlined wad); it never uses tools 5/6/7, blocks or QA resources. Runs are deterministic.
@@ -207,6 +209,7 @@ python tests/first_face_wall_clock.py --method manual
 python tests/first_face_wall_clock.py --method auto
 python tests/first_face_artwork.py
 python tests/gameplay_zero_part_clear.py
+python tests/goal_catch_tie.py
 python tests/fold_legacy.py
 python tests/legacy_support_view.py
 python tests/responsive_layout.py

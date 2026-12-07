@@ -159,6 +159,9 @@ class ZeroPartClear(TestCase):
                 final = observe(page)
                 self.assertEqual(final["mode"], "result")
                 self.assertTrue(page.locator("#result-overlay").is_visible())
+                # Touching the dot is a win on the result sheet too, not only a finished stage.
+                self.assertNotIn("Out of ink", page.locator("#result-heading").inner_text())
+                self.assertIs(page.evaluate("JeomJeom.getDebugState().won"), True)
                 clear = [event for event in final["trackLog"] if event["name"] == "3d_clear"]
                 self.assertEqual(len(clear), 1)
                 print(f"Bridge tip reached: {clear[0]['stageMs']} ms, ink {final['ink']}, kills {clear[0]['kills']}.")
