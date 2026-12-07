@@ -167,7 +167,7 @@ const BOUNCE_HEX = '#D8C4A0';
 // Half-width of the ink lines along stair edges, in world units (the 2D ink line is 2px = 0.02).
 const EDGE_HW = 0.008;
 const ENEMY_PAPER_HEX = '#D9CEB6';
-const COLOR_LABEL = { ink: '먹', vermilion: '주홍', cobalt: '청', ochre: '황토', none: '연필' };
+const COLOR_LABEL = { ink: 'Ink Black', vermilion: 'Vermilion', cobalt: 'Cobalt', ochre: 'Ochre', none: 'Pencil Outline' };
 
 export class Stage3D {
   static isSupported() {
@@ -1136,8 +1136,8 @@ export class Stage3D {
         this.deskProps.scale.y = 1;
         for (const f of this.faceLifts) f.mesh.visible = false;
         const now = this.game.timeMs / 1000;
-        this.game.hud.queueToast('parts3d', '파츠 조립 — F 비행체 · 공중 Space 블록 · 방패는 자동', now, this.game.audio);
-        this.game.hud.queueToast('aitools', 'AI 툴 — 5 생성 · 6 질감 · 7 음파', now, this.game.audio);
+        this.game.hud.queueToast('parts3d', 'Parts ready · F Throw glider · Space in midair to place a block · Shields block hits automatically', now, this.game.audio);
+        this.game.hud.queueToast('aitools', 'AI tools — 5 Generate · 6 Texture · 7 Sound Wave', now, this.game.audio);
       }
       this._syncVisuals(dt);
       return;
@@ -1324,7 +1324,7 @@ export class Stage3D {
     this.flee = { t: 0, fx: this.goal.x, fz: this.goal.z, tx: to.x, tz: to.z };
     const s = this.toScreen(this.goal.x, this.goal.y, this.goal.z);
     this.game.particles.ring(s.x, s.y, 70, 'vermilion', 0.5);
-    this.game.particles.floatText(s.x, Math.max(70, s.y + 44), '주홍점이 달아난다', 'vermilion', 1.6);
+    this.game.particles.floatText(s.x, Math.max(70, s.y + 44), 'The vermilion dot is getting away!', 'vermilion', 1.6);
     this.game.audio.playMagnet();
   }
 
@@ -1376,7 +1376,7 @@ export class Stage3D {
     if (this.fireCd > 0) return;
     const p = this.player;
     if (this.gliders.length === 0) {
-      this.promptNote = '비행체 없음 — 주홍 다이아를 주워라';
+      this.promptNote = 'Out of gliders. Stand on a vermilion diamond.';
       this.promptHold = 1.2;
       return;
     }
@@ -1659,10 +1659,12 @@ export class Stage3D {
         this.game.audio.playPickup(6);
         const s = this.toScreen(d.x, d.y + 0.4, d.z);
         this.game.particles.burst(s.x, s.y, 10, 'vermilion', 120, 'scrap', 0.4);
+        const count = this.b.P3_DIAMOND_PARTS;
+        const pickup = `+${count} ${count === 1 ? 'glider' : 'gliders'}`;
         this.game.particles.floatText(
           s.x,
           s.y - 18,
-          raised ? `+${this.b.P3_DIAMOND_PARTS} 비행체 · 계단 ${this.stepsUp}/${this.steps.length}` : `+${this.b.P3_DIAMOND_PARTS} 비행체`,
+          raised ? `${pickup} · Steps ${this.stepsUp}/${this.steps.length}` : pickup,
           'vermilion',
           1.1,
         );
@@ -1824,7 +1826,7 @@ export class Stage3D {
       // Summon costs one part (§8.8 AI_MESHY_COST); spend the most plentiful tier first.
       const pool = [this.shields, this.blocks, this.gliders].sort((a, c) => c.length - a.length)[0];
       if (!pool || pool.length === 0) {
-        this.promptNote = '파츠 없음 — 소환에는 파츠 1개가 든다';
+        this.promptNote = 'Need 1 part to summon a paper crane';
         this.promptHold = 1.4;
         return;
       }
@@ -1834,7 +1836,7 @@ export class Stage3D {
     } else if (idx === 1) {
       text = ['watercolor wash', 'warm lamp paper'][this.washStage % 2];
     } else {
-      text = '접힌 것은 다시 평면이 되지 않는다';
+      text = 'Once folded, paper never lies flat again.';
     }
     this.tool = { idx, t: 0, typing: this.b.AI_UI_TYPING_S, progress: this.b.AI_UI_PROGRESS_S[idx], text, part };
     this.game.audio.playToast();
@@ -2027,7 +2029,7 @@ export class Stage3D {
   // ---------------------------------------------------------------- HUD / debug
 
   getHudInfo() {
-    let promptText = '5 생성 · 6 질감 · 7 음파';
+    let promptText = this.stepsUp < this.steps.length ? 'Stand on a vermilion diamond' : 'Cross the bridge to the vermilion dot';
     let promptProgress = -1;
     if (this.tool) {
       const tl = this.tool;
@@ -2035,18 +2037,18 @@ export class Stage3D {
       promptText = tl.text.slice(0, typed) + (typed < tl.text.length ? '▌' : '');
       promptProgress = clamp((tl.t - tl.typing) / tl.progress, 0, 1);
     } else if (this.phase === 'play' && this.unfoldK >= 0) {
-      promptText = '다이아몬드 펼치는 중…';
+      promptText = 'Unfolding diamond…';
       promptProgress = this.unfoldK;
     } else if (this.promptHold > 0) {
       promptText = this.promptNote;
     } else if (this.phase === 'intro') {
-      promptText = '종이가 접힌다…';
+      promptText = 'The paper folds…';
     }
     const cds = [this.b.AI_MESHY_CD, this.b.AI_FAL_CD, this.b.AI_ELEVEN_CD];
     return {
-      gaugeText: `비행체 ${this.gliders.length} · 방패 ${this.shields.length} · 블록 ${this.blocks.length}`,
-      dimLabel: `3D · 계단 ${this.stepsUp}/${this.steps.length}`,
-      hint: 'WASD · Space 점프 · F 비행체 · 다이아 위에 서기',
+      gaugeText: `Gliders ${this.gliders.length} · Shields ${this.shields.length} · Blocks ${this.blocks.length}`,
+      dimLabel: `3D · Steps ${this.stepsUp}/${this.steps.length}`,
+      hint: 'WASD Move · Space Jump · F Throw glider',
       keyCue: this.fCueOn ? { key: 'F', label: 'Throw glider' } : null,
       promptText,
       promptProgress,

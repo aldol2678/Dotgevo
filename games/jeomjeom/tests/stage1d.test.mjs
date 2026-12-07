@@ -29,7 +29,7 @@ function makeGame() {
     hud: {
       setFrame: noop,
       queueToast: noop,
-      showNotice: (text, _now, _audio, tag = '알림') => game.notices.push(`[${tag}]${text}`),
+      showNotice: (text, _now, _audio, tag = 'Note') => game.notices.push(`[${tag}]${text}`),
     },
     ensureValidSelectedColor: noop,
     triggerEvolution: noop,
@@ -142,7 +142,7 @@ test('left alone, the circuit closes itself after 12s for 3 line pieces and says
   run(stage, 0.3);
   assert.equal(game.completed, 1);
   assert.equal(game.quills, balance.d1.P1_CIRCUIT_AUTO_REWARD);
-  assert.deepEqual(game.notices.slice(-1), ['[보조]회로가 스스로 이어졌다']);
+  assert.deepEqual(game.notices.slice(-1), ['[Assist]Circuit closed automatically']);
   assert.equal(game.tracked.find((e) => e.name === 'circuit').by, 'auto');
 });
 

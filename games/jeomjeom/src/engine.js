@@ -9,6 +9,7 @@ import {
 import { AudioSystem } from './audio.js';
 import { ParticlePool } from './particles.js';
 import { HudController } from './hud.js';
+import { resultHeading, restartLabel } from './result.js';
 import { Stage0D } from './stage0d.js';
 import { OPENING_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle } from './paper-motion.js';
 
@@ -175,7 +176,8 @@ export class GameEngine {
     this.reachedDimension = '0D';
     this.won = false;
     this.handoffPayload = null;
-    this.resultReadyTimer = 0;
+    clearTimeout(this.restartButtonTimeout);
+    this.restartReadyAt = 0;
     this.trackLog = [];
     this.actionLockTimer = 0;
     this.heldLatch = { space: false, f: false, mouse: false, right: false };
@@ -388,7 +390,7 @@ export class GameEngine {
     if (!this.glLost || this.stage3d !== stage) return;
     this.glLost = false;
     if (this.glLostOverlay) this.glLostOverlay.classList.add('hidden');
-    this.hud.showNotice('화면을 복구했습니다', this.timeMs / 1000, this.audio);
+    this.hud.showNotice('Canvas restored', this.timeMs / 1000, this.audio);
     this.track('gl_context_restored', { timeMs: Math.round(this.timeMs) });
   }
 
@@ -401,7 +403,7 @@ export class GameEngine {
     if (this.stageFactories.create3D && this.lastHandoffState) {
       this.stage3d = this.stageFactories.create3D(this);
       this.stage3d.enter(this.lastHandoffState);
-      this.hud.showNotice('3D 화면을 되살리지 못해 간이 화면으로 이어갑니다', this.timeMs / 1000, this.audio);
+      this.hud.showNotice('Continuing in a simpler view', this.timeMs / 1000, this.audio);
     } else {
       this.stage3d = null;
       this.finishRun(true);
@@ -483,7 +485,7 @@ export class GameEngine {
     const nowS = this.timeMs / 1000;
     if (this.mode === '0d' && !this.timeCapUsed.d0 && nowS >= this.balance.d0.P0_TIME_CAP_S) {
       this.timeCapUsed.d0 = true;
-      this.hud.showNotice('시간 초과 — 다음 차원으로', nowS, this.audio);
+      this.hud.showNotice('Time is up. On to the next dimension.', nowS, this.audio);
       this.track('time_cap', { dim: '0D', timeMs: Math.round(this.timeMs) });
       this.stage0d.completeByTimeCap();
     } else if (
@@ -491,7 +493,7 @@ export class GameEngine {
       nowS - (this.time0dEndMs ?? 0) / 1000 >= this.balance.d1.P1_TIME_CAP_S
     ) {
       this.timeCapUsed.d1 = true;
-      this.hud.showNotice('시간 초과 — 다음 차원으로', nowS, this.audio);
+      this.hud.showNotice('Time is up. On to the next dimension.', nowS, this.audio);
       this.track('time_cap', { dim: '1D', timeMs: Math.round(this.timeMs) });
       this.stage1d.completeByTimeCap();
     }
@@ -705,7 +707,8 @@ export class GameEngine {
     this.score += bonusSum;
     this.scoreBreakdown.bonuses += bonusSum;
 
-    this.resultReadyTimer = this.balance.common.RESTART_DELAY_S;
+    this.restartReadyAt = performance.now() + this.balance.common.RESTART_DELAY_S * 1000;
+    this.restartButtonTimeout = setTimeout(() => this.updateRestartButton(), this.balance.common.RESTART_DELAY_S * 1000);
     if (this.stageFactories.showResult) {
       this.stageFactories.showResult(this, won);
     } else {
@@ -714,25 +717,31 @@ export class GameEngine {
     }
   }
 
+  get resultReadyTimer() {
+    return Math.max(0, (this.restartReadyAt - performance.now()) / 1000);
+  }
+
+  updateRestartButton() {
+    if (this.mode !== 'result') return;
+    const button = document.getElementById('btn-restart');
+    if (!button) return;
+    const seconds = Math.ceil(this.resultReadyTimer);
+    button.disabled = seconds > 0;
+    const label = restartLabel(seconds);
+    if (button.textContent !== label) button.textContent = label;
+  }
+
   _showBasicResult(won) {
-    const dimTitle = {
-      '0D': '당신은 점이 되었습니다',
-      '1D': '당신은 선이 되었습니다',
-      '2D': '당신은 면이 되었습니다',
-      '3D': '당신은 입체가 되었습니다',
-    };
-    document.getElementById('result-heading').textContent = won
-      ? `${dimTitle[this.reachedDimension] || '클리어'} (프로토타입)`
-      : dimTitle[this.reachedDimension];
-    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('result-heading').textContent = resultHeading(this.reachedDimension, won);
+    document.getElementById('res-score').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('res-time').textContent = `${(this.timeMs / 1000).toFixed(2)}s`;
     document.getElementById('res-combo').textContent = `×${this.comboMax.toFixed(1)}`;
-    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString();
+    document.getElementById('res-best').textContent = Math.floor(this.score).toLocaleString('en-US');
     document.getElementById('result-breakdown').textContent =
-      `방울 ${this.dotsCollectedTotal} · 선 조각 ${this.quillsTotal} · 닫은 면 ${this.facesTotal}`;
+      `Drops ${this.dotsCollectedTotal} · Line fragments ${this.quillsTotal} · Faces closed ${this.facesTotal}`;
     const btnRestart = document.getElementById('btn-restart');
-    btnRestart.disabled = true;
-    btnRestart.textContent = '2초 후 재시작...';
+    btnRestart.disabled = this.resultReadyTimer > 0;
+    btnRestart.textContent = restartLabel(this.resultReadyTimer);
     this.resultOverlay.classList.remove('hidden');
   }
 
@@ -756,8 +765,26 @@ export class GameEngine {
       }
     };
 
+    document.getElementById('title-start').addEventListener('click', () => {
+      if (this.mode !== 'ready') return;
+      this._beginPlay();
+      this.canvas.focus({ preventScroll: true });
+    });
+    const pauseBtn = document.getElementById('pause-btn');
+    const resumeBtn = document.getElementById('btn-resume');
+    const setPaused = (paused) => {
+      if (this.mode === 'ready' || this.mode === 'result' || this.glLost) return;
+      this.paused = paused;
+      this.pauseOverlay.classList.toggle('hidden', !paused);
+      (paused ? resumeBtn : this.canvas)?.focus({ preventScroll: true });
+    };
+    pauseBtn?.addEventListener('click', () => setPaused(true));
+    resumeBtn?.addEventListener('click', () => setPaused(false));
+    document.getElementById('btn-pause-restart')?.addEventListener('click', () => this.restart(true));
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
+      if (e.code === 'Tab' || e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+      if ((e.code === 'Enter' || e.code === 'Space') && e.target?.closest?.('button, summary')) return;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
       if (this.mode === 'ready') {
@@ -773,14 +800,11 @@ export class GameEngine {
           this.restart(true);
         } else if (e.code === 'Enter' && this.stageFactories.downloadArchivePng) {
           this.stageFactories.downloadArchivePng(this);
-        } else if (this.resultReadyTimer <= 0 && !['Enter', 'Escape'].includes(e.code)) {
-          this.restart(true);
         }
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        this.paused = !this.paused;
-        this.pauseOverlay.classList.toggle('hidden', !this.paused);
+        setPaused(!this.paused);
         return;
       }
       if (e.code === 'KeyR') {
@@ -1074,18 +1098,7 @@ export class GameEngine {
     }
 
     if (this.mode === 'result') {
-      if (this.resultReadyTimer > 0) {
-        this.resultReadyTimer = Math.max(0, this.resultReadyTimer - dt);
-        const btnRestart = document.getElementById('btn-restart');
-        if (btnRestart) {
-          if (this.resultReadyTimer <= 0) {
-            btnRestart.disabled = false;
-            btnRestart.textContent = 'R · 다시 시작';
-          } else {
-            btnRestart.textContent = `${Math.ceil(this.resultReadyTimer)}초 후 재시작...`;
-          }
-        }
-      }
+      this.updateRestartButton();
       this._clearOneShotInputs();
       return;
     }
@@ -1149,7 +1162,7 @@ export class GameEngine {
     if (this.mode === '0d') stageInfo = this.stage0d.getHudInfo();
     else if (this.mode === '1d' && this.stage1d) stageInfo = this.stage1d.getHudInfo();
     else if (this.mode === '2d' && this.stage2d) stageInfo = this.stage2d.getHudInfo();
-    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: '종이가 접힌다' };
+    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'The paper folds' };
     else if (this.mode === '3d' && this.stage3d) stageInfo = this.stage3d.getHudInfo();
 
     this.hud.sync({
@@ -1158,6 +1171,7 @@ export class GameEngine {
       multiplier: this.multiplier,
       ink: this.ink,
       gaugeText: stageInfo.gaugeText,
+      circuitStep: stageInfo.circuitStep,
       dimLabel: stageInfo.dimLabel,
       dropsByColor: this.dropsByColor,
       selectedColor: this.selectedColor,
@@ -1215,12 +1229,6 @@ export class GameEngine {
       } else {
         this.stage0d.renderReady(ctx);
       }
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.fillStyle = PALETTE.ink;
-      ctx.font = '18px system-ui, sans-serif';
-      ctx.fillText('클릭 시작 · WASD 이동 · 방울을 모아 면을 닫는다', center.x, center.y + 150);
-      ctx.restore();
     } else if (this.mode === '0d') {
       const progress = this.timeMs / (OPENING_SECONDS * 1000);
       const unfolding = this.paperOpening && progress < 1 && !this.reducedMotion?.matches;

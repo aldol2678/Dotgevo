@@ -189,7 +189,7 @@ export class Stage2D {
     this.game.hud.setFrame('photoshop', 'CANVAS_2D.PSD');
     this.game.hud.queueToast(
       'face',
-      '면 — 굴러서 궤적을 닫으면 채워집니다',
+      'Plane — Roll in a loop to fill a face',
       this.game.timeMs / 1000,
       this.game.audio,
     );
@@ -453,7 +453,7 @@ export class Stage2D {
       this.redDotActive = true;
       const rd = this.b.P2_RED_DOT_POS;
       this.game.particles.ring(rd.x, rd.y, 120, 'vermilion', 0.65);
-      this.game.hud.queueToast('reddot', '주홍점이 열렸다 — 우상단 주홍점에 닿아라', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('reddot', 'Reach the upper-right vermilion dot to enter 3D', this.game.timeMs / 1000, this.game.audio);
     }
 
     if (this.redDotActive) {
@@ -609,7 +609,7 @@ export class Stage2D {
     if (area < this.b.P2_CLOSE_MIN) return false;
     if (newArea < this.b.P2_CLOSE_MIN) {
       this.game.particles.burst(cx, cy, 6, 'pencil', 70, 'scrap', 0.3);
-      this.game.particles.floatText(cx, cy - 10, '이미 닫힌 자리', 'pencil', 0.8);
+      this.game.particles.floatText(cx, cy - 10, 'Already filled', 'pencil', 0.8);
       return 'rejected';
     }
     if (free) for (const idx of free) this.closedMask[idx] = 1;
@@ -752,11 +752,11 @@ export class Stage2D {
     } else if (this.game.generation === 2 && f >= this.b.P2_GEN3) {
       this.game.generation = 3;
       this.game.triggerEvolution('G5', null, cx, cy);
-      this.game.hud.queueToast('colorpencil', '색연필 — 닫은 면이 색종이 파츠가 됩니다', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('colorpencil', 'Colored pencil — Closed faces become paper parts', this.game.timeMs / 1000, this.game.audio);
     } else if (this.game.generation === 3 && f >= this.b.P2_GEN4) {
       this.game.generation = 4;
       this.game.triggerEvolution('A5', null, cx, cy);
-      this.game.hud.queueToast('layer', '레이어 — 페이퍼컷 그림자가 켜졌습니다', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('layer', 'Layers — Paper cutouts now cast shadows', this.game.timeMs / 1000, this.game.audio);
     }
   }
 
@@ -895,15 +895,15 @@ export class Stage2D {
   }
 
   getHudInfo() {
-    let hint = 'WASD 구르기 · 원을 그려 면 닫기 · Space 찌르기';
+    let hint = 'WASD Roll · Close a loop · Space Lunge';
     if (this.redDotActive) {
-      hint = '우상단 주홍점에 닿아 3D로!';
+      hint = 'Reach the upper-right vermilion dot to enter 3D';
     } else if (this.elapsed - this.lastFaceAt > 14) {
-      hint = '궤적이 겹치게 한 바퀴 굴러 면을 닫아라';
+      hint = 'Roll across your trail to close a loop';
     }
     return {
       gaugeText: `${Math.floor(this.game.completeness)}%`,
-      dimLabel: `2D · 삼각 (G${this.game.generation})`,
+      dimLabel: `2D · Triangle (G${this.game.generation})`,
       hint,
     };
   }

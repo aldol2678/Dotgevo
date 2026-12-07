@@ -169,7 +169,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.font = `600 ${Math.max(11, Math.round(16 * sx))}px ui-monospace, monospace`;
   ctx.textAlign = 'right';
   ctx.fillText(
-    `JEOMJEOM · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString()} #opengamejam`,
+    `DOTGEVO · #${game.seed} · ${formatTime(game.timeMs)} · ${Math.round(game.score).toLocaleString('en-US')} #opengamejam`,
     w - 72 * sx,
     h - 48 * sy,
   );
@@ -181,16 +181,24 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.strokeRect(14 * sx, 14 * sy, w - 28 * sx, h - 28 * sy);
 }
 
+const DIMENSION_HEADINGS = {
+  '0D': 'You became a dot',
+  '1D': 'You became a line',
+  '2D': 'You became a plane',
+  '3D': 'You became a solid',
+};
+
+export function resultHeading(dimension, won) {
+  const heading = DIMENSION_HEADINGS[dimension] || (won ? 'Run complete' : 'Run ended');
+  return won ? heading : `${heading} · Out of ink`;
+}
+
+export function restartLabel(seconds) {
+  return seconds > 0 ? `Restart available in ${Math.ceil(seconds)}s` : 'R · Restart';
+}
+
 export function showResultScreen(game, won) {
-  const dimTitle = {
-    '0D': '당신은 점이 되었습니다',
-    '1D': '당신은 선이 되었습니다',
-    '2D': '당신은 면이 되었습니다',
-    '3D': '당신은 입체가 되었습니다',
-  };
-  document.getElementById('result-heading').textContent = won
-    ? dimTitle[game.reachedDimension] || '당신은 입체가 되었습니다'
-    : `${dimTitle[game.reachedDimension] || '런 종료'} (잉크 소진)`;
+  document.getElementById('result-heading').textContent = resultHeading(game.reachedDimension, won);
 
   // Local persistence (§9.1 #8, localStorage only)
   let best = Math.round(game.score);
@@ -202,15 +210,15 @@ export function showResultScreen(game, won) {
     // ignore storage errors
   }
 
-  document.getElementById('res-score').textContent = Math.round(game.score).toLocaleString();
+  document.getElementById('res-score').textContent = Math.round(game.score).toLocaleString('en-US');
   document.getElementById('res-time').textContent = formatTime(game.timeMs);
   document.getElementById('res-combo').textContent = `×${game.comboMax.toFixed(1)}`;
-  document.getElementById('res-best').textContent = best.toLocaleString();
+  document.getElementById('res-best').textContent = best.toLocaleString('en-US');
   document.getElementById('result-breakdown').textContent =
-    `방울 ${game.dotsCollectedTotal} (+${game.scoreBreakdown.drops}) · ` +
-    `꼭짓점 ${game.vertices} (+${game.scoreBreakdown.vertices}) · ` +
-    `닫은 면 ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
-    `적 +${game.scoreBreakdown.enemies} · 보너스 +${game.scoreBreakdown.bonuses}`;
+    `Drops ${game.dotsCollectedTotal} (+${game.scoreBreakdown.drops}) · ` +
+    `Vertices ${game.vertices} (+${game.scoreBreakdown.vertices}) · ` +
+    `Faces closed ${game.facesTotal} (+${game.scoreBreakdown.faces}) · ` +
+    `Enemy points +${game.scoreBreakdown.enemies} · Bonus +${game.scoreBreakdown.bonuses}`;
 
   const previewCanvas = document.getElementById('archive-canvas');
   renderArtworkCanvas(game, previewCanvas);
@@ -235,9 +243,11 @@ export function showResultScreen(game, won) {
   }
 
   const btnRestart = document.getElementById('btn-restart');
-  btnRestart.disabled = true;
-  btnRestart.textContent = '2초 후 재시작...';
+  btnRestart.disabled = game.resultReadyTimer > 0;
+  btnRestart.textContent = restartLabel(game.resultReadyTimer);
+  document.getElementById('result-details').open = false;
   game.resultOverlay.classList.remove('hidden');
+  document.getElementById('result-heading').focus({ preventScroll: true });
 }
 
 export function downloadArchivePng(game) {
