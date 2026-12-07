@@ -98,3 +98,24 @@ The tests cover the roadmap cases (36-point triangle → 3, 48-point square → 
 
 - **Spawn times**: stains at 0:08 and 0:18, one alive at a time (the second replaces the first, `P0_STAIN_MAX`). A cap of zero skips both stain spawns. Spitters at 0:21 and 0:27 (`P0_SPITTER_TIMES`), never before `P0_SPITTER_EXEMPT_S` (20s) whatever the table says, at most `P0_SPITTER_MAX` (2) alive.
 - **Aim line**: a spitter follows the player until its 0.35s telegraph starts, then the direction is fixed. A dotted line of `P0_SPITTER_AIM_LINE_LEN` (140px, alpha 0.45) shows it, and the shot leaves along that line even if the player moves during the warning. Before this the shot was aimed at the moment of firing and no line was drawn.
+
+## Gameplay smoke CI
+
+Game changes in pull requests targeting the integration branch or main run a Chromium
+smoke test. It opens the game over HTTP, checks the balance response and moves the
+dot with a real keypress. The QA shortcut starts the normal 2D-to-3D fold with no
+faces. Arrow keys steer onto the first diamond. The test checks the visible F prompt,
+presses F, and tracks the same glider mesh moving across two rendered frames. It also
+checks that one glider was spent and the prompt disappeared.
+A Canvas2D fallback or browser error fails this WebGL check.
+
+Run from the repository root (Node 24 and Python 3.12):
+
+```sh
+node --test games/jeomjeom/tests/*.test.mjs
+python -m pip install playwright==1.62.0
+python -m playwright install --with-deps --only-shell chromium
+python tests/gameplay_smoke.py
+```
+
+For an existing Chromium installation, set `CHROMIUM_PATH` to its executable.
