@@ -1504,8 +1504,9 @@ export class Stage3D {
   }
 
   /** A small paper tag with an optional key cap, centred on (cx, cy) in logical screen px. */
-  _drawTag(ctx, cx, cy, key, text, alpha) {
+  _drawTag(ctx, cx, cy, key, text, alpha, scale = 1) {
     ctx.save();
+    if (scale !== 1) ctx.scale(scale, scale);
     ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.textBaseline = 'middle';
     ctx.font = '700 14px ui-monospace, monospace';
@@ -1514,8 +1515,8 @@ export class Stage3D {
     const textW = ctx.measureText(text).width;
     const w = 10 + keyW + (key ? 8 : 0) + textW + 12;
     const h = 30;
-    const x = clamp(cx - w / 2, 8, this.W - w - 8);
-    const y = clamp(cy - h / 2, 8, this.H - h - 40);
+    const x = clamp(cx / scale - w / 2, 8, this.W / scale - w - 8);
+    const y = clamp(cy / scale - h / 2, 8, this.H / scale - h - 40 / scale);
     ctx.fillStyle = 'rgba(26, 26, 26, 0.22)';
     ctx.fillRect(x + 2, y + 3, w, h);
     ctx.fillStyle = PALETTE.paper;
@@ -1543,6 +1544,53 @@ export class Stage3D {
     ctx.textAlign = 'left';
     ctx.fillText(text, tx, y + h / 2 + 1);
     ctx.restore();
+  }
+
+  _drawBridgeTipCue(ctx) {
+    // Only the three-act route: let the dot finish moving and the bridge finish rising.
+    const tip = this.steps.at(-1);
+    if (this.phase !== 'play' || !tip || !this.fled || this.flee ||
+        this.steps.length <= this.b.P3_FLEE_AT_STEP ||
+        this.stepsUp !== this.steps.length || this.steps.some((step) => step.up < 1)) return;
+
+    const z = (tip.z0 + tip.z1) / 2;
+    const y = tip.top + 0.05;
+    const direction = this.goal.x < (tip.x0 + tip.x1) / 2 ? -1 : 1;
+    const end = direction < 0 ? tip.x0 : tip.x1;
+    const length = tip.x1 - tip.x0;
+    const width = tip.z1 - tip.z0;
+    const cssWidth = ctx.canvas.clientWidth || this.W;
+    const scale = clamp((12 * this.W) / (14 * cssWidth), 1, 3);
+    const anchor = this.toScreen(end - direction * length * 0.16, y, z);
+
+    // Two ink chevrons, outlined in paper so the route reads in grayscale as well.
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const t of [0.17, 0.34]) {
+      const x = end - direction * length * t;
+      const head = this.toScreen(x, y, z);
+      const a = this.toScreen(x - direction * length * 0.11, y, z - width * 0.24);
+      const b = this.toScreen(x - direction * length * 0.11, y, z + width * 0.24);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(head.x, head.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.strokeStyle = PALETTE.paper;
+    ctx.lineWidth = Math.max(4, scale * 3.3);
+    ctx.stroke();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = Math.max(2, scale * 1.65);
+    ctx.stroke();
+    ctx.restore();
+
+    // If the tip projects into the title bar, place the tag below it instead.
+    const worldPerCssPx = this.W / cssWidth;
+    const above = anchor.y - 26 * scale;
+    const minCenter = Math.max(43 * worldPerCssPx, 30 + 15 * scale);
+    const labelY = above >= minCenter ? above : Math.max(minCenter, anchor.y + 26 * scale);
+    this._drawTag(ctx, anchor.x, labelY, null, 'Walk to the bridge tip', 1, scale);
   }
 
   /**
@@ -1618,6 +1666,7 @@ export class Stage3D {
       const s = this.toScreen(j.x, j.y, j.z);
       this._drawTag(ctx, s.x, s.y, 'Space', 'Jump', this.cue.jumpK);
     }
+    this._drawBridgeTipCue(ctx);
   }
 
   // ---------------------------------------------------------------- tool slots 5 / 6 / 7
