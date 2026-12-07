@@ -1331,7 +1331,7 @@ export class Stage3D {
           this.platformLanded.add(platform.id);
           this.game.track('purified_landing', { faceId: platform.id, x: p.x, y: p.y, z: p.z });
         }
-        this.game.audio.playRollBeat();
+        this.game.audio.playLand();
       }
     }
     p.rollX += (p.vz * dt) / 0.36;

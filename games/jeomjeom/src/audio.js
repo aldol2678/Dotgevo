@@ -1,7 +1,7 @@
 /**
  * Sponsor audio (ElevenLabs, browser-generated 2026-12-07) + WebAudio fallback.
  *
- * - 12 SFX MP3s + 4 narration lines (Amara, Eleven v4) live preloaded under
+ * - 13 SFX MP3s + 4 narration lines (Amara, Eleven v4) live preloaded under
  *   sponsors/elevenlabs/ (see sponsors/elevenlabs/GENERATION_LOG.md). No runtime
  *   API calls: everything is bundled and preloaded, the in-game "generation"
  *   is pretend (GDD §2.7.1).
@@ -41,6 +41,7 @@ const SFX_FILES = {
   fold: 'sfx/sfx-10-fold.mp3',
   toast: 'sfx/sfx-11-toast.mp3',
   voiceWave: 'sfx/sfx-12-voice-wave.mp3',
+  land: 'sfx/sfx-13-land.mp3',
 };
 const NARR_FILES = {
   n1: 'narr/narr-01-dot-to-line.mp3', // 0D → 1D
@@ -234,6 +235,15 @@ export class AudioSystem {
   playRollBeat() {
     // No MP3 in this batch — synthesis stays.
     this._tone(130, 0.06, 'triangle', 0.11, 80);
+  }
+
+  playLand() {
+    // Paper touching down after a jump or a fall in 3D. The clip peaks at full
+    // scale and lands often, so it sits well under the other effects.
+    this._playMp3('land', SFX_FILES.land, {
+      volume: 0.5,
+      fallback: () => this.playRollBeat(),
+    });
   }
 
   playLunge() {

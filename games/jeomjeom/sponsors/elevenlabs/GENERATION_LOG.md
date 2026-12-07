@@ -72,3 +72,21 @@ setting or shorter scripts. Decision pending with Aldol — files are uploaded a
 - **Wiring is done.** `src/audio.js` plays the 12 SFX and the 4 narration lines from
   these files, with the WebAudio tones kept as the fallback. The narration lines play
   over the 0D → 1D and 1D → 2D evolutions, as the fold begins, and on a win.
+- **Landing sound recovered — `sfx/sfx-13-land.mp3`.** This is the "Ion landing 0.48 s"
+  listed above as excluded. It was not generated again: Moa retrieved the original from
+  the ElevenLabs history and uploaded it to the Drive `sfx/` folder at 20:15 KST.
+
+| File | Bytes | Duration | Format | MD5 |
+|---|---|---|---|---|
+| `sfx-13-land.mp3` | 25946 | 0.480 s decoded (ffprobe container 0.522 s) | MP3 44.1 kHz, 128 kbps, stereo | 6d49e8bead6916c8fa51727189349329 |
+
+  - Generation `iMow0QouNxpuG4OgjsgC`, model `eleven_text_to_sound_v2`, created
+    2026-12-07 11:45:35 KST. The same generation ID is inside the file's own C2PA
+    provenance tag (signed by Eleven Labs Inc.), which is how the file was matched
+    to the original.
+  - 17,170 of the 25,946 bytes are that provenance tag; the audio itself is 8,776 bytes.
+    The tag is kept as downloaded.
+  - The sound peaks at full scale and is audible for the first 0.21 s, so the game
+    plays it at reduced volume.
+- Totals with the landing sound: 17 files, 474,153 bytes (narr 242,035 + sfx 232,118) —
+  still inside the ≤ 0.5 MB ElevenLabs allocation.
