@@ -128,6 +128,7 @@ export class GameEngine {
     this.firstFaceCloseMs = null;
     this.pickupMarks = [];
     this.firstImprint = null;
+    this.firstFaceOutline = null;
     this.openingDirection = { x: 0, y: 0 };
 
     this.score = 0;
@@ -993,6 +994,8 @@ export class GameEngine {
         this.eyeY = this.stage2d.y;
         if (opts.drops) this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0, ...opts.drops };
         this.ensureValidSelectedColor();
+        // This QA shortcut models late 2D so supplied paint stock can still produce coloured 3D parts.
+        if (loops.length && this.totalDropsRemaining > 0) this.generation = 3;
         for (const loop of loops) {
           if (loop.color) this.selectColor(loop.color);
           this.stage2d._tryCommitFace(loop.pts);
@@ -1158,6 +1161,7 @@ export class GameEngine {
       selectedColor: this.selectedColor,
       quills: this.quills,
       facesCount: this.collectedFaces.length,
+      firstFaceOutline: this.firstFaceOutline,
       generation: this.generation,
       completeness: this.completeness,
       partsRemaining: this.mode === '3d' && this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,

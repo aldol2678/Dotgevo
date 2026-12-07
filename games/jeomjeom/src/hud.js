@@ -1,4 +1,5 @@
 import { ELEMENT_LIST, formatTime } from './rng.js';
+import { drawEditorMark } from './editor-marks.js';
 
 /**
  * Manages the Hybrid Art DOM Frame (§2.6), HUD (§5.4), and Unlock Toasts (§5.6).
@@ -10,6 +11,7 @@ export class HudController {
     this.app = document.getElementById('app');
     this.shell = document.getElementById('stage-shell');
     this.elFilename = document.getElementById('frame-filename');
+    this.elEditorMark = document.getElementById('editor-mark');
     this.elTime = document.getElementById('hud-time');
     this.elScore = document.getElementById('hud-score');
     this.elCombo = document.getElementById('hud-combo');
@@ -109,6 +111,7 @@ export class HudController {
     if (this._cache.frame !== frameName) {
       this.app.dataset.frame = frameName;
       this._cache.frame = frameName;
+      drawEditorMark(this.elEditorMark, frameName, this._cache.firstFaceOutline);
       const toolMap = { terminal: 'pencil', paint: 'line', photoshop: 'lasso', blender: 'cube' };
       const activeTool = toolMap[frameName] || 'pencil';
       this.elToolSlots.forEach((slot) => {
@@ -179,6 +182,10 @@ export class HudController {
   }
 
   sync(state) {
+    if (this._cache.firstFaceOutline !== state.firstFaceOutline) {
+      this._cache.firstFaceOutline = state.firstFaceOutline;
+      drawEditorMark(this.elEditorMark, this._cache.frame, state.firstFaceOutline);
+    }
     const timeStr = formatTime(state.timeMs);
     if (this._cache.time !== timeStr) {
       this.elTime.textContent = timeStr;

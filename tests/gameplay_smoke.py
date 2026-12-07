@@ -223,6 +223,11 @@ class GameplaySmoke(TestCase):
                 print(f"First input moved the dot. WebGL pickup: 0 → {pickup['gliders']} gliders; throw → {after['gliders']}.")
                 self.check_3d_budget(page)
                 self.check_mobile_fold_edges(page)
+                # The viewport filename is longest. Its document mark must leave room for the last ink pip.
+                page.set_viewport_size({"width": 320, "height": 740})
+                expect(page.locator("#editor-mark")).to_be_in_viewport(ratio=1)
+                expect(page.locator("#hud-ink .ink-pip").last).to_be_in_viewport(ratio=1)
+                self.check_face_paint(page)
                 self.assertFalse(errors, errors)
             except Exception:
                 print("Browser errors:", errors, flush=True)
@@ -230,6 +235,47 @@ class GameplaySmoke(TestCase):
                 raise
             finally:
                 browser.close()
+
+    def check_face_paint(self, page):
+        # Close six separate faces through the normal scoring path. No field drops alter the stock.
+        result = page.evaluate("""() => {
+            const game = JeomJeom.debugEngine;
+            game.restart();
+            game.mode = '2d';
+            game.reachedDimension = '2D';
+            game.stage2d = game.stageFactories.create2D(game);
+            game.stage2d.enter(game.eyeX, game.eyeY);
+            game.stage2d.drops = [];
+            game.dropsByColor.vermilion = 3;
+            game.selectColor('vermilion');
+            const ledger = [];
+            const faces = [[90, 90], [270, 90], [450, 90], [630, 90], [830, 210], [1110, 90]];
+            for (const [x, width] of faces) {
+                const generation = game.generation;
+                const loop = [{x, y:200}, {x:x+width, y:200}, {x:x+width, y:310}, {x, y:310}];
+                if (!game.stage2d._tryCommitFace(loop)) throw new Error('Expected an accepted face');
+                ledger.push([generation, game.stage2d.closedPolys.at(-1).color, game.totalDropsRemaining]);
+            }
+            const handoff = game.buildHandoffSnapshot().collectedFaces.map(f => [f.id, f.elementColor]);
+            return {ledger, handoff, first:game.firstFaceOutline.color};
+        }""")
+        expected = [
+            [1, "none", 3], [2, "none", 3], [2, "none", 3],
+            [3, "vermilion", 2], [3, "vermilion", 0], [4, "none", 0],
+        ]
+        self.assertEqual(result["ledger"], expected)
+        self.assertEqual(dict(result["handoff"]), {f"f{i}": row[1] for i, row in enumerate(expected, 1)})
+        self.assertEqual(result["first"], "none")
+
+        # Existing 3D QA callers may supply a late-game stock and coloured loop directly.
+        skipped = page.evaluate("""() => {
+            JeomJeom.restart2D();
+            return JeomJeom.debugSkipTo3D({drops:{cobalt:1}, loops:[{color:'cobalt', pts:[[200,200],[360,200],[280,300]]}]});
+        }""")
+        self.assertEqual(skipped, {"ok": True, "faces": 1})
+        page.wait_for_function(f"{STATE}?.handoffPayload?.collectedFaces?.length === 1")
+        fixture_color = page.evaluate(f"{STATE}.handoffPayload.collectedFaces[0].elementColor")
+        self.assertEqual(fixture_color, "cobalt")
 
 
 if __name__ == "__main__":
