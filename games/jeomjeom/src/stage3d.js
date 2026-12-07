@@ -1227,6 +1227,11 @@ export class Stage3D {
     this._updateEnemies(dt);
     this.support?.update(this, dt);
     this._updateBullets(dt);
+    // A fatal hit always ends this run, including on the frame the dot is reached.
+    if (this.game.mode !== '3d') {
+      this._syncVisuals(dt);
+      return;
+    }
     this._updateCrane(dt);
     this._updateWave(dt);
     this._updateWash(dt);
