@@ -112,6 +112,11 @@ The tests cover the roadmap cases (36-point triangle → 3, 48-point square → 
 - **Records**: `track('evolve_1d', { stage })` and `track('circuit', { by: 'direct' | 'auto', attempts, sinceUnlockMs })`; `getDebugState().stage1d` has `stage`, `circuit`, `circuitBy`, `latched`, and `getWorldEntities().terminals` gives the terminal positions.
 - **Not in this pass**: the joint (G) and the wrap cut, the blade/whip body styles, and the stage-2/3 unlock toasts beyond the circuit notice. Stage 2 is announced by the hint line only, because the run already queues more unlock toasts than `TOAST_MAX_PER_RUN` allows.
 
+## 2D walls (GDD v1.3.1 §2.4.3 · §3.4 · §8.6)
+
+- **Look**: the three sketch walls are grey dashes, 2px, 6 on / 4 off, alpha 0.7 (`P2_WALL_WIDTH`, `P2_WALL_DASH`, `P2_WALL_ALPHA`), so they no longer read as the player's own ink trail.
+- **No more standing still**: holding one direction straight into a wall used to stop the triangle for as long as the key was held (at (322,156) above the first wall, for example), because the push-out only acts along the wall's normal. When less than 35% of the movement runs along the wall (`P2_WALL_SLIDE_MIN`), the triangle now slips sideways at 60% of its speed (`P2_WALL_SLIDE_MUL`), towards the nearer end of the wall, and rounds the end. Diagonal movement along a wall is unchanged.
+
 ## Gameplay smoke CI
 
 Game changes in pull requests targeting the integration branch or main run a Chromium

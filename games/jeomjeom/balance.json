@@ -186,6 +186,11 @@
     "P2_QUILL_CUT_CD": 2.0,
     "P2_QUILL_FROM_CLOSE": 1,
     "P2_FACE_CAP": 12,
+    "P2_WALL_SLIDE_MIN": 0.35,
+    "P2_WALL_SLIDE_MUL": 0.6,
+    "P2_WALL_WIDTH": 2,
+    "P2_WALL_DASH": [6, 4],
+    "P2_WALL_ALPHA": 0.7,
     "P2_WALLS": [
       {
         "x1": 320,
