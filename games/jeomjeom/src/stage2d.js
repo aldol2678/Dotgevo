@@ -169,6 +169,18 @@ export class Stage2D {
     this.trailLen = 0;
     this.closedPolys = [];
     this.firstFlap = null;
+    const marks = this.game.legacyMarks;
+    // Earlier dimensions let the eye travel farther into the margins. Leave enough room
+    // to draw around a mark earned at the edge, without changing its recorded source.
+    const onPaper = (p, kind) => ({
+      x: clamp(p.x, 70, this.W - 70),
+      y: clamp(p.y, 72, this.H - 72),
+      kind,
+    });
+    this.legacyMarks = [
+      ...(marks?.pins || []).map(p => onPaper(p, 'pin')),
+      ...(marks?.smudges || []).map(p => onPaper(p, 'smudge')),
+    ];
     this.closedMask.fill(0);
     this.settledDirty = true;
     this.enemies = [];
@@ -681,6 +693,16 @@ export class Stage2D {
       outline: simplePts.map((p) => [Math.round(p.x), Math.round(p.y)]), // handoff/v2: ending-only
       points: simplePts, // kept for artwork archive rendering
     };
+    const enclosedMarks = this.legacyMarks.filter(mark =>
+      !mark.purified && pointInPolygon(mark.x, mark.y, loopPts));
+    if (enclosedMarks.length) {
+      faceRecord.purified = true;
+      this.game.purifiedArtworkFaces.push(faceRecord);
+      for (const mark of enclosedMarks) {
+        mark.purified = true;
+        mark.clearedAt = this.elapsed;
+      }
+    }
     // Keep the 12 largest faces (ties: most recent first) — handoff/v2 ordering.
     this.game.collectedFaces.push(faceRecord);
     this.game.collectedFaces.sort((a, b) => b.areaPx2 - a.areaPx2 || b.closedAtMs - a.closedAtMs);
@@ -953,6 +975,27 @@ export class Stage2D {
       }
       ctx.restore();
     }
+
+    // The previous dimensions' pinholes and smudges are visible through the graph paper.
+    ctx.save();
+    for (const mark of this.legacyMarks) {
+      const fade = mark.purified ? 1 - (this.elapsed - mark.clearedAt) / 0.4 : 1;
+      if (fade <= 0) continue;
+      ctx.globalAlpha = mark.purified ? fade : this.b.PURIFY_LAYER_ALPHA;
+      ctx.strokeStyle = mark.purified ? PALETTE.vermilion : PALETTE.ink;
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (mark.kind === 'pin') {
+        ctx.arc(mark.x, mark.y, 14, 0, Math.PI * 2);
+        ctx.moveTo(mark.x - 5, mark.y - 5); ctx.lineTo(mark.x + 5, mark.y + 5);
+        ctx.moveTo(mark.x - 5, mark.y + 5); ctx.lineTo(mark.x + 5, mark.y - 5);
+        ctx.stroke();
+      } else {
+        ctx.ellipse(mark.x, mark.y, 16, 9, -0.45, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
 
     // Closed colored paper faces on the graph paper (§2.4.3 & §4)
     // Settled faces: one flattened layer at P2_CLOSE_SETTLE_ALPHA, so overlapping faces cannot pile up into

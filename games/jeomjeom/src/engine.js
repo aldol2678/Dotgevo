@@ -126,6 +126,8 @@ export class GameEngine {
     this.time0dEndMs = null;
     this.time1dEndMs = null;
     this.time2dEndMs = null;
+    this.legacyMarks = { pins: [], smudges: [] };
+    this.purifiedArtworkFaces = [];
     this.firstFaceCloseMs = null;
     this.pickupMarks = [];
     this.firstImprint = null;
@@ -313,6 +315,9 @@ export class GameEngine {
   }
 
   addVertex(x, y) {
+    if (this.mode === '1d' && this.legacyMarks.pins.length < this.balance.d2.PURIFY_PIN_MAX) {
+      this.legacyMarks.pins.push({ x, y });
+    }
     this.vertices += 1;
     const pts = Math.round(250 * this.multiplier);
     this.score += pts;
@@ -342,6 +347,12 @@ export class GameEngine {
   damageEye(x, y, onGaugePenalty) {
     if (this.invulnTimer > 0) return false;
     this.ink = Math.max(0, this.ink - 1);
+    if (this.mode === '0d' || this.mode === '1d') {
+      this.legacyMarks.smudges.push({ x, y });
+      if (this.legacyMarks.smudges.length > this.balance.d2.PURIFY_SMUDGE_MAX) {
+        this.legacyMarks.smudges.shift();
+      }
+    }
     this.hitCount += 1;
     this.combo = 0;
     this.comboTimer = 0;
@@ -591,6 +602,11 @@ export class GameEngine {
         generation: this.generation,
         completeness: Math.round(this.completeness),
         palette: 'paper_ink',
+        ...(this.purifiedArtworkFaces.length && {
+          purifiedFaces: this.purifiedArtworkFaces.map(({ id, pos, outline, elementColor }) => ({
+            id, pos: { ...pos }, outline: outline.map(point => [...point]), elementColor, purified: true,
+          })),
+        }),
         frame: frameMap[this.hud._cache.frame] || 'photoshop',
       },
       resources: {
@@ -628,6 +644,7 @@ export class GameEngine {
           closedAtMs: f.closedAtMs,
           pos: f.pos,
           outline: f.outline,
+          ...(f.purified === true && { purified: true }),
         })),
       world: {
         width: this.W,

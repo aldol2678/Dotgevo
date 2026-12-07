@@ -3,9 +3,43 @@ import { PALETTE, getElementHex, formatTime, mulberry32 } from './rng.js';
 const STORAGE_BEST_KEY = 'jeomjeom_best_v110';
 const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
 
+// The source and its archive copy may both refer to the same cleaned patch.
+function archiveFaces(game) {
+  const handoff = game.lastHandoffState;
+  const recorded = game.collectedFaces.length ? game.collectedFaces : handoff?.collectedFaces || [];
+  const faces = new Map(recorded.map(face => [face.id ?? face, face]));
+  const cleaned = game.purifiedArtworkFaces?.length ? game.purifiedArtworkFaces :
+    handoff?.graphics?.purifiedFaces || handoff?.legacy?.purifiedFaces || [];
+  for (const face of cleaned) {
+    const key = face.id ?? face;
+    faces.set(key, { ...face, ...faces.get(key), purified: true });
+  }
+  return Array.from(faces.values());
+}
+
+function drawPurifiedStamp(ctx, face, sx, sy) {
+  if (!Number.isFinite(face.pos?.x) || !Number.isFinite(face.pos?.y)) return;
+  ctx.save();
+  ctx.scale(sx, sy);
+  ctx.translate(face.pos.x, face.pos.y);
+  ctx.strokeStyle = PALETTE.vermilion;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -10);
+  ctx.lineTo(10, 0);
+  ctx.lineTo(0, 10);
+  ctx.lineTo(-10, 0);
+  ctx.closePath();
+  ctx.moveTo(-5, 0);
+  ctx.lineTo(0, 10 / 3);
+  ctx.lineTo(5, -10 / 3);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
  * Renders the completed run's unique Artwork Archive (§3.10, §8.9) onto any target canvas.
- * Guarantees a non-empty artwork even on early game-over (§9.5 fallback).
+ * The paper, frame and signature remain visible even when the run has no marks.
  */
 export function renderArtworkCanvas(game, targetCanvas) {
   const w = targetCanvas.width;
@@ -62,15 +96,14 @@ export function renderArtworkCanvas(game, targetCanvas) {
     });
     ctx.stroke();
     ctx.restore();
-  } else {
-    // Fallback minimum dots (§9.5: never blank)
+  } else if (game.dotPath.length === 1) {
+    const [point] = game.dotPath;
     ctx.save();
-    ctx.fillStyle = PALETTE.ink;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc((360 + i * 240) * sx, (320 + (i % 2) * 80) * sy, 8 * sx, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = PALETTE.pencil;
+    ctx.globalAlpha = 0.32;
+    ctx.beginPath();
+    ctx.arc(point.x * sx, point.y * sy, 1.25 * sx, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -94,19 +127,9 @@ export function renderArtworkCanvas(game, targetCanvas) {
   }
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
-  const faces = game.collectedFaces.length > 0
-    ? game.collectedFaces
-    : [{
-        elementColor: game.selectedColor || 'vermilion',
-        points: [
-          { x: 520, y: 260 },
-          { x: 760, y: 290 },
-          { x: 640, y: 470 },
-        ],
-      }];
-
+  const faces = archiveFaces(game);
   for (const f of faces) {
-    const pts = f.points || [];
+    const pts = f.points?.length >= 3 ? f.points : f.outline?.map(([x, y]) => ({ x, y })) || [];
     if (pts.length < 3) continue;
     const uncolored = f.elementColor === 'none';
     ctx.save();
@@ -139,6 +162,9 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.lineWidth = (uncolored ? 1.6 : 2.2) * sx;
     ctx.stroke();
     ctx.restore();
+  }
+  for (const f of faces) {
+    if (f.purified === true) drawPurifiedStamp(ctx, f, sx, sy);
   }
 
   // Layer 4: 3D origami silhouette
