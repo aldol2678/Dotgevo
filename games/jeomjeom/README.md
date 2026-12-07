@@ -75,3 +75,21 @@ Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`
 - **Uncoloured faces**: a face closed with no drops (`none`) is a pencil outline only — no fill and no shadow on the play screen or the artwork card.
 - **Trail life**: `P2_TRAIL_LIFE` is 7.0s (GDD v1.3.1, was 5.0s); `P2_TRAIL_MAX` stays 2,400px. A ~480px square walked with the keyboard now closes; at 5.0s the tail expired first.
 - **No dev text on screen** (GDD §5.4, §9.1-29): the 3D frame title is `VIEWPORT_3D.BLEND`, the tool prompts read `origami summon` / `watercolor wash` / `warm lamp paper` / the narration line, and the Canvas2D fallback has no watermark or "placeholder" label.
+
+### Gameplay smoke CI
+
+Game changes in pull requests targeting the integration branch or main run a Chromium
+smoke test. It opens the game over HTTP, checks the balance response and moves the
+dot with a real keypress. The QA shortcut starts the normal 2D-to-3D fold with no
+faces. Arrow keys steer onto the first diamond, then F throws one awarded glider.
+A Canvas2D fallback or browser error fails this WebGL check.
+
+Run from the repository root (Python 3.12):
+
+```sh
+python -m pip install playwright==1.62.0
+python -m playwright install --with-deps --only-shell chromium
+python tests/gameplay_smoke.py
+```
+
+For an existing Chromium installation, set `CHROMIUM_PATH` to its executable.
