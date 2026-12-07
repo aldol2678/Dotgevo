@@ -144,6 +144,7 @@ html, body {
 }
 
 #editor-mark {
+  flex: none;
   width: 27px;
   height: 18px;
   pointer-events: none;
@@ -172,6 +173,11 @@ html, body {
 }
 
 @media (max-width: 480px) {
+  #frame-top { padding-inline: 5px; }
+  #frame-top .frame-left, #frame-top .frame-right { gap: 5px; }
+  #frame-top .frame-left, .frame-document { min-width: 0; }
+  #frame-top .frame-center { min-width: 0; padding-inline: 2px; }
+  #frame-filename { overflow: hidden; text-overflow: ellipsis; }
   #editor-mark { width: 21px; height: 14px; }
   .frame-document { gap: 2px; }
   #frame-top::after { height: 2px; }

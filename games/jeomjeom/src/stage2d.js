@@ -1,5 +1,4 @@
 import { LIFT_SECONDS, fitImprint, makeFlap, drawFlap } from './paper-motion.js';
-import { drawClosingStroke, measureFaceOutline } from './editor-marks.js';
 import { findCorners } from './shape.js';
 import {
   PALETTE,
@@ -9,6 +8,7 @@ import {
   getElementHex,
   clamp,
 } from './rng.js';
+import { drawClosingStroke, measureFaceOutline } from './editor-marks.js';
 
 function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
   const rX = bx - ax;

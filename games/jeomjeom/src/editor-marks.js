@@ -82,7 +82,8 @@ function drawSheet(ctx, face, raised) {
 
 // A monochrome, non-interactive title-bar mark. Redrawn only on a frame or first-face change.
 export function drawEditorMark(canvas, frame, face) {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas?.getContext('2d');
+  if (!ctx) return;
   ctx.save();
   ctx.scale(canvas.width / 36, canvas.height / 24);
   ctx.clearRect(0, 0, 36, 24);

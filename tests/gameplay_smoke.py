@@ -106,6 +106,10 @@ class GameplaySmoke(TestCase):
                 self.assertEqual(after["gliders"], pickup["gliders"] - 1)
                 self.assertFalse(after["cue"]["f"])
                 expect(cue).to_be_hidden()
+                # The viewport filename is longest. Its document mark must leave room for the last ink pip.
+                page.set_viewport_size({"width": 320, "height": 740})
+                expect(page.locator("#editor-mark")).to_be_in_viewport(ratio=1)
+                expect(page.locator("#hud-ink .ink-pip").last).to_be_in_viewport(ratio=1)
                 self.assertFalse(errors, errors)
                 print(f"First input moved the dot. WebGL pickup: 0 → {pickup['gliders']} gliders; throw → {after['gliders']}.")
             except Exception:
