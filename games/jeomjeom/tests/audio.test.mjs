@@ -16,13 +16,17 @@ function installFakeAudio(t) {
       this.volume = 1;
       this.playbackRate = 1;
       this.plays = 0;
+      this.paused = true;
       made.push(this);
     }
     addEventListener() {}
     load() {}
-    pause() {}
+    pause() {
+      this.paused = true;
+    }
     play() {
       this.plays += 1;
+      this.paused = false;
       return Promise.resolve();
     }
   }
@@ -96,4 +100,55 @@ test('a muted landing is silent', (t) => {
 
   assert.equal(made.length, 0);
   assert.equal(rollBeats(), 0);
+});
+
+test('a pause holds the line being spoken and resume lets it finish', (t) => {
+  const { audio, made } = makeAudio(t);
+  audio.playNarration('n3');
+  audio.playLand();
+  const [line, land] = made;
+
+  audio.setPaused(true);
+  assert.equal(line.paused, true);
+  assert.equal(land.paused, true);
+
+  audio.setPaused(false);
+  assert.equal(line.paused, false);
+  assert.equal(line.plays, 2, 'the same clip carries on; it is not started over');
+  assert.equal(land.paused, false);
+});
+
+test('a restart from the pause menu drops the old run\'s sounds', (t) => {
+  const { audio, made } = makeAudio(t);
+  audio.playNarration('n3');
+  audio.setPaused(true);
+  audio.setPaused(false, { resume: false });
+
+  assert.equal(made[0].paused, true);
+  assert.equal(made[0].plays, 1);
+  assert.equal(audio._activeClips.size, 0);
+  assert.equal(audio._narrClip, null);
+});
+
+test('resume does not restart a line that mute had already stopped', (t) => {
+  const { audio, made } = makeAudio(t);
+  audio.playNarration('n1');
+  audio.setMuted(true);
+  audio.setMuted(false);
+  audio.setPaused(true);
+  audio.setPaused(false);
+
+  assert.equal(made[0].paused, true);
+  assert.equal(made[0].plays, 1);
+});
+
+test('sounds held by a pause stay silent if the game is muted before resuming', (t) => {
+  const { audio, made } = makeAudio(t);
+  audio.playLand();
+  audio.setPaused(true);
+  audio.setMuted(true);
+  audio.setPaused(false);
+
+  assert.equal(made[0].paused, true);
+  assert.equal(audio._activeClips.size, 0);
 });
