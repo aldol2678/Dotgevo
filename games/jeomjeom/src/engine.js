@@ -16,6 +16,8 @@ import { Stage0D } from './stage0d.js';
 import { makeFaceHistory, readLegacy, recordFace } from './legacy.js';
 import { OPENING_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle } from './paper-motion.js';
 
+const COLOR_NAME = { ink: 'Ink', vermilion: 'Vermilion', cobalt: 'Cobalt', ochre: 'Ochre' };
+
 /**
  * Core Game Engine: fixed 60Hz logic step, Canvas2D render, shared run state,
  * 0D -> 1D -> 2D -> Fold -> 3D -> Result/Archive lifecycle.
@@ -37,9 +39,12 @@ export class GameEngine {
     this.particles = new ParticlePool(balance.common.PARTICLE_CAP);
     this.hud = new HudController(
       balance,
-      (color) => this.selectColor(color),
+      (color) => this.pickColor(color),
       () => this.toggleMute(),
       () => this.triggerBgEasterEgg(),
+      (slot) => {
+        if (this.mode === '3d' && !this.paused && !this.choice.active) this.input.toolPressed = slot;
+      },
     );
 
     this.augmentsEnabled = (balance.common.AUGMENT_ENABLED ?? AUGMENT_ENABLED) &&
@@ -58,17 +63,17 @@ export class GameEngine {
     // Input state
     this.input = {
       up: false, down: false, left: false, right: false,
-      q: false, e: false,
+      // Burst (Space) and the ink action (left click or F): held state plus a one-frame press.
       spaceDown: false, spacePressed: false,
       fDown: false, fPressed: false,
-      shiftPressed: false,
       mouseX: this.W / 2, mouseY: this.H / 2,
-      mouseDown: false, mouseDownTime: 0,
-      mouseClickQuick: false, mousePressed: false,
-      rightDown: false, rightPressed: false,
-      rightDragX: 0, rightDragY: 0,
-      toolPressed: 0, // 5 | 6 | 7 on the frame it was pressed (3D tool slots)
+      mouseDown: false, mousePressed: false,
+      mouseMoved: false, // the pointer moved or clicked this frame: the line aims at it from then on
+      toolPressed: 0, // 1 | 2 | 3 on the frame a 3D tool slot was pressed or clicked
     };
+    // A one-line message that takes over the hint for a moment (an empty colour, a missing cost).
+    this.tip = { text: '', left: 0 };
+    this.wheelAt = -Infinity;
 
     // Performance metrics
     this.fps = 60;
@@ -81,7 +86,7 @@ export class GameEngine {
     // Post-evolution action lock (§5.1): Space/F/click are ignored for a moment after a dimension change,
     // and anything held across the change stays ignored until it is released.
     this.actionLockTimer = 0;
-    this.heldLatch = { space: false, f: false, mouse: false, right: false };
+    this.heldLatch = { space: false, f: false, mouse: false };
 
     // Global visual juice
     this.hitstopTimer = 0;
@@ -129,6 +134,8 @@ export class GameEngine {
     this.seed = seed ?? (Math.floor(Date.now() % 900000) + 100000);
     this.runId = generateRunId();
     this.choice.reset();
+    this.tip = { text: '', left: 0 };
+    this.legend = [];
     this.augmentState = createAugmentState();
     this.augment3D = null;
     this.resultCommitted = false;
@@ -207,7 +214,7 @@ export class GameEngine {
     this.restartReadyAt = 0;
     this.trackLog = [];
     this.actionLockTimer = 0;
-    this.heldLatch = { space: false, f: false, mouse: false, right: false };
+    this.heldLatch = { space: false, f: false, mouse: false };
     this.timeCapUsed = { d0: false, d1: false };
     this.glLost = false;
     this.lastHandoffState = null;
@@ -282,6 +289,41 @@ export class GameEngine {
     if ((this.dropsByColor[colorKey] || 0) <= 0) return false;
     this.selectedColor = colorKey;
     return true;
+  }
+
+  /** Colours are loaded and spent only on the line and the plane. */
+  get colorsInPlay() {
+    return this.mode === '1d' || this.mode === '2d';
+  }
+
+  /** 1–4 or a swatch: load that colour, or say why not when its bottle is empty. */
+  pickColor(colorKey) {
+    if (this.selectColor(colorKey)) return true;
+    if (COLOR_NAME[colorKey] && this.colorsInPlay) {
+      this.hud.shakeSwatch(colorKey);
+      this.showTip(`No ${COLOR_NAME[colorKey]} drops yet`);
+    }
+    return false;
+  }
+
+  /** Scroll or E: step to the next colour that still has drops. Empty bottles are skipped. */
+  cycleColor(step) {
+    if (!this.colorsInPlay) return false;
+    const n = ELEMENT_LIST.length;
+    const at = ELEMENT_LIST.indexOf(this.selectedColor);
+    for (let i = 1; i < n; i++) {
+      const next = ELEMENT_LIST[(((at + step * i) % n) + n) % n];
+      if ((this.dropsByColor[next] || 0) > 0) {
+        this.selectedColor = next;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  showTip(text, seconds = 1.6) {
+    this.tip.text = text;
+    this.tip.left = seconds;
   }
 
   ensureValidSelectedColor() {
@@ -575,21 +617,16 @@ export class GameEngine {
       if (inp.spaceDown) latch.space = true;
       if (inp.fDown) latch.f = true;
       if (inp.mouseDown) latch.mouse = true;
-      if (inp.rightDown) latch.right = true;
       inp.spacePressed = false;
       inp.fPressed = false;
-      inp.shiftPressed = false;
       inp.mousePressed = false;
-      inp.mouseClickQuick = false;
-      inp.rightPressed = false;
       inp.toolPressed = 0;
     }
-    if (!locked && !latch.space && !latch.f && !latch.mouse && !latch.right) return null;
-    const real = { spaceDown: inp.spaceDown, fDown: inp.fDown, mouseDown: inp.mouseDown, rightDown: inp.rightDown };
+    if (!locked && !latch.space && !latch.f && !latch.mouse) return null;
+    const real = { spaceDown: inp.spaceDown, fDown: inp.fDown, mouseDown: inp.mouseDown };
     if (locked || latch.space) inp.spaceDown = false;
     if (locked || latch.f) inp.fDown = false;
     if (locked || latch.mouse) inp.mouseDown = false;
-    if (locked || latch.right) inp.rightDown = false;
     return real;
   }
 
@@ -652,11 +689,10 @@ export class GameEngine {
   captureChoiceInputs() {
     for (const code of this.heldKeys) this.blockedKeys.add(code);
     const i = this.input;
-    i.up = i.down = i.left = i.right = i.q = i.e = false;
+    i.up = i.down = i.left = i.right = false;
     if (i.spaceDown) this.heldLatch.space = true;
     if (i.fDown) this.heldLatch.f = true;
     if (i.mouseDown) this.heldLatch.mouse = true;
-    if (i.rightDown) this.heldLatch.right = true;
     this._clearOneShotInputs();
   }
 
@@ -959,8 +995,6 @@ export class GameEngine {
       if (code === 'KeyS' || code === 'ArrowDown') this.input.down = down;
       if (code === 'KeyA' || code === 'ArrowLeft') this.input.left = down;
       if (code === 'KeyD' || code === 'ArrowRight') this.input.right = down;
-      if (code === 'KeyQ') this.input.q = down;
-      if (code === 'KeyE') this.input.e = down;
       if (code === 'Space') {
         if (down && !this.input.spaceDown) this.input.spacePressed = true;
         this.input.spaceDown = down;
@@ -989,6 +1023,7 @@ export class GameEngine {
         this.choice.suspend(paused || document.hidden || !document.hasFocus());
         this.choice.dialog.classList.toggle('hidden', paused);
       }
+      if (paused) this.hud.setPauseKeys(this._stageHud().keys);
       if (paused) resumeBtn?.focus({ preventScroll: true });
       else if (this.choice.active) this.choice.highlight();
       else this.canvas.focus({ preventScroll: true });
@@ -1047,18 +1082,19 @@ export class GameEngine {
         return;
       }
       if (this.paused) return;
-      if (e.code === 'Digit1') this.selectColor('ink');
-      if (e.code === 'Digit2') this.selectColor('vermilion');
-      if (e.code === 'Digit3') this.selectColor('cobalt');
-      if (e.code === 'Digit4') this.selectColor('ochre');
-      if (!e.repeat && this.mode === '3d') {
-        if (e.code === 'Digit5') this.input.toolPressed = 5;
-        if (e.code === 'Digit6') this.input.toolPressed = 6;
-        if (e.code === 'Digit7') this.input.toolPressed = 7;
+      const digit = Number(/^Digit([1-7])$/.exec(e.code)?.[1] || 0);
+      if (digit && fresh) {
+        if (this.mode === '3d') {
+          // 1/2/3 are the tool slots. 5/6/7 still answer, untaught, for anyone who learned the old keys.
+          const slot = digit <= 3 ? digit : digit >= 5 ? digit - 4 : 0;
+          if (slot) this.input.toolPressed = slot;
+        } else if (digit <= 4 && this.colorsInPlay) {
+          this.pickColor(ELEMENT_LIST[digit - 1]);
+        }
       }
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-        if (!e.repeat) this.input.shiftPressed = true;
-      }
+      if (e.code === 'KeyE' && fresh) this.cycleColor(1);
+      // Shift is the old dash key: it still answers in 0D, untaught.
+      if (/^Shift/.test(e.code) && fresh && this.mode === '0d') this.input.spacePressed = true;
       setKey(e.code, true);
     });
 
@@ -1074,8 +1110,8 @@ export class GameEngine {
       for (const code of this.heldKeys) setKey(code, false);
       this.heldKeys.clear();
       this.blockedKeys.clear();
-      this.input.mouseDown = this.input.rightDown = false;
-      this.heldLatch.mouse = this.heldLatch.right = false;
+      this.input.mouseDown = false;
+      this.heldLatch.mouse = false;
       this._clearOneShotInputs();
       this.choice.suspend(true);
     });
@@ -1107,10 +1143,7 @@ export class GameEngine {
 
     this.canvas.addEventListener('mousemove', (e) => {
       const p = toLogical(e);
-      if (this.input.rightDown) {
-        this.input.rightDragX += p.x - this.input.mouseX;
-        this.input.rightDragY += p.y - this.input.mouseY;
-      }
+      if (Math.hypot(p.x - this.input.mouseX, p.y - this.input.mouseY) > 2) this.input.mouseMoved = true;
       this.input.mouseX = p.x;
       this.input.mouseY = p.y;
     });
@@ -1127,24 +1160,23 @@ export class GameEngine {
       if (e.button === 0) {
         this.input.mouseDown = true;
         this.input.mousePressed = true;
-        this.input.mouseDownTime = performance.now();
-        this.input.mouseClickQuick = true;
-      } else if (e.button === 2) {
-        this.input.rightDown = true;
-        this.input.rightPressed = true;
-        this.input.rightDragX = 0;
-        this.input.rightDragY = 0;
+        this.input.mouseMoved = true;
       }
     });
+
+    // The wheel steps through the loaded colours: one step per notch, however many events a notch sends.
+    this.canvas.addEventListener('wheel', (e) => {
+      if (this.mode === 'ready' || this.mode === 'result') return;
+      e.preventDefault();
+      if (this.paused || this.choice.active || !e.deltaY || e.timeStamp - this.wheelAt < 120) return;
+      this.wheelAt = e.timeStamp;
+      this.cycleColor(Math.sign(e.deltaY));
+    }, { passive: false });
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) {
         this.input.mouseDown = false;
         this.heldLatch.mouse = false;
-      }
-      if (e.button === 2) {
-        this.input.rightDown = false;
-        this.heldLatch.right = false;
       }
     });
 
@@ -1257,6 +1289,9 @@ export class GameEngine {
         handoffPayload: this.handoffPayload,
         particleCount: this.particles.activeCount(),
         toastCount: this.hud.toastCount,
+        legend: (this.legend || []).map(k => ({ keys: k.keys, label: k.label, fresh: !!k.fresh, off: !!k.off })),
+        selectedColor: this.selectedColor,
+        tip: this.tip.left > 0 ? this.tip.text : '',
       }),
       // Test helper to validate 0-resource clearability (§9.1 #13 / §9.4 #6)
       zeroResourcesForTest: () => {
@@ -1385,6 +1420,7 @@ export class GameEngine {
     this.timeMs += dt * 1000;
     this.audio.update(dt);
     this.hud.updateToasts(dt, this.timeMs / 1000);
+    if (this.tip.left > 0) this.tip.left -= dt;
 
     // Hitstop pauses simulation briefly for tactile impact
     if (this.hitstopTimer > 0) {
@@ -1427,22 +1463,29 @@ export class GameEngine {
   _clearOneShotInputs() {
     this.input.spacePressed = false;
     this.input.fPressed = false;
-    this.input.shiftPressed = false;
-    this.input.mouseClickQuick = false;
     this.input.mousePressed = false;
-    this.input.rightPressed = false;
-    this.input.rightDragX = 0;
-    this.input.rightDragY = 0;
+    this.input.mouseMoved = false;
     this.input.toolPressed = 0;
   }
 
+  _stageHud() {
+    if (this.mode === '0d') return this.stage0d.getHudInfo();
+    if (this.mode === '1d' && this.stage1d) return this.stage1d.getHudInfo();
+    if (this.mode === '2d' && this.stage2d) return this.stage2d.getHudInfo();
+    if (this.mode === 'fold') return { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'The paper folds' };
+    if (this.mode === '3d' && this.stage3d) return this.stage3d.getHudInfo();
+    return { gaugeText: '0/0', dimLabel: this.reachedDimension, hint: '' };
+  }
+
+  /** The legend sits over the lower-left of the paper; it fades while the player is under it. */
+  _playerUnderLegend() {
+    const stage = this.mode === '0d' ? this.stage0d : this.mode === '1d' ? this.stage1d : this.mode === '2d' ? this.stage2d : null;
+    return !!stage && stage.y > this.H - 110 && stage.x < this.W * 0.5;
+  }
+
   _syncHud() {
-    let stageInfo = { gaugeText: '0/0', dimLabel: this.reachedDimension, hint: '' };
-    if (this.mode === '0d') stageInfo = this.stage0d.getHudInfo();
-    else if (this.mode === '1d' && this.stage1d) stageInfo = this.stage1d.getHudInfo();
-    else if (this.mode === '2d' && this.stage2d) stageInfo = this.stage2d.getHudInfo();
-    else if (this.mode === 'fold') stageInfo = { gaugeText: 'FOLD', dimLabel: '2D→3D', hint: 'The paper folds' };
-    else if (this.mode === '3d' && this.stage3d) stageInfo = this.stage3d.getHudInfo();
+    const stageInfo = this._stageHud();
+    this.legend = stageInfo.keys || [];
 
     this.hud.sync({
       timeMs: this.timeMs,
@@ -1460,7 +1503,10 @@ export class GameEngine {
       generation: this.generation,
       completeness: this.completeness,
       partsRemaining: this.mode === '3d' && this.stage3d ? this.stage3d.parts.length : this.collectedFaces.length,
-      hint: stageInfo.hint,
+      hint: this.tip.left > 0 ? this.tip.text : stageInfo.hint,
+      keys: this.legend,
+      keysLocked: this.actionLockTimer > 0,
+      keysDim: this._playerUnderLegend(),
       promptText: stageInfo.promptText,
       promptProgress: stageInfo.promptProgress,
       tools: stageInfo.tools,

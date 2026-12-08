@@ -20,7 +20,11 @@
 
       <div id="opening-caption">
         <h1 id="opening-title"><span class="opening-wordmark">DOTGEVO</span> <span class="opening-tagline">FROM DOT TO DIMENSION</span></h1>
-        <button type="button" id="title-start">Click or press WASD to start · Collect drops and close loops</button>
+        <button type="button" id="title-start">
+          <span class="title-path">Dot → Line → Plane → Solid</span>
+          <span class="title-keys"><kbd>WASD</kbd> Move <i>·</i> <kbd>Space</kbd> Burst <i>·</i> <kbd>Click</kbd>/<kbd>F</kbd> Ink</span>
+          <span class="title-go">Click or press WASD to start · New moves unlock as you evolve</span>
+        </button>
       </div>
 
       <!-- Hybrid Art Program DOM Overlay Frame (§2.6) -->
@@ -86,6 +90,7 @@
             <span id="hud-dim-label">0D · Dot</span>
             <span id="hud-key-cue"><kbd id="hud-key-cue-key">F</kbd><span id="hud-key-cue-label"></span></span>
           </div>
+          <div id="hud-keys" class="hud-only" role="list" aria-label="Controls"></div>
           <div class="bottom-center hud-only">
             <div id="hud-palette">
               <button type="button" class="swatch" data-color="ink" data-label="Ink Black" aria-label="Ink Black, 0 drops" aria-pressed="false">
@@ -109,9 +114,9 @@
             </div>
             <div id="hud-shape-badge">△</div>
             <div id="hud-ai-tools">
-              <div class="ai-tool" data-tool="generate" title="5 · Generate — Spend 1 part to summon a paper crane"><span class="ai-cd"></span><span class="ai-key">5</span><span class="ai-name">Generate</span></div>
-              <div class="ai-tool" data-tool="texture" title="6 · Texture — Repaint the floor. The first two uses can each raise a step."><span class="ai-cd"></span><span class="ai-key">6</span><span class="ai-name">Texture</span></div>
-              <div class="ai-tool" data-tool="voice" title="7 · Sound Wave — Stun nearby enemies"><span class="ai-cd"></span><span class="ai-key">7</span><span class="ai-name">Sound Wave</span></div>
+              <button type="button" class="ai-tool" data-tool="generate" title="1 · Generate — Spend 1 part to summon a paper crane"><span class="ai-cd"></span><span class="ai-key">1</span><span class="ai-name">Generate</span></button>
+              <button type="button" class="ai-tool" data-tool="texture" title="2 · Texture — Repaint the floor. The first two uses can each raise a step."><span class="ai-cd"></span><span class="ai-key">2</span><span class="ai-name">Texture</span></button>
+              <button type="button" class="ai-tool" data-tool="voice" title="3 · Sound Wave — Stun nearby enemies"><span class="ai-cd"></span><span class="ai-key">3</span><span class="ai-name">Sound Wave</span></button>
             </div>
             <div id="hud-prompt-bar"><span id="hud-prompt-fill"></span><span id="hud-prompt-text"></span><span id="hud-parts-wrap">◆<span id="hud-parts-cnt">0</span></span></div>
           </div>
@@ -127,7 +132,7 @@
         <section class="augment-panel">
           <h2 id="augment-title"></h2>
           <div id="augment-cards"></div>
-          <p id="augment-help">← → to browse · Enter or tap to choose <span id="augment-countdown"></span></p>
+          <p id="augment-help">← → or A D to browse · Space, Enter or click to choose <span id="augment-countdown"></span></p>
         </section>
       </div>
 
@@ -141,6 +146,7 @@
       <div id="pause-overlay" class="hidden" role="dialog" aria-labelledby="pause-title">
         <div class="pause-card">
           <div class="pause-title" id="pause-title">Paused</div>
+          <div id="pause-keys" aria-label="Controls in this dimension"></div>
           <div class="pause-sub">Esc or P to resume · R to restart</div>
           <div class="pause-actions"><button id="btn-resume" type="button">Resume</button><button id="btn-pause-restart" type="button">Restart</button></div>
         </div>

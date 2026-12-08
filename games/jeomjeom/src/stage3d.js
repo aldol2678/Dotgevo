@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PALETTE, clamp } from './rng.js';
 import { AUGMENT } from './augments.js';
+import { KEY, legendKey, drawKeyTag } from './keys.js';
 import { LegacySupport } from './legacy-support.js';
 import { LegacySupportView, LEGACY_PAPER_HEX } from './legacy-support3d.js';
 import { FoldParts } from './fold-parts.js';
@@ -28,11 +29,11 @@ import { buildDeskSketch, buildDeskProps } from './desk3d.js';
  *    The last 2D frame is the paper texture; nothing is cut or faded.
  *  - The right third of the sheet folds into a cliff + plateau. The vermilion dot you touched in 2D
  *    turns out to hover above the paper, and the pop-up flings you back down to the floor.
- *  - Parts come only from the faces closed in 2D: shield (auto guard), glider (F), block (Space in mid-air).
+ *  - Parts come only from the faces closed in 2D: shield (auto guard), glider (click or F), block (Space in mid-air).
  *    Fixed vermilion diamonds appear one after another; each gives +2 gliders and folds one stair out of
  *    the paper (three up the cliff, three up the tower under the dot), so the stage is clearable with
  *    zero inherited parts and no kills.
- *  - Tool slots 5/6/7 play back pre-made effects (summon / retexture / voice wave); no network calls.
+ *  - Tool slots 1/2/3 play back pre-made effects (summon / retexture / voice wave); no network calls.
  *  - Reports through `JeomJeom.complete3D()`; `{ ok:false, reason:"ink" }` when ink runs out.
  */
 
@@ -777,6 +778,8 @@ export class Stage3D {
     this.gliders = [];
     this.shields = [];
     this.blocks = [];
+    this.airBlocks = 0;
+    this.toolUses = 0;
     this.fireCd = 0;
     this.shieldFlash = 0;
     this.tool = null;
@@ -1192,8 +1195,8 @@ export class Stage3D {
         this.deskProps.scale.y = 1;
         for (const f of this.faceLifts) f.mesh.visible = false;
         const now = this.game.timeMs / 1000;
-        this.game.hud.queueToast('parts3d', 'Parts ready · F Throw glider · Space in midair to place a block · Shields block hits automatically', now, this.game.audio);
-        this.game.hud.queueToast('aitools', 'AI tools — 5 Generate · 6 Texture · 7 Sound Wave', now, this.game.audio);
+        this.game.hud.queueToast('parts3d', 'Parts ready · Click or F throws a glider · Space in midair places a block · Shields block hits by themselves', now, this.game.audio);
+        this.game.hud.queueToast('aitools', 'AI tools — 1 Generate · 2 Texture · 3 Sound Wave', now, this.game.audio);
       }
       this._syncVisuals(dt);
       return;
@@ -1218,7 +1221,7 @@ export class Stage3D {
     for (let i = 0; i < 3; i++) if (this.toolCd[i] > 0) this.toolCd[i] = Math.max(0, this.toolCd[i] - dt);
 
     this._updatePlayer(dt, input);
-    if (input.fPressed) this._throwGlider();
+    if (input.fPressed || input.mousePressed) this._throwGlider();
     if (input.toolPressed) this._startTool(input.toolPressed);
     this._updateTool(dt);
     this._updateBlocks(dt);
@@ -1308,8 +1311,9 @@ export class Stage3D {
         p.onGround = false;
         p.coyote = 0;
         this.game.audio.playDash();
-      } else if (this.blocks.length > 0 && p.y - g > 0.25) {
+      } else if (this.canAirBlock) {
         this._popBlock();
+        this.airBlocks++;
       }
     }
     if (!p.onGround) {
@@ -1336,6 +1340,13 @@ export class Stage3D {
     }
     p.rollX += (p.vz * dt) / 0.36;
     p.rollZ -= (p.vx * dt) / 0.36;
+  }
+
+  /** Midair with a block in hand: Space places it underfoot instead of jumping. */
+  get canAirBlock() {
+    const p = this.player;
+    return this.phase === 'play' && !p.onGround && p.coyote <= 0 && this.blocks.length > 0 &&
+      p.y - this._groundAt(p.x, p.z) > 0.25 && this.blockPool.some(bl => bl.life <= 0);
   }
 
   _popBlock() {
@@ -1772,46 +1783,9 @@ export class Stage3D {
     return this.phase === 'play' && this.cue.f === 'on' && this.gliders.length > 0;
   }
 
-  /** A small paper tag with an optional key cap, centred on (cx, cy) in logical screen px. */
-  _drawTag(ctx, cx, cy, key, text, alpha) {
-    ctx.save();
-    ctx.globalAlpha = clamp(alpha, 0, 1);
-    ctx.textBaseline = 'middle';
-    ctx.font = '700 14px ui-monospace, monospace';
-    const keyW = key ? Math.max(24, ctx.measureText(key).width + 14) : 0;
-    ctx.font = '700 14px system-ui, sans-serif';
-    const textW = ctx.measureText(text).width;
-    const w = 10 + keyW + (key ? 8 : 0) + textW + 12;
-    const h = 30;
-    const x = clamp(cx - w / 2, 8, this.W - w - 8);
-    const y = clamp(cy - h / 2, 8, this.H - h - 40);
-    ctx.fillStyle = 'rgba(26, 26, 26, 0.22)';
-    ctx.fillRect(x + 2, y + 3, w, h);
-    ctx.fillStyle = PALETTE.paper;
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x, y, w, h);
-    let tx = x + 10;
-    if (key) {
-      // The key cap dips on a beat, like a key being pressed.
-      const down = (this.t * 1.6) % 1 > 0.72;
-      const ky = y + 4 + (down ? 2 : 0);
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(tx, ky + 2, keyW, 22 - (down ? 2 : 0));
-      ctx.fillStyle = down ? PALETTE.vermilion : PALETTE.paper;
-      ctx.fillRect(tx + 1.5, ky + 1.5, keyW - 3, 17);
-      ctx.fillStyle = down ? PALETTE.paper : PALETTE.ink;
-      ctx.font = '700 13px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(key, tx + keyW / 2, ky + 10.5);
-      tx += keyW + 8;
-    }
-    ctx.fillStyle = PALETTE.ink;
-    ctx.font = '700 14px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(text, tx, y + h / 2 + 1);
-    ctx.restore();
+  /** A small paper tag with optional key caps, centred on (cx, cy) in logical screen px. */
+  _drawTag(ctx, cx, cy, keys, text, alpha) {
+    drawKeyTag(ctx, cx, cy, keys, text, alpha, this.t, this.W, this.H);
   }
 
   /**
@@ -1885,14 +1859,38 @@ export class Stage3D {
     if (this.cue.jumpK > 0.01 && this.jumpTagAt) {
       const j = this.jumpTagAt;
       const s = this.toScreen(j.x, j.y, j.z);
-      this._drawTag(ctx, s.x, s.y, 'Space', 'Jump', this.cue.jumpK);
+      this._drawTag(ctx, s.x, s.y, KEY.burst, 'Jump', this.cue.jumpK);
+    }
+
+    // Midair with a block in hand: the outline of where it would unfold, under the cube.
+    if (this.canAirBlock) {
+      const size = this.b.P3_BLOCK_SIZE / 2;
+      const top = clamp(p.y, 0.3, 3.2);
+      const corners = [[-size, -size], [size, -size], [size, size], [-size, size]]
+        .map(([dx, dz]) => this.toScreen(p.x + dx, top, p.z + dz));
+      ctx.save();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.fillStyle = 'rgba(244, 239, 228, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.lineDashOffset = -t * 24;
+      ctx.beginPath();
+      corners.forEach((c, i) => (i ? ctx.lineTo(c.x, c.y) : ctx.moveTo(c.x, c.y)));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      if (this.airBlocks === 0) {
+        const s = this.toScreen(p.x, p.y + 1.1, p.z);
+        this._drawTag(ctx, s.x, s.y, KEY.burst, 'Air block', 1);
+      }
     }
   }
 
-  // ---------------------------------------------------------------- tool slots 5 / 6 / 7
+  // ---------------------------------------------------------------- tool slots 1 / 2 / 3
 
-  _startTool(key) {
-    const idx = key - 5;
+  _startTool(slot) {
+    const idx = slot - 1;
     if (idx < 0 || idx > 2 || this.tool || this.toolCd[idx] > 0) return;
     let text = '';
     let part = null;
@@ -1912,6 +1910,7 @@ export class Stage3D {
     } else {
       text = 'Once folded, paper never lies flat again.';
     }
+    this.toolUses++;
     this.tool = { idx, t: 0, typing: this.b.AI_UI_TYPING_S, progress: this.b.AI_UI_PROGRESS_S[idx], text, part };
     this.game.audio.playToast();
   }
@@ -2122,7 +2121,8 @@ export class Stage3D {
     return {
       gaugeText: `Gliders ${this.gliders.length} · Shields ${this.shields.length} · Blocks ${this.blocks.length}`,
       dimLabel: `3D · Steps ${this.stepsUp}/${this.steps.length}`,
-      hint: 'WASD Move · Space Jump · F Throw glider',
+      hint: this.stepsUp < this.steps.length ? 'Unfold diamonds to raise the steps' : 'Climb to the vermilion dot',
+      keys: this._legend(),
       keyCue: this.fCueOn ? { key: 'F', label: 'Throw glider' } : null,
       promptText,
       promptProgress,
@@ -2132,6 +2132,18 @@ export class Stage3D {
         locked: this.phase !== 'play',
       })),
     };
+  }
+
+  /** Only what the cube can do right now: Space reads "Air block" while that is what it would do. */
+  _legend() {
+    const keys = [legendKey(KEY.move, 'Move')];
+    if (this.phase !== 'play') return keys;
+    keys.push(this.canAirBlock
+      ? legendKey(KEY.burst, 'Air block', { fresh: this.airBlocks === 0 })
+      : legendKey(KEY.burst, 'Jump'));
+    if (this.gliders.length > 0) keys.push(legendKey(KEY.ink, 'Throw glider'));
+    keys.push(legendKey(KEY.tools, 'AI tools', { fresh: this.toolUses === 0 }));
+    return keys;
   }
 
   getDebug() {
@@ -2150,6 +2162,9 @@ export class Stage3D {
       gliders: this.gliders.length,
       shields: this.shields.length,
       blocks: this.blocks.length,
+      airBlocks: this.airBlocks,
+      toolUses: this.toolUses,
+      canAirBlock: this.canAirBlock,
       stepsUp: this.stepsUp,
       diamondsTaken: this.diamondsTaken,
       enemiesAlive: this.enemies.filter((e) => e.alive).length,
