@@ -1,4 +1,5 @@
 import { PALETTE, pickDropColor, drawDropShape, getElementHex, clamp } from './rng.js';
+import { KEY, legendKey, drawKeyTag } from './keys.js';
 
 export class Stage0D {
   constructor(game) {
@@ -23,6 +24,7 @@ export class Stage0D {
     // Dash state
     this.dashUses = 0;
     this.pullUses = 0;
+    this.movedS = 0;
     this.dashTimer = 0;
     this.dashCd = 0;
     this.dashDirX = 1;
@@ -67,6 +69,7 @@ export class Stage0D {
     this.lastProgressAt = 0;
     this.dashUses = 0;
     this.pullUses = 0;
+    this.movedS = 0;
     this.dashTimer = 0;
     this.dashCd = 0;
     this.afterimages = [];
@@ -236,11 +239,11 @@ export class Stage0D {
       iy /= l;
       this.facingX = ix;
       this.facingY = iy;
+      this.movedS += dt;
     }
 
-    // Stage 2: Dash (Shift or short Left Click)
-    if (this.stage >= 2 && this.dashCd <= 0 && this.dashTimer <= 0 &&
-        (input.shiftPressed || input.mouseClickQuick)) {
+    // Stage 2: Dash (Space). A click never dashes, so holding it for the magnet cannot fire both.
+    if (this.stage >= 2 && this.dashCd <= 0 && this.dashTimer <= 0 && input.spacePressed) {
       this.dashUses++;
       if (this.game.dashMarks) {
         this.game.dashMarks.push({ x: this.x, y: this.y });
@@ -262,11 +265,11 @@ export class Stage0D {
       this.game.eyeExprTimer = 0.2;
     }
 
-    // Stage 3: Magnet Wave (Space hold or Left Click hold 0.5s -> 1.2s active)
+    // Stage 3: Magnet Wave (hold the ink action, left click or F, 0.5s -> 1.2s active)
     if (this.stage >= 3) {
       if (this.magnetActive > 0) {
         this.magnetActive = Math.max(0, this.magnetActive - dt);
-      } else if (this.magnetCd <= 0 && (input.spaceDown || input.mouseDown)) {
+      } else if (this.magnetCd <= 0 && (input.mouseDown || input.fDown)) {
         this.magnetCharge += dt;
         this.game.eyeExpression = 'charge';
         this.game.eyeExprTimer = 0.1;
@@ -424,14 +427,14 @@ export class Stage0D {
       this.stage = 2;
       this.stageFloor = this.b.P0_EVOLVE_2;
       this.game.triggerEvolution('D4', 'DOTGEVO_01', this.x, this.y);
-      this.game.hud.queueToast('dash', 'Press Shift to dash', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('dash', 'Dash · Space', this.game.timeMs / 1000, this.game.audio);
       this._spawnLineWave();
     } else if (this.stage === 2 && this.gauge >= this.b.P0_EVOLVE_3) {
       this.stage = 3;
       this.stageFloor = this.b.P0_EVOLVE_3;
       this.game.traits.add('magnet');
       this.game.triggerEvolution('E4', 'DOTGEVO_02', this.x, this.y);
-      this.game.hud.queueToast('magnet', 'Hold Space to draw in drops', this.game.timeMs / 1000, this.game.audio);
+      this.game.hud.queueToast('magnet', 'Magnet · Hold Click or F', this.game.timeMs / 1000, this.game.audio);
       this._spawnWideWave();
     } else if (this.gauge >= this.b.P0_EVOLVE_1D) {
       this._complete0D();
@@ -552,19 +555,30 @@ export class Stage0D {
         ? this.b.P0_EVOLVE_3
         : this.b.P0_EVOLVE_1D;
     const stageNames = ['', '0D · Dot', '0D · Afterimage', '0D · Magnet'];
-    let hint = 'Move with WASD or arrows to collect drops';
+    // The hint names the goal; the keys live in the legend and on the tag over the dot.
+    let hint = 'Collect ink drops to grow';
     if (this.elapsed - this.lastProgressAt > 16) {
-      hint = 'Collect the drops';
-    } else if (this.stage === 2) {
-      hint = 'Shift or click to dash';
+      hint = 'Move with WASD into the ink drops';
     } else if (this.stage === 3) {
-      hint = 'Hold Space to draw in drops';
+      hint = 'Collect drops to become a line';
     }
+    const keys = [legendKey(KEY.move, 'Move', { fresh: this.movedS < 0.4 })];
+    if (this.stage >= 2) keys.push(legendKey(KEY.burst, 'Dash', { fresh: this.dashUses === 0 }));
+    if (this.stage >= 3) keys.push(legendKey(KEY.ink, 'Hold: Magnet', { fresh: this.pullUses === 0 }));
     return {
       gaugeText: `${Math.floor(this.gauge)}/${nextGoal}`,
       dimLabel: stageNames[this.stage],
       hint,
+      keys,
     };
+  }
+
+  /** The newest move the player has not tried yet, as a tag riding over the dot. */
+  _freshTag() {
+    if (this.stage >= 3 && this.pullUses === 0) return { keys: KEY.ink, text: 'Hold to pull drops in' };
+    if (this.stage >= 2 && this.dashUses === 0) return { keys: KEY.burst, text: 'Dash' };
+    if (this.movedS < 0.4 && this.elapsed > 1.2) return { keys: KEY.move, text: 'Move' };
+    return null;
   }
 
   renderReady(ctx) {
@@ -800,6 +814,12 @@ export class Stage0D {
       ctx.beginPath();
       ctx.arc(this.x, this.y, 2.2 + shrinkT * 2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    const tag = showEye && !this.done && this._freshTag();
+    if (tag) {
+      const above = this.y > 90;
+      drawKeyTag(ctx, this.x, this.y + (above ? -42 : 46), tag.keys, tag.text, 0.95, this.elapsed, this.W, this.H);
     }
   }
 

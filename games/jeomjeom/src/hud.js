@@ -6,7 +6,7 @@ import { drawEditorMark } from './editor-marks.js';
  * Dirty-checks DOM values to avoid unnecessary layout/reflow.
  */
 export class HudController {
-  constructor(balance, onSelectColor, onToggleMute, onToggleBgEasterEgg) {
+  constructor(balance, onSelectColor, onToggleMute, onToggleBgEasterEgg, onTool) {
     this.balance = balance;
     this.app = document.getElementById('app');
     this.shell = document.getElementById('stage-shell');
@@ -37,6 +37,8 @@ export class HudController {
     this.elKeyCueKey = document.getElementById('hud-key-cue-key');
     this.elKeyCueLabel = document.getElementById('hud-key-cue-label');
     this.elAiTools = Array.from(document.querySelectorAll('#hud-ai-tools .ai-tool'));
+    this.elKeys = document.getElementById('hud-keys');
+    this.elPauseKeys = document.getElementById('pause-keys');
     this.elToast = document.getElementById('unlock-toast');
     this.elMuteBtn = document.getElementById('mute-btn');
     this.elToolSlots = Array.from(document.querySelectorAll('#frame-left-bar .tool-slot'));
@@ -65,13 +67,12 @@ export class HudController {
       });
     });
 
-    // Decorative left toolbar jiggle (§2.6)
-    this.elToolSlots.forEach((slot) => {
-      slot.addEventListener('click', (e) => {
+    // 3D tool slots are buttons: a click is the same press as 1 / 2 / 3.
+    this.elAiTools.forEach((tool, i) => {
+      tool.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.shell.classList.remove('jiggle');
-        void this.shell.offsetWidth;
-        this.shell.classList.add('jiggle');
+        if (onTool) onTool(i + 1);
+        if (e.detail > 0) this.shell.querySelector('#game-canvas')?.focus({ preventScroll: true });
       });
     });
 
@@ -127,6 +128,39 @@ export class HudController {
       this.elFilename.textContent = filename;
       this._cache.filename = filename;
     }
+  }
+
+  /** An empty bottle was asked for: its swatch shakes its head. */
+  shakeSwatch(colorKey) {
+    const sw = this.elSwatches[ELEMENT_LIST.indexOf(colorKey)];
+    if (!sw) return;
+    sw.classList.remove('refuse');
+    void sw.offsetWidth;
+    sw.classList.add('refuse');
+  }
+
+  /** Key legend chips: only what the player can do right now, in the words of this dimension. */
+  _renderKeys(el, keys) {
+    el.replaceChildren(...keys.map((k) => {
+      const chip = document.createElement('span');
+      chip.className = `key-chip${k.fresh ? ' new' : ''}${k.off ? ' off' : ''}`;
+      k.keys.forEach((cap, i) => {
+        if (i) chip.append('/');
+        const kbd = document.createElement('kbd');
+        kbd.textContent = cap;
+        chip.append(kbd);
+      });
+      const label = document.createElement('span');
+      label.className = 'key-label';
+      label.textContent = k.label;
+      chip.append(label);
+      return chip;
+    }));
+  }
+
+  /** The pause menu lists the same keys, without the first-use highlight. */
+  setPauseKeys(keys) {
+    if (this.elPauseKeys) this._renderKeys(this.elPauseKeys, (keys || []).map(k => ({ ...k, fresh: false, off: false })));
   }
 
   pulseGauge() {
@@ -303,6 +337,20 @@ export class HudController {
       this._cache.parts = state.partsRemaining;
     }
 
+    const keys = state.keys || [];
+    const keySig = keys.map(k => `${k.keys.join('+')}|${k.label}|${+k.fresh}${+k.off}`).join(';');
+    if (this._cache.keys !== keySig && this.elKeys) {
+      this._cache.keys = keySig;
+      this._renderKeys(this.elKeys, keys);
+    }
+    const keyState = `${+!!state.keysLocked}${+!!state.keysDim}${+!!state.keyCue}`;
+    if (this._cache.keyState !== keyState && this.elKeys) {
+      this._cache.keyState = keyState;
+      this.elKeys.classList.toggle('locked', !!state.keysLocked);
+      this.elKeys.classList.toggle('dim', !!state.keysDim);
+      this.elKeys.classList.toggle('raised', !!state.keyCue);
+    }
+
     const hint = state.hint || '';
     if (this._cache.hint !== hint) {
       this.elHint.textContent = hint;
@@ -310,7 +358,7 @@ export class HudController {
       this._cache.hint = hint;
     }
 
-    // 3D prompt bar + tool slots 5/6/7 (§2.7)
+    // 3D prompt bar + tool slots 1/2/3 (§2.7)
     const promptText = state.promptText || '';
     if (this._cache.promptText !== promptText) {
       this.elPromptText.textContent = promptText;
@@ -343,6 +391,7 @@ export class HudController {
         el.classList.toggle('busy', tool.busy);
         el.classList.toggle('cooling', cd > 0);
         el.classList.toggle('locked', tool.locked);
+        el.setAttribute('aria-disabled', String(tool.locked || tool.busy || cd > 0));
         el.querySelector('.ai-cd').style.height = `${cd}%`;
       });
     }

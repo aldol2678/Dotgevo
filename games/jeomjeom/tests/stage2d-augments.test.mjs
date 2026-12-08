@@ -31,9 +31,10 @@ function makeStage(cards = [], style = 'ward', enabled = true) {
     recordFirstDirectFace() { this.direct++; },
     damageEye(_x, _y, onHit) { onHit(); },
     spendQuills(amount) { this.quills -= amount; return true; },
+    addDropToInventory: noop, tips: [], showTip(text) { this.tips.push(text); },
     addCombo: noop, addQuills: noop, addEnemyScore: noop, addVertex: noop, triggerEvolution: noop,
     particles: { burst: noop, floatText: noop, ring: noop },
-    audio: { playLunge: noop, playRollBeat: noop, playFaceClose: noop },
+    audio: { playCut: noop, playLunge: noop, playRollBeat: noop, playFaceClose: noop },
     hud: { setFrame: noop, queueToast: noop },
   };
   const stage = new Stage2D(game);
@@ -58,8 +59,9 @@ test('Echo Line modifies the style-specific lunge; Velocity boosts rolling witho
       [[], 320, base], [['velocity'], 345.6, base], [['double_stroke'], 320, Math.min(924, base * 1.1)],
     ]) {
       const { game, stage } = makeStage(cards, style);
-      stage.update(dt, { right: true });
-      approx(stage.vx, speed);
+      stage.update(dt, { right: true, spacePressed: true });
+      approx(stage.vx, speed); // the lunge is not unlocked before the first face
+      game.facesTotal = 1;
       stage.update(dt, { right: true, spacePressed: true });
       approx(stage.vx, lungeSpeed);
       assert.equal(stage.lungePierceLeft, cap);
@@ -75,16 +77,75 @@ test('Spike blocks the ward; defensive legacy extends it and mitigates hits; leg
   ]) {
     const { game, stage } = makeStage([], style, enabled);
     game.selectedColor = 'cobalt';
-    stage.update(dt, { q: true });
-    assert.equal(stage.ward?.absorbLeft ?? 0, absorb);
+    // No shot nearby: the ward stays down and nothing is spent.
+    stage.update(dt, {});
+    assert.equal(stage.ward, null);
+    assert.equal(game.quills, 4);
+    // A shot inside its reach raises it by itself, and it soaks that shot up on the same tick.
+    stage.bullets.push({ x: stage.x + 40, y: stage.y, vx: 0, vy: 0, life: 1, r: 2 });
+    stage.update(dt, {});
+    assert.equal(stage.ward?.absorbLeft ?? 0, life ? absorb - 1 : 0);
     if (life) approx(stage.ward.life, life - dt);
     assert.equal(game.quills, life ? 3 : 4);
+    assert.equal(stage.bullets.length, life ? 0 : 1);
+    // It does not raise a second one while the first stands.
+    stage.bullets.push({ x: stage.x + 30, y: stage.y, vx: 0, vy: 0, life: 1, r: 2 });
+    stage.update(dt, {});
+    assert.equal(game.quills, life ? 3 : 4);
+    stage.bullets.length = 0;
     stage.ward = null;
     game.completeness = 40;
     stage.bullets.push({ x: stage.x, y: stage.y, vx: 0, vy: 0, life: 1, r: 2 });
     stage._updateBullets(dt);
     assert.equal(game.completeness, 40 + loss);
   }
+});
+
+test('2D moves unlock one at a time: roll, then the lunge, then the slash on click or F', () => {
+  const { game, stage } = makeStage();
+  const labels = () => stage.getHudInfo().keys.map(k => `${k.keys.join('/')} ${k.label}${k.fresh ? '*' : ''}${k.off ? ' (off)' : ''}`);
+  stage.update(dt, { spacePressed: true, fPressed: true, mousePressed: true, mouseX: 0, mouseY: 0 });
+  assert.deepEqual(labels(), ['WASD Roll']);
+  assert.deepEqual([stage.lunges, stage.slashUses, game.quills], [0, 0, 4]);
+
+  // The lunge arrives with the first face, or by itself after P2_LUNGE_UNLOCK_S.
+  const late = makeStage().stage;
+  late.elapsed = balance.d2.P2_LUNGE_UNLOCK_S;
+  late.update(dt, {});
+  assert.equal(late.lungeUnlocked, true);
+  game.facesTotal = 1;
+  stage.update(dt, {});
+  assert.deepEqual(labels(), ['WASD Roll', 'Space Lunge*']);
+  // A click is not a lunge any more, and it is not a slash yet.
+  stage.update(dt, { mousePressed: true, mouseX: 0, mouseY: 0 });
+  assert.deepEqual([stage.lunges, stage.slashUses, stage.lungeTimer], [0, 0, 0]);
+  stage.update(dt, { spacePressed: true });
+  assert.equal(stage.lunges, 1);
+
+  // The slash arrives with the second face. A click slashes towards the pointer, F the way the triangle faces.
+  game.facesTotal = balance.d2.P2_SLASH_UNLOCK_FACES;
+  stage.update(dt, {});
+  assert.deepEqual(labels(), ['WASD Roll', 'Space Lunge', 'Click/F Slash ╱2*']);
+  stage.lungeTimer = 0;
+  stage.update(dt, { mousePressed: true, mouseX: stage.x, mouseY: stage.y - 200 });
+  assert.equal(stage.slashUses, 1);
+  assert.equal(game.quills, 2);
+  const up = stage.slashes[0];
+  assert.ok(Math.abs(up.x2 - up.x1) < 1e-6 && up.y2 < up.y1);
+  stage.slashCd = 0;
+  stage.facingX = -1; stage.facingY = 0;
+  stage.update(dt, { fPressed: true });
+  assert.equal(game.quills, 0);
+  assert.ok(stage.slashes[1].x2 < stage.slashes[1].x1);
+  // Out of fragments: the legend greys the slash and one tip says what it costs.
+  stage.slashCd = 0;
+  stage.update(dt, { fPressed: true });
+  stage.update(dt, { fPressed: true });
+  assert.deepEqual(labels(), ['WASD Roll', 'Space Lunge', 'Click/F Slash ╱2 (off)']);
+  assert.deepEqual(game.tips, ['Slash needs 2 line fragments ╱']);
+  assert.equal(stage.slashUses, 2);
+  // The far-close and its input are gone.
+  assert.equal(stage._tryFarClose, undefined);
 });
 
 test('Long Memory keeps points between 7 and 8 seconds but still trims to the same 2400 px cap', () => {

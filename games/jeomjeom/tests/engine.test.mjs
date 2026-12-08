@@ -158,3 +158,34 @@ test('a delayed public handoff cannot reopen a result or credit the 3D bonus twi
   assert.equal(fake.score, settledScore);
   assert.deepEqual(showResultCalls, [true]);
 });
+
+test('colour keys: 1–4 pick only a loaded colour, Scroll/E steps over empty bottles, and only on the line and plane', () => {
+  const shaken = [];
+  const fake = Object.create(GameEngine.prototype);
+  Object.assign(fake, {
+    mode: '1d', selectedColor: 'ink', tip: { text: '', left: 0 },
+    dropsByColor: { ink: 2, vermilion: 0, cobalt: 3, ochre: 0 },
+    hud: { shakeSwatch: (c) => shaken.push(c) },
+  });
+  assert.equal(fake.cycleColor(1), true);
+  assert.equal(fake.selectedColor, 'cobalt');
+  assert.equal(fake.cycleColor(1), true);
+  assert.equal(fake.selectedColor, 'ink');
+  assert.equal(fake.cycleColor(-1), true);
+  assert.equal(fake.selectedColor, 'cobalt');
+  fake.dropsByColor.ink = 0;
+  assert.equal(fake.cycleColor(1), false); // nothing else is loaded
+  assert.equal(fake.selectedColor, 'cobalt');
+
+  assert.equal(fake.pickColor('ochre'), false);
+  assert.deepEqual(shaken, ['ochre']);
+  assert.equal(fake.tip.text, 'No Ochre drops yet');
+  assert.equal(fake.selectedColor, 'cobalt');
+  fake.dropsByColor.ochre = 1;
+  assert.equal(fake.pickColor('ochre'), true);
+  assert.equal(fake.selectedColor, 'ochre');
+
+  fake.mode = '3d';
+  assert.equal(fake.cycleColor(1), false);
+  assert.equal(fake.selectedColor, 'ochre');
+});

@@ -1,5 +1,6 @@
 import { PALETTE, getElementHex, clamp } from './rng.js';
 import { validLegacy } from './legacy.js';
+import { KEY, legendKey } from './keys.js';
 
 /**
  * 3D Placeholder Scene (§9.5: Rotating Cube + Vermilion Dot).
@@ -7,7 +8,7 @@ import { validLegacy } from './legacy.js';
  * zero external CDN/WebGL issues and steady 60fps.
  * Honors the §7.2-§7.3 handoff contract:
  *  - Accepts jeomjeom.handoff/v1 snapshot
- *  - Keyboard-only completable (WASD/Arrows + optional Space/F dart throw)
+ *  - Keyboard-only completable (WASD/Arrows + optional click/F dart throw)
  *  - Completable even with 0 inherited parts (plus 3 floor diamonds for +2 parts)
  */
 export class Stage3DPlaceholder {
@@ -129,8 +130,8 @@ export class Stage3DPlaceholder {
       this.rotX += iz * dt * 2.4;
     }
 
-    // Space / F throws an inherited colored origami paper dart toward the Vermilion Dot (optional!)
-    if ((input.spacePressed || input.fPressed) && this.throwCd <= 0 && this.parts.length > 0) {
+    // The ink action (click or F) throws an inherited paper dart toward the Vermilion Dot (optional!)
+    if ((input.fPressed || input.mousePressed) && this.throwCd <= 0 && this.parts.length > 0) {
       const part = this.parts.shift();
       this.throwCd = 0.35;
       const dx = this.goalX - this.px;
@@ -221,7 +222,10 @@ export class Stage3DPlaceholder {
     return {
       gaugeText: `Parts ${this.parts.length}`,
       dimLabel: '3D · Solid',
-      hint: 'WASD Move · Space Throw part · Reach the vermilion dot',
+      hint: 'Reach the vermilion dot',
+      keys: this.parts.length > 0
+        ? [legendKey(KEY.move, 'Move'), legendKey(KEY.ink, 'Throw part')]
+        : [legendKey(KEY.move, 'Move')],
     };
   }
 

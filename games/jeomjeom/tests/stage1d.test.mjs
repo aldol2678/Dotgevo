@@ -5,7 +5,7 @@ import { Stage1D } from '../src/stage1d.js';
 
 const balance = JSON.parse(fs.readFileSync(new URL('../balance.json', import.meta.url), 'utf8'));
 const DT = 1 / 60;
-const NO_INPUT = { mouseX: 0, mouseY: 0, rightDragX: 0, rightDragY: 0 };
+const NO_INPUT = { mouseX: 0, mouseY: 0 };
 
 /** The slice of the engine that the 1D stage talks to, recording what it is asked for. */
 function makeGame() {
@@ -240,7 +240,7 @@ test('the last flight step cuts and stops at the charged distance', () => {
   assert.equal(stage.launchTimer, 0);
 });
 
-test('mouse aim preserves the anchored grip and Q still twists the body free', () => {
+test('mouse aim preserves the anchored grip and one press of Space snaps the line free', () => {
   const { stage } = makeStage();
   stage._addGauge(10);
   const anchor = stage.enemies.find(e => e.side === 'plus');
@@ -253,12 +253,70 @@ test('mouse aim preserves the anchored grip and Q still twists the body free', (
   stage.update(DT, { ...NO_INPUT, mouseDown: true, mouseX: before.x2, mouseY: before.y2 + 180 });
   assert.deepEqual(stage.getEndpoints(), before);
   assert.equal(stage.latch.anchor, anchor);
-  assert.equal(stage.latch.turned, 0);
   assert.equal(stage.bullets[0].vx, 0);
   assert.ok(stage.bullets[0].vy > 0);
-  run(stage, 0.55, { ...NO_INPUT, q: true });
+  assert.equal(stage.getHudInfo().hint, 'Caught! Press Space to snap free');
+  // Holding still does nothing for the first frames; one press is enough, at any stage.
+  stage.update(DT, NO_INPUT);
+  assert.equal(stage.latch.anchor, anchor);
+  stage.update(DT, { ...NO_INPUT, spacePressed: true });
   assert.equal(stage.latch, null);
   assert.equal(stage.cutsCount, 1);
+});
+
+test('the line aims itself: along the way it moves on the keyboard, at the pointer once the mouse is used', () => {
+  const { stage } = makeStage(640, 360);
+  stage.angle = 0;
+  // Keyboard only: it turns towards the held direction at the aim rate and stops there.
+  stage.update(DT, { ...NO_INPUT, down: true });
+  const step = (balance.d1.P1_PIVOT_DPS * balance.d1.P1_AIM_TURN_MUL * Math.PI / 180) * DT;
+  assert.ok(Math.abs(stage.angle - step) < 1e-9);
+  run(stage, 0.5, { ...NO_INPUT, down: true });
+  assert.ok(Math.abs(stage.angle - Math.PI / 2) < 1e-9);
+  // Standing still keeps the angle.
+  run(stage, 0.2);
+  assert.ok(Math.abs(stage.angle - Math.PI / 2) < 1e-9);
+  // The pointer takes over when it moves, and keeps the aim while the keys move the body.
+  const pointer = { mouseX: -1e9, mouseY: stage.y };
+  run(stage, 0.5, { ...NO_INPUT, ...pointer, mouseMoved: true });
+  assert.ok(Math.cos(stage.angle) < -0.999999);
+  assert.equal(stage.getDebug().aimBy, 'mouse');
+  run(stage, 0.2, { ...NO_INPUT, ...pointer, up: true });
+  assert.ok(Math.cos(stage.angle) < -0.999999);
+  // Firing with F hands the aim back to the keys.
+  stage.update(DT, { ...NO_INPUT, fPressed: true, fDown: true, right: true });
+  assert.equal(stage.getDebug().aimBy, 'keys');
+});
+
+test('an empty colour hands over to the next loaded one; the muzzle warns only when every bottle is dry', () => {
+  const { stage, game } = makeStage();
+  game.selectedColor = 'vermilion';
+  game.dropsByColor = { ink: 2, vermilion: 0, cobalt: 0, ochre: 1 };
+  stage.update(DT, { ...NO_INPUT, fDown: true, fPressed: true });
+  assert.equal(game.selectedColor, 'ochre');
+  assert.equal(stage.bullets.length, 1);
+  assert.equal(stage.bullets[0].color, 'ochre');
+  assert.equal(game.dropsByColor.ochre, 0);
+  game.dropsByColor.ink = 0;
+  stage.shotCd = 0;
+  stage.update(DT, { ...NO_INPUT, fDown: true });
+  assert.equal(stage.bullets.length, 1);
+  assert.ok(stage.muzzleWarnTimer > 0);
+});
+
+test('the 1D legend grows with the unlocks and never names a key that does nothing', () => {
+  const { stage, game } = makeStage();
+  const labels = () => stage.getHudInfo().keys.map(k => `${k.keys.join('/')} ${k.label}${k.fresh ? '*' : ''}`);
+  assert.deepEqual(labels(), ['WASD Move', 'Click/F Shoot*']);
+  stage.update(DT, { ...NO_INPUT, fDown: true, fPressed: true });
+  assert.deepEqual(labels(), ['WASD Move', 'Click/F Shoot']);
+  stage._addGauge(balance.d1.P1_EVOLVE_2);
+  assert.deepEqual(labels(), ['WASD Move', 'Click/F Shoot', 'Space Hold: Launch*']);
+  run(stage, 0.2, { ...NO_INPUT, spaceDown: true });
+  stage.update(DT, NO_INPUT);
+  assert.equal(stage.launches, 1);
+  game.dropsByColor = { ink: 3, cobalt: 2 };
+  assert.deepEqual(labels(), ['WASD Move', 'Click/F Shoot', 'Space Hold: Launch', 'Scroll/E Color']);
 });
 
 test('two cuts then any live transition grants exactly one extra vertex', () => {
@@ -311,7 +369,8 @@ test('the whip tail bends in motion and only its two drawn segments count for a 
   const stage = new Stage1D(game);
   stage.enter(400, 300);
   stage.enemies.length = 0;
-  run(stage, 0.5, { ...NO_INPUT, down: true });
+  // The pointer holds the aim to the right while the keys carry the body down.
+  run(stage, 0.5, { ...NO_INPUT, down: true, mouseMoved: true, mouseX: 1e9, mouseY: 300 });
   const [tail, tip] = stage.getSegments();
   assert.ok(tail.y1 < stage.y - 30);
   assert.ok(Math.abs(tip.y2 - stage.y) < 0.01);

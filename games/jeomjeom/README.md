@@ -9,9 +9,26 @@ python3 -m http.server 8000
 
 Open http://localhost:8000/ in a desktop browser. JavaScript modules require HTTP; no install or build step is needed. Start with a key or click, move with WASD or arrow keys.
 
+## Controls (Minimal Keys)
+
+Three inputs are taught, and they arrive one at a time. A run starts with movement only; each evolution adds one move.
+
+| Input | 0D Dot | 1D Line | 2D Plane | 3D Solid |
+|---|---|---|---|---|
+| **WASD / arrows** | Move | Move (the line aims itself) | Roll | Move |
+| **Space** (Burst) | Dash, from gauge 6 | Hold and release to launch, from stage 2; one press snaps free of an anchor | Lunge, after the first face (or 15s) | Jump; in midair with a block, place it underfoot |
+| **Left click or F** (Ink) | Hold 0.5s for the magnet, from gauge 14 | Shoot | Slash (2 line fragments), after the second face or when the boss arrives | Throw a glider |
+
+- **Colour** (1D and 2D): scroll or **E** steps to the next colour that still has drops; **1–4** or a swatch picks one directly. An empty colour is refused with a shake and a short note. In 1D an emptied colour hands over to the next loaded one by itself.
+- **3D AI tools**: **1 / 2 / 3**, or click the slot.
+- **Automatic**: the 1D line turns towards the pointer, or along its movement when only the keyboard is used. The 2D ward raises itself (1 line fragment) when a shot comes within 58px. 3D shields block by themselves.
+- **Where the keys are shown**: a legend above the bottom bar lists only the keys that do something right now (a newly unlocked one is outlined until it is used, and the caps dim during the 0.3s lock after an evolution); a tag over the player names a new move until it is tried; the pause menu lists the current dimension's keys. The bottom-right hint names the goal, not the keys.
+- **Untaught aliases**: Shift still dashes in 0D and 5 / 6 / 7 still run the 3D tools. They appear in no hint, legend or toast. Q/E pivoting, the Q ward, the right-click far-close and click-to-lunge are gone.
+- **Choices**: ← → / A D / Tab browse, Space / Enter / click confirm. Space and click are ignored for the first 0.35s so an action press already on its way is not taken as a choice.
+
 ## Current playable route
 
-At each of the three evolutions, choose one of three cards with the arrow keys and Enter, or click a card. With no input, the highlighted card is selected after three seconds. Navigating with the keyboard gives eight seconds from the start of the offer. The game clock stops while choosing. Open with `?augments=off` to play the same route without cards.
+At each of the three evolutions, choose one of three cards with the arrow keys (or A/D) and Enter or Space, or click a card. With no input, the highlighted card is selected after three seconds. Navigating with the keyboard gives eight seconds from the start of the offer. The game clock stops while choosing. Open with `?augments=off` to play the same route without cards.
 
 Close faces in 2D to raise completeness. At 85, or at 150 seconds of active run time, the boss fight begins. It is a list of stages; stage 1 is the Eraser, and it is the only one so far.
 
@@ -29,8 +46,8 @@ The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Thr
 
 - **Contract**: 2D calls `JeomJeom.handoff(state)` with `jeomjeom.handoff/v2` the moment the fold starts; 3D reports through `JeomJeom.complete3D({ ok, clearanceMs, scoreBonus, origamiSilhouette })`, or `{ ok:false, reason:"ink" }`. Faces carry `tier` (`shield`/`glider`/`block`), `elementColor` (incl. `none`) and `outline`; the 12 largest are handed over.
 - **Fold (2.6s, no cut)**: the last 2D frame is the paper texture. Crease → the right third folds into a cliff + plateau → enemies, the dot and your parts pop up → input unlocks.
-- **Play**: WASD move, Space jump, F throw a glider (ink pierces 2, vermilion explodes), Space in mid-air pops a block under you (3s), shields absorb one hit each automatically. Each vermilion diamond gives two gliders and unfolds one stair. Three stairs climb the cliff, three form the tower and three make the bridge to the dot. The route supports keyboard-only play with zero inherited parts.
-- **Tool slots 5 / 6 / 7**: summon (costs 1 part, 6s), retexture (3s, +1 stair), voice wave (stun 1.5s). Typing + progress play in the prompt bar; nothing is fetched at runtime and no vendor names are shown.
+- **Play**: WASD move, Space jump, click or F throw a glider (ink pierces 2, vermilion explodes), Space in mid-air pops a block under you (3s), shields absorb one hit each automatically. Each vermilion diamond gives two gliders and unfolds one stair. Three stairs climb the cliff, three form the tower and three make the bridge to the dot. The route supports keyboard-only play with zero inherited parts.
+- **Tool slots 1 / 2 / 3** (keys or a click on the slot): summon (costs 1 part, 6s), retexture (3s, +1 stair), voice wave (stun 1.5s). Typing + progress play in the prompt bar; nothing is fetched at runtime and no vendor names are shown.
 - **Placeholders to swap**: origami meshes (`src/origami3d.js`), paper grain and the retexture wash are procedural. Generated GLB / texture assets can replace them without touching stage logic.
 - **Bundled audio**: thirteen sound effects and four narration lines (ElevenLabs, recorded in `sponsors/elevenlabs/GENERATION_LOG.md`) are local MP3s under `sponsors/elevenlabs/`, 474 KB in total. They are preloaded and never requested from an API. The narration lines play as 0D, 1D and 2D end and on a win. If a file fails to load or play, that sound effect falls back to the earlier WebAudio tone and the narration line is skipped; the roll beat, the lunge and the music pulse are still synthesised. Sounds that are playing stop while the game is paused or its tab is hidden, and carry on afterwards; a restart from the pause menu drops them.
 - **Fallback**: without WebGL2 the old Canvas2D fold + placeholder (`fold3d.js`, `stage3d_fallback.js`) still runs.
@@ -77,7 +94,7 @@ New on-screen copy is English (team localisation rule); nothing here relies on s
 
 **Hit record** (`?qa`): every valid hit tracks one `3d_hit` — `cause` (`star_contact` | `turret_bullet`), `sourceId` (`star_0`…, `turret_0`… in `balance.json` order; a wad carries the turret that fired it), player `x y z` in world units, `stageMs`, `timeMs`, `outcome` (`shield` | `ink`), `inkBefore/After`, `shieldsBefore/After`, `diamondsTaken`, `stepsUp`. Contacts ignored by invulnerability are not recorded; the fatal hit is recorded once, before the result screen. `getDebugState().trackLog` keeps the last 64 events, so subscribe to `jeomjeom:track` for long runs. `getDebugState().stage3d.cue` reports `{ stand, f, jump, firstThrowMs }`; `getWorldEntities()` lists enemy `id`s and each wad's `sourceId`.
 
-Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`), ink 3, WebGL (software rendering). The bot decides every 250ms on the game clock and only follows what is on screen (diamond, stairs, F tag, a star rolling at it, a glowing turret, an outlined wad); it never uses tools 5/6/7, blocks or QA resources. Runs are deterministic.
+Beginner-pace bot, normal 0-parts handoff (`collectedFaces: []` + valid `legacy`), ink 3, WebGL (software rendering). The bot decides every 250ms on the game clock and only follows what is on screen (diamond, stairs, F tag, a star rolling at it, a glowing turret, an outlined wad); it never uses tools 1/2/3, blocks or QA resources. Runs are deterministic.
 
 | Route | `592ae1e` + hit record only | With the guides |
 | --- | --- | --- |
@@ -140,7 +157,7 @@ The 3D stage now matches the pop-up-book key art. Nothing here changes a rule, a
 - **Two separate things**: `outline` (and the face drawn on the paper and the artwork card) is still the 8-point reduced loop, unchanged. `vertices` comes from `findCorners()` in `src/shape.js`, which looks at the full loop at the moment the face closes.
 - **How corners are found**: the loop is reduced by dropping the point whose removal changes the area least while that is under `P2_VERTEX_MIN_AREA_FRAC` (4%) of the face, then any point where the outline turns less than `P2_VERTEX_MIN_TURN_DEG` (30°). The trail only keeps a point every 12px or more, so a corner usually falls between two samples; a short chord whose neighbouring sides meet within `P2_VERTEX_CORNER_GAP` (40px) is replaced by that meeting point. The result is clamped to 3–8.
 - **Snap close**: when the trail end comes within `P2_CLOSE_SNAP` of an earlier point, the game checks the recorded strokes before reducing the outline. For eight-direction movement it adds the inferred corner only when its area fits the two endpoints' reduction budget. This preserves the short sides of small pentagons. Free-angle strokes use the surviving sides to find a closing corner within `P2_VERTEX_CLOSE_GAP` (120px), or the midpoint of the gap.
-- **`closedBy`** on the local face record says how it was shut: `cross`, `snap`, `quill` (far-close) or `direct` (QA loops). It is not part of the handoff.
+- **`closedBy`** on the local face record says how it was shut: `cross`, `snap`, `quill` (a paid close; no input produces it since the far-close was removed) or `direct` (QA loops). It is not part of the handoff.
 - `shapeClass()` and `dominantShape()` (3 → `triangle`, 4 → `square`, 5–8 → `poly`; 40% rule, ties and empty runs are `poly`) are in `src/shape.js` and contribute to the `legacy` handoff, which tracks shape counts across the run.
 - Area, the 4,000px² minimum, overlap exclusion, the 60,000px² cap, colour and `none`, tier, score, completeness and the top-12 order are untouched: the same loops give the same values as `e91744c` apart from `vertices`.
 
@@ -164,7 +181,7 @@ Hold Space for up to 0.45s and release to fly at 900px/s towards the held direct
 
 Touch `+` at (400,300) with any part of the line. Its first contact starts the 3.5s window to reach `−` at (880,420). Waiting on `+` uses up that window. After expiry, leave and touch it again to retry. The guide blinks from 8 to 11s after the terminals appear. At 12s assistance completes any unfinished circuit, including an active attempt or an anchor hold.
 
-Each anchor stands 80px outside its terminal. While it holds the line, only the manual window pauses. Mouse fire aims from the fixed muzzle. Q/E or a drag rotates the body around its grip. A 60° twist, an elastic launch, or a 1.2s hold cuts the anchor. It returns after 4s.
+Each anchor stands 80px outside its terminal. While it holds the line, only the manual window pauses. Mouse fire aims from the fixed muzzle, and the held line does not turn. One press of Space, an elastic launch, or a 1.2s hold cuts the anchor. It returns after 4s.
 
 | First applicable outcome in a simulation step | Next screen | Extra line pieces | Extra vertices |
 | --- | --- | ---: | ---: |

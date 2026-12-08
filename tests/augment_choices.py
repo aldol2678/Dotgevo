@@ -49,6 +49,11 @@ class AugmentChoices(TestCase):
             page.keyboard.up('ArrowRight')
             page.keyboard.press('ArrowRight')
             expect(cards.nth(2)).to_be_focused()
+            # A and D browse like the arrows.
+            page.keyboard.press('a')
+            expect(cards.nth(1)).to_be_focused()
+            page.keyboard.press('d')
+            expect(cards.nth(2)).to_be_focused()
             page.keyboard.press('Escape')
             page.clock.run_for(8100)
             self.assertEqual(page.evaluate("JeomJeom.getDebugState().timeMs"), frozen)
@@ -59,7 +64,7 @@ class AugmentChoices(TestCase):
             page.keyboard.press('Enter')
             page.clock.run_for(3100)
             expect(dialog).to_be_visible()  # inspecting a card extends once to eight seconds
-            page.keyboard.press('Enter')
+            page.keyboard.press('Space')  # Space confirms like Enter once the cards have been up a moment
             state = page.evaluate("JeomJeom.getDebugState()")
             self.assertEqual(state['mode'], '1d')
             self.assertEqual(state['augments']['picks'][0]['method'], 'manual')
@@ -71,6 +76,7 @@ class AugmentChoices(TestCase):
             self.assertEqual(page.evaluate("JeomJeom.getDebugState().augments.picks[1].choiceMs"), 3000)
             page.evaluate("JeomJeom.debugEngine.on2DComplete()")
             expect(dialog).to_be_visible()
+            page.clock.run_for(400)  # past the guard against a press that was already on its way
             cards.nth(0).click()
             page.clock.run_for(2900)
             state = page.evaluate("JeomJeom.getDebugState()")
