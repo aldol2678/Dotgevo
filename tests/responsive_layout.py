@@ -100,8 +100,14 @@ class ResponsiveLayout(TestCase):
             check_row(page, ".swatch,#hud-quill,#hud-faces,#mute-btn,#pause-btn,#hud-ink .ink-pip")
             if width >= 620:
                 check_row(page, "#frame-left-bar .tool-slot.active")
+                # The key legend names at least movement, and stands clear of the bottom bar.
+                check_row(page, "#hud-keys .key-chip")
+                clear = page.evaluate("""() => document.querySelector('#hud-keys').getBoundingClientRect().bottom <=
+                    document.querySelector('#frame-bottom').getBoundingClientRect().top""")
+                self.assertTrue(clear, "The key legend covers the bottom bar")
             else:
                 check_row(page, "#hud-hint")
+                self.assertFalse(page.locator("#hud-keys").is_visible())
 
         # Layout fixtures advance the stage gate. Choices, palette, jab, mute and
         # result details all use the same controls as ordinary play.
@@ -112,6 +118,10 @@ class ResponsiveLayout(TestCase):
             if expected == "1d":
                 # Leave the hit unshielded so both rendering preferences see the same feedback.
                 i = page.evaluate("JeomJeom.getDebugState().augments.offered[0].ids.findIndex(id => id !== 'margin')")
+                # A click that lands as the cards open is an action input, not a choice.
+                tap(page, f'#augment-cards button[data-index="{i}"]')
+                self.assertEqual(page.evaluate("JeomJeom.getDebugState().augments.pending"), 1)
+                page.clock.fast_forward(400)
                 tap(page, f'#augment-cards button[data-index="{i}"]')
             else:
                 page.keyboard.press("Enter")
@@ -126,6 +136,12 @@ class ResponsiveLayout(TestCase):
                 tap(page, '.swatch[data-color="cobalt"]')
                 self.assertEqual(page.evaluate("JeomJeom.debugEngine.selectedColor"), "cobalt")
             if expected == "2d":
+                # The lunge is not in the triangle's hands until the first face (or a quarter minute) has passed.
+                page.keyboard.press("Space")
+                page.clock.fast_forward(80)
+                self.assertEqual(page.evaluate("JeomJeom.getDebugState().stage2d.lungeCd"), 0)
+                page.evaluate("JeomJeom.debugEngine.stage2d.elapsed = JeomJeom.debugEngine.balance.d2.P2_LUNGE_UNLOCK_S")
+                page.clock.fast_forward(80)
                 page.keyboard.press("Space")
                 page.clock.fast_forward(80)
                 self.assertGreater(page.evaluate("JeomJeom.getDebugState().stage2d.lungeCd"), 0)
@@ -150,6 +166,11 @@ class ResponsiveLayout(TestCase):
                 self.assertEqual(shifted, motion != "reduce")
 
         check_viewports(page, lambda _: check_row(page, "#hud-ai-tools .ai-tool,#hud-ink .ink-pip"))
+        # The tool slots are buttons: a tap is the same press as its number key.
+        page.set_viewport_size({"width": 320, "height": 640})
+        tap(page, '#hud-ai-tools .ai-tool[data-tool="voice"]')
+        page.clock.fast_forward(80)
+        self.assertEqual(page.evaluate("JeomJeom.getDebugState().stage3d.toolUses"), 1)
         self.assertTrue(page.evaluate("JeomJeom.debugEngine.audio.muted"))
         page.evaluate("JeomJeom.complete3D({ok:true})")
         page.clock.fast_forward(2100)

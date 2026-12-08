@@ -3,6 +3,7 @@ import { LIFT_SECONDS, fitImprint, makeFlap, drawFlap } from './paper-motion.js'
 import { findCorners } from './shape.js';
 import { AUGMENT } from './augments.js';
 import {
+  ELEMENT_LIST,
   PALETTE,
   pickDropColor,
   drawDropShape,
@@ -11,6 +12,10 @@ import {
   clamp,
 } from './rng.js';
 import { drawClosingStroke, measureFaceOutline } from './editor-marks.js';
+import { KEY, legendKey, drawKeyTag } from './keys.js';
+
+/** Reach of the ward: a shot this close to the eye raises it, and it soaks up shots inside the same ring. */
+const WARD_R = 58;
 
 function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
   const rX = bx - ax;
@@ -147,7 +152,7 @@ export class Stage2D {
     this.rollDirY = 0;
     this.squashTimer = 0;
 
-    // Lunge (Space / Left click)
+    // Lunge (Space)
     this.lungeTimer = 0;
     this.lungeCd = 0;
     this.lungeDirX = 1;
@@ -155,10 +160,16 @@ export class Stage2D {
     this.lungePierceLeft = 1;
     this.afterimages = [];
 
-    // Quill abilities (optional)
+    // Line-fragment abilities (optional)
     this.slashCd = 0;
     this.slashes = [];
     this.ward = null;
+    this.lungeUnlockedAt = null;
+    this.slashUnlockedAt = null;
+    this.lunges = 0;
+    this.slashUses = 0;
+    this.wardUses = 0;
+    this.shortTipAt = -Infinity;
     this.quillCutCd = 0;
 
     // Trail & closed faces
@@ -230,6 +241,13 @@ export class Stage2D {
     this.slashCd = 0;
     this.slashes = [];
     this.ward = null;
+    // Moves arrive one at a time: roll first, the lunge after the first face, the slash after the second.
+    this.lungeUnlockedAt = null;
+    this.slashUnlockedAt = null;
+    this.lunges = 0;
+    this.slashUses = 0;
+    this.wardUses = 0;
+    this.shortTipAt = -Infinity;
     this.quillCutCd = 0;
     this.trail = [{ x: this.x, y: this.y, age: 0 }];
     this.trailLen = 0;
@@ -392,27 +410,17 @@ export class Stage2D {
       this.facingY = iy;
     }
 
-    // Triangle Lunge: Space or Left Click (§3.7.3, §8.4)
-    if (this.lungeCd <= 0 && this.lungeTimer <= 0 && (input.spacePressed || input.mousePressed)) {
+    this._updateUnlocks();
+
+    // Triangle Lunge: Space, along the held direction (§3.7.3, §8.4)
+    if (this.lungeUnlocked && this.lungeCd <= 0 && this.lungeTimer <= 0 && input.spacePressed) {
       this.lungeTimer = this.b.P2_LUNGE_S;
       this.lungeCd = this.lungeCooldown;
       this.lungePierceLeft = this.lungePierce;
+      this.lunges++;
       if (this.game.hasAugment?.('double_stroke')) this._reportPassiveAugment('double_stroke');
-      if (input.mousePressed) {
-        const dx = input.mouseX - this.x;
-        const dy = input.mouseY - this.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 8) {
-          this.lungeDirX = dx / d;
-          this.lungeDirY = dy / d;
-        } else {
-          this.lungeDirX = this.facingX;
-          this.lungeDirY = this.facingY;
-        }
-      } else {
-        this.lungeDirX = ix !== 0 || iy !== 0 ? ix : this.facingX;
-        this.lungeDirY = ix !== 0 || iy !== 0 ? iy : this.facingY;
-      }
+      this.lungeDirX = ix !== 0 || iy !== 0 ? ix : this.facingX;
+      this.lungeDirY = ix !== 0 || iy !== 0 ? iy : this.facingY;
       this.angle = Math.atan2(this.lungeDirY, this.lungeDirX);
       this.game.audio.playLunge();
       this.game.eyeExpression = 'dash';
@@ -420,29 +428,41 @@ export class Stage2D {
       this.game.particles.burst(this.x, this.y, 7, this.game.selectedColor, 130, 'scrap', 0.28);
     }
 
-    // Optional Quill abilities (§3.7.4, §3.9.2)
-    // F: Slash (2 quills, 300x40 beam)
-    if (input.fPressed && this.slashCd <= 0 && this.game.quills >= this.b.P2_SLASH_COST) {
-      this._doSlash();
-    }
-    // Q: Ward (1 quill, 3s absorbs 3 bullets / 6 if cobalt)
-    if (input.q && this.wardUnlocked && !this.ward && this.game.quills >= this.b.P2_WARD_COST) {
-      if (this.game.spendQuills(this.b.P2_WARD_COST)) {
-        this.game.traits.add('ward');
-        this.ward = {
-          x: this.x,
-          y: this.y,
-          r: 58,
-          life: this.wardSeconds,
-          absorbLeft: this.game.selectedColor === 'cobalt' ? this.wardAbsorbCobalt : this.wardAbsorb,
-          color: this.game.selectedColor,
-        };
-        this.game.particles.ring(this.x, this.y, 58, this.game.selectedColor, 0.35);
+    // Line-fragment abilities (§3.7.4, §3.9.2)
+    // Ink action, left click or F: Slash (2 fragments, 300x40 beam). A click slashes towards the pointer.
+    if (this.slashUnlocked && (input.fPressed || input.mousePressed) && this.slashCd <= 0) {
+      if (this.game.quills >= this.b.P2_SLASH_COST) {
+        let dirX = this.facingX;
+        let dirY = this.facingY;
+        const dx = input.mouseX - this.x;
+        const dy = input.mouseY - this.y;
+        const d = Math.hypot(dx, dy);
+        if (input.mousePressed && d > 8) {
+          dirX = dx / d;
+          dirY = dy / d;
+        }
+        this._doSlash(dirX, dirY);
+      } else if (this.elapsed - this.shortTipAt > 1.5) {
+        this.shortTipAt = this.elapsed;
+        this.game.showTip?.(`Slash needs ${this.b.P2_SLASH_COST} line fragments ╱`);
       }
     }
-    // Right Click: Far-Close (1 quill, connects open trail up to 400px)
-    if (input.rightPressed && this.game.quills >= this.b.P2_FARCLOSE_COST) {
-      this._tryFarClose();
+    // Ward (1 fragment, 3s, absorbs 3 shots / 6 if cobalt): it raises itself when a shot comes within reach.
+    if (this.wardUnlocked && !this.ward && this.game.quills >= this.b.P2_WARD_COST &&
+        this.bullets.some(b => !b.deflected && Math.hypot(b.x - this.x, b.y - this.y) <= WARD_R) &&
+        this.game.spendQuills(this.b.P2_WARD_COST)) {
+      this.game.traits.add('ward');
+      this.wardUses++;
+      this.ward = {
+        x: this.x,
+        y: this.y,
+        r: WARD_R,
+        life: this.wardSeconds,
+        absorbLeft: this.game.selectedColor === 'cobalt' ? this.wardAbsorbCobalt : this.wardAbsorb,
+        color: this.game.selectedColor,
+      };
+      this.game.particles.ring(this.x, this.y, WARD_R, this.game.selectedColor, 0.35);
+      this.game.particles.floatText(this.x, this.y - 30, 'Ward!', this.game.selectedColor, 0.9);
     }
 
     // Calculate speed (Gray dots attached slow player 15% each)
@@ -647,29 +667,32 @@ export class Stage2D {
     this.game.track('first_face_assist', { closedBy: 'auto', timeMs: Math.round(this.game.timeMs) });
   }
 
-  _tryFarClose() {
-    if (this.trail.length < 5) return false;
-    // Find earliest trail point within P2_FARCLOSE_MAX (400px) that yields a valid face >= 4000px²
-    const cur = { x: this.x, y: this.y };
-    for (let i = 0; i < this.trail.length - 4; i++) {
-      const p = this.trail[i];
-      if (Math.hypot(cur.x - p.x, cur.y - p.y) <= this.b.P2_FARCLOSE_MAX) {
-        const loop = [...this.trail.slice(i), cur];
-        const { area } = polygonAreaAndCentroid(loop);
-        if (area >= this.b.P2_CLOSE_MIN) {
-          const heart = this.boss?.heart;
-          const trace = heart?.traceOnly && this.boss.strikeable && pointInPolygon(heart.x, heart.y, loop);
-          if (!trace && this._measureLoop(loop).newArea < this.b.P2_CLOSE_MIN) continue;
-          if (this.game.spendQuills(this.b.P2_FARCLOSE_COST)) {
-            this._tryCommitFace(loop, { closedBy: 'quill' });
-            this.trail = [{ x: this.x, y: this.y, age: 0 }];
-            this.trailLen = 0;
-            return true;
-          }
-        }
-      }
+  get lungeUnlocked() { return this.lungeUnlockedAt !== null; }
+  get slashUnlocked() { return this.slashUnlockedAt !== null; }
+
+  /** The lunge arrives with the first face (or after a while); the slash with the second face or the boss. */
+  _updateUnlocks() {
+    const faces = this.game.facesTotal || 0;
+    if (!this.lungeUnlocked && (faces >= 1 || this.boss || this.elapsed >= this.b.P2_LUNGE_UNLOCK_S)) {
+      this.lungeUnlockedAt = this.elapsed;
     }
-    return false;
+    if (!this.slashUnlocked && (faces >= this.b.P2_SLASH_UNLOCK_FACES || this.boss)) {
+      this.slashUnlockedAt = this.elapsed;
+    }
+  }
+
+  /** The newest move the player has not tried yet, shown over the triangle for a while after it unlocks. */
+  _freshTag() {
+    const shownFor = at => at !== null && this.elapsed - at < 20;
+    if (this.lungeTimer > 0) return null;
+    if (this.slashUses === 0 && shownFor(this.slashUnlockedAt) && this.game.quills >= this.b.P2_SLASH_COST) {
+      return { keys: KEY.ink, text: 'Slash' };
+    }
+    if (this.lunges === 0 && shownFor(this.lungeUnlockedAt)) return { keys: KEY.burst, text: 'Lunge' };
+    if (!this.lungeUnlocked && (this.game.facesTotal || 0) === 0 && this.elapsed < 8) {
+      return { keys: KEY.move, text: 'Roll a loop back onto your trail' };
+    }
+    return null;
   }
 
   /** Cells of the loop that are not covered by an earlier face, and how many cells the loop covers in all. */
@@ -719,7 +742,8 @@ export class Stage2D {
    * Returns true when a face was closed, 'rejected' when the loop was big enough but mostly re-covers
    * earlier faces (no ink spent; the caller still clears the trail), false when it is not a loop at all.
    * `closedBy` is how the loop was shut: 'cross' (the trail crossed itself), 'snap' (its end came within
-   * P2_CLOSE_SNAP of an earlier point), 'quill' (far-close), 'auto' (first-face assist) or 'direct' (QA polygon).
+   * P2_CLOSE_SNAP of an earlier point), 'quill' (closed for the player at a cost), 'auto' (first-face assist) or
+   * 'direct' (QA polygon).
    */
   _tryCommitFace(loopPts, { closedBy = 'direct' } = {}) {
     if (loopPts.length < 3) return false;
@@ -992,12 +1016,11 @@ export class Stage2D {
     }
   }
 
-  _doSlash() {
+  _doSlash(dirX = this.facingX, dirY = this.facingY) {
     if (!this.game.spendQuills(this.b.P2_SLASH_COST)) return;
     this.slashCd = this.b.P2_SLASH_CD;
+    this.slashUses++;
     this.game.traits.add('slash');
-    const dirX = this.facingX;
-    const dirY = this.facingY;
     const x2 = this.x + dirX * this.b.P2_SLASH_RANGE;
     const y2 = this.y + dirY * this.b.P2_SLASH_RANGE;
     this.slashes.push({ x1: this.x, y1: this.y, x2, y2, life: 0.22, color: this.game.selectedColor });
@@ -1177,7 +1200,8 @@ export class Stage2D {
   }
 
   getHudInfo() {
-    let hint = 'WASD Roll · Close a loop · Space Lunge';
+    // The hint names the goal; the keys live in the legend and on the tag over the triangle.
+    let hint = 'Roll in a loop to fill the paper';
     if (this.redDotActive) {
       hint = 'Reach the upper-right vermilion dot to enter 3D';
     } else if (this.boss) {
@@ -1189,7 +1213,21 @@ export class Stage2D {
       gaugeText: `${Math.floor(this.game.completeness)}%`,
       dimLabel: `2D · Triangle (G${this.game.generation})`,
       hint,
+      keys: this._legend(),
     };
+  }
+
+  _legend() {
+    const keys = [legendKey(KEY.move, 'Roll')];
+    if (this.lungeUnlocked) keys.push(legendKey(KEY.burst, 'Lunge', { fresh: this.lunges === 0 }));
+    if (this.slashUnlocked) {
+      const cost = this.b.P2_SLASH_COST;
+      keys.push(legendKey(KEY.ink, `Slash ╱${cost}`, { fresh: this.slashUses === 0, off: this.game.quills < cost }));
+    }
+    if (ELEMENT_LIST.filter(c => (this.game.dropsByColor?.[c] || 0) > 0).length > 1) {
+      keys.push(legendKey(KEY.color, 'Color'));
+    }
+    return keys;
   }
 
   getDebug() {
@@ -1208,6 +1246,11 @@ export class Stage2D {
       colorEffects: { ...this.colorEffects },
       enemies: this.enemies.length,
       lungeCd: Number(this.lungeCd.toFixed(2)),
+      lungeUnlocked: this.lungeUnlocked,
+      slashUnlocked: this.slashUnlocked,
+      lunges: this.lunges,
+      slashes: this.slashUses,
+      wards: this.wardUses,
     };
   }
 
@@ -1512,6 +1555,12 @@ export class Stage2D {
     }
 
     this.boss?.renderOverlay(ctx, this);
+
+    const tag = !this.done && this._freshTag();
+    if (tag) {
+      const above = this.y > 110;
+      drawKeyTag(ctx, this.x, this.y + (above ? -52 : 56), tag.keys, tag.text, 0.95, this.elapsed, this.W, this.H);
+    }
   }
 
   _drawTriangle(ctx, x, y, angle, r, alpha, ghost) {

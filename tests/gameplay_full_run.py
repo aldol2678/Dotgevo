@@ -90,12 +90,9 @@ class PaperRoute:
             return set()
         if self.wait_for_heart:
             if not boss["exposed"]:
-                return {"q"} if quills else set()
+                return set()  # the ward raises itself when a shot comes close
             self.wait_for_heart = False
-        keys = steer(p, self.path[0], 9)
-        if quills:
-            keys.add("q")
-        return keys
+        return steer(p, self.path[0], 9)
 
 
 def direction(state, world, paper):
@@ -117,7 +114,7 @@ def direction(state, world, paper):
     nearest = min(targets, key=lambda obj: math.hypot(obj["x"] - p["x"], obj["y"] - p["y"]))
     keys = steer(p, (nearest["x"], nearest["y"]), 5 if mode == "0d" else 6)
     if mode == "0d" and state["stage0d"]["stage"] >= 3:
-        keys.add("Space")
+        keys.add("f")  # hold the ink action: the magnet
     return keys
 
 

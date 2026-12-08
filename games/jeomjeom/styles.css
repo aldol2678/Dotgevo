@@ -118,7 +118,10 @@ html, body {
 }
 #title-start {
   position: absolute;
-  bottom: 15%;
+  bottom: 9%;
+  display: grid;
+  justify-items: center;
+  gap: 0.45em;
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
@@ -132,6 +135,18 @@ html, body {
   cursor: pointer;
   pointer-events: auto;
 }
+.title-path { font-weight: 700; letter-spacing: .08em; color: var(--ink); }
+.title-keys { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .35em; }
+.title-keys i { font-style: normal; opacity: .5; }
+.title-keys kbd {
+  padding: .1em .45em;
+  border: 1px solid var(--ink);
+  border-bottom-width: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 700 .92em/1.2 var(--mono);
+}
+.title-go { font-size: .92em; }
 
 /* Hybrid Art Frame Overlay (§2.6) — edges <= 24px, monochrome chrome */
 #art-frame {
@@ -675,7 +690,7 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 3D tool slots 5 / 6 / 7 (§2.7) — generic labels only, no vendor marks */
+/* 3D tool slots 1 / 2 / 3 (§2.7) — generic labels only, no vendor marks */
 #hud-ai-tools {
   display: none;
   align-items: center;
@@ -694,9 +709,15 @@ html, body {
   padding: 1px 6px;
   border: 1px solid var(--ink);
   background: var(--paper);
+  color: var(--ink);
+  font-family: var(--mono);
   font-size: 10px;
   overflow: hidden;
+  cursor: pointer;
+  pointer-events: auto;
 }
+.ai-tool:hover:not(.locked, .cooling, .busy) { background: var(--paper-shade); }
+.ai-tool:is(.locked, .cooling) { cursor: default; }
 
 .ai-tool .ai-key {
   position: relative;
@@ -764,16 +785,72 @@ html, body {
   text-decoration: line-through;
 }
 
-/* Stage shake on decorative toolbar click */
-@keyframes paperJiggle {
-  0%, 100% { transform: translate(0, 0); }
-  25% { transform: translate(-2px, 1px); }
-  75% { transform: translate(2px, -1px); }
+/* Key legend: only the keys that do something right now, standing on the bottom bar's left edge. */
+#hud-keys {
+  position: absolute;
+  left: 30px;
+  bottom: calc(100% + 7px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 120px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
 }
+#app[data-frame="terminal"] #hud-keys { left: 10px; }
+#app:not([data-state="playing"]) #hud-keys { display: none; }
+#hud-keys.dim { opacity: 0.28 !important; }
+#hud-keys.raised { transform: translateY(-42px); }
+.key-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px 3px 4px;
+  border: 1px solid var(--ink);
+  background: rgba(244, 239, 228, 0.92);
+  color: var(--ink);
+  font: 700 clamp(9px, 0.95vw, 12px)/1 var(--sans);
+  white-space: nowrap;
+}
+.key-chip kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5em;
+  padding: 2px 4px;
+  border: 1px solid var(--ink);
+  border-bottom-width: 3px;
+  background: var(--paper);
+  font: 700 clamp(9px, 0.9vw, 11px)/1 var(--mono);
+}
+.key-chip .key-label { margin-left: 3px; }
+.key-chip.off { border-style: dashed; color: var(--pencil); }
+.key-chip.off kbd { border-color: var(--pencil); }
+/* A move the player has not tried yet. */
+.key-chip.new { border-color: var(--vermilion); box-shadow: 2px 2px 0 var(--vermilion); }
+.key-chip.new kbd { animation: key-cue-press 0.62s steps(1, end) infinite; }
+/* The 0.3s input lock after an evolution: caps are there but not answering yet. */
+#hud-keys.locked .key-chip kbd { opacity: 0.35; animation: none; }
 
-#stage-shell.jiggle {
-  animation: paperJiggle 0.16s ease;
+#pause-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
 }
+#pause-keys:empty { display: none; }
+#pause-keys .key-chip { font-size: 12px; padding: 4px 8px 4px 5px; }
+#pause-keys .key-chip kbd { font-size: 11px; }
+
+/* An empty colour was asked for: its swatch shakes its head. */
+@keyframes swatch-refuse {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+.swatch.refuse { animation: swatch-refuse 0.14s linear 2; border-color: var(--vermilion); }
 
 /* Overlays */
 .hidden {
@@ -1040,6 +1117,7 @@ html, body {
   #mute-btn, #pause-btn { min-width: 34px; min-height: 34px; }
   #hud-hint { grid-area: 3 / 1 / 4 / 3; justify-self: stretch; max-width: none; white-space: normal; margin-block: 2px; }
   #hud-key-cue { bottom: auto; top: -44px; }
+  #hud-keys { display: none; }
   #hud-palette { flex-wrap: wrap; }
   .swatch { min-height: 33px; min-width: 38px; padding-inline: 4px; }
   #hud-prompt-bar { flex: 1 1 100%; width: auto; }
@@ -1060,7 +1138,7 @@ html, body {
   #app[data-state="playing"]:has(#result-overlay:not(.hidden), #pause-overlay:not(.hidden), #gl-lost-overlay:not(.hidden), #augment-dialog:not(.hidden)) #stage-shell { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ink-pip.lost, #hud-key-cue kbd, #frame-cursor, #stage-shell.jiggle { animation: none; }
+  .ink-pip.lost, #hud-key-cue kbd, #frame-cursor, .key-chip.new kbd, .swatch.refuse { animation: none; }
   .ink-pip, #hud-gauge-ring, #unlock-toast { transition: none; }
 }
 #game-canvas:focus { outline: none; }

@@ -1,4 +1,5 @@
 import {
+  ELEMENT_LIST,
   PALETTE,
   pickDropColor,
   drawDropShape,
@@ -8,6 +9,7 @@ import {
 } from './rng.js';
 import { AUGMENT } from './augments.js';
 import { Circuit } from './circuit.js';
+import { KEY, legendKey, drawKeyTag } from './keys.js';
 
 function distToSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
@@ -56,9 +58,8 @@ export class Stage1D {
     this.pads = this.style ? (this.game.dashMarks || [])
       .slice(-this.game.balance.legacy.L0_ACCEL_PAD_COUNT).map(mark => ({ ...mark, cooldown: 0 })) : [];
 
-    // Pivot axis state: -1 = tail end, 0 = center, +1 = head end
-    this.pivotTarget = 0;
-    this.pivotPos = 0;
+    // What the line points at: the pointer once the mouse has been used, the way it moves until then.
+    this.aimBy = 'keys';
 
     // 1: line, 2: elastic (Space launch), 3: circuit (terminals on stage). The gauge never drops below an unlock.
     this.stage = 1;
@@ -83,8 +84,9 @@ export class Stage1D {
     this.launchVy = 0;
     this.launchBounced = false;
     this.launches = 0;
+    this.snaps = 0;
 
-    // An anchor holding the line: { anchor, t, turned, along } (along = grip point, px from the centre).
+    // An anchor holding the line: { anchor, t, along } (along = grip point, px from the centre).
     this.latch = null;
     this.circuit = this._makeCircuit();
     this.circuitFlash = 0;
@@ -119,12 +121,6 @@ export class Stage1D {
 
     this.game.ensureValidSelectedColor();
     this.game.hud.setFrame('paint', 'PAINT_1D.BMP');
-    this.game.hud.queueToast(
-      'bullet',
-      'Ink shots — 1–4 to load a color · Click or F to fire · Q/E to pivot and cut',
-      this.game.timeMs / 1000,
-      this.game.audio,
-    );
 
     // §3.6 pacing: 2 gears in front of player (pick side with more room so never clamped on player!)
     const faceDir = this.x > this.W * 0.62 ? -1 : 1;
@@ -306,20 +302,23 @@ export class Stage1D {
     this.vx += (targetVx - this.vx) * blend;
     this.vy += (targetVy - this.vy) * blend;
 
-    // Pivot rotation: Q (CCW around tail -1), E (CW around head +1), or right-click drag (§3.6, §8.3)
-    const rotRadPerSec = (this.b.P1_PIVOT_DPS * Math.PI) / 180;
+    // Auto-aim (§3.6): the line turns about its centre towards the pointer, or along the way it moves when
+    // only the keyboard is in use. An anchor's grip holds the angle until the line snaps free.
+    if (input.mouseMoved || input.mouseDown || input.mousePressed) this.aimBy = 'mouse';
+    else if (input.fPressed) this.aimBy = 'keys';
+    let aimAt = null;
+    if (this.aimBy === 'mouse') {
+      if (Math.hypot(input.mouseX - this.x, input.mouseY - this.y) > 14) {
+        aimAt = Math.atan2(input.mouseY - this.y, input.mouseX - this.x);
+      }
+    } else if (ix !== 0 || iy !== 0) {
+      aimAt = Math.atan2(iy, ix);
+    }
     let dAngle = 0;
-    if (input.q && !input.e) {
-      this.pivotTarget = -1;
-      dAngle = -rotRadPerSec * dt;
-    } else if (input.e && !input.q) {
-      this.pivotTarget = 1;
-      dAngle = rotRadPerSec * dt;
-    } else if (input.rightDown && (Math.abs(input.rightDragX) + Math.abs(input.rightDragY) > 0.1)) {
-      this.pivotTarget = -1;
-      dAngle = (input.rightDragX * 0.012 + input.rightDragY * 0.008);
-    } else {
-      this.pivotTarget = 0;
+    if (aimAt !== null && !this.latch && this.launchTimer <= 0) {
+      const turn = Math.atan2(Math.sin(aimAt - this.angle), Math.cos(aimAt - this.angle));
+      const step = ((this.b.P1_PIVOT_DPS * this.b.P1_AIM_TURN_MUL * Math.PI) / 180) * dt;
+      dAngle = clamp(turn, -step, step);
     }
 
     if (this.style === 'whip' && !this.latch) {
@@ -332,30 +331,17 @@ export class Stage1D {
       this.tailBend += (target - this.tailBend) * (1 - Math.exp(-dt / lag));
     }
 
-    // Smooth axis swap (0.15s)
-    const swapRate = dt / this.b.P1_AXIS_SWAP_S;
-    if (this.pivotPos < this.pivotTarget) this.pivotPos = Math.min(this.pivotTarget, this.pivotPos + swapRate * 2);
-    else if (this.pivotPos > this.pivotTarget) this.pivotPos = Math.max(this.pivotTarget, this.pivotPos - swapRate * 2);
-
-    // Apply pivot rotation around the chosen end, or around the grip of the anchor that holds the line
     if (Math.abs(dAngle) > 0.00001) {
-      const pivotOffset = this.latch ? this.latch.along : this.pivotPos * this.halfLen * 0.75;
-      if (this.latch) this.latch.turned += Math.abs(dAngle);
-      const pivotAngle = this.angle + (pivotOffset < 0 ? this.tailBend : 0);
-      const px = this.x + Math.cos(pivotAngle) * pivotOffset;
-      const py = this.y + Math.sin(pivotAngle) * pivotOffset;
       this.angle += dAngle;
-      this.x = px - Math.cos(pivotAngle + dAngle) * pivotOffset;
-      this.y = py - Math.sin(pivotAngle + dAngle) * pivotOffset;
 
-      // Occasional ink drip from rotating tip (§3.6演出 포인트)
+      // Occasional ink drip from the turning tip (§3.6)
       if (Math.random() < dt * 4) {
         const ep = this.getEndpoints();
         this.game.particles.burst(ep.x2, ep.y2, 1, this.game.selectedColor, 35, 'dot', 0.3);
       }
     }
 
-    this._updateLatch(dt);
+    this._updateLatch(dt, input.spacePressed);
     this._updateLaunch(dt, charging, ix, iy);
     const flyingThisStep = this.launchTimer > 0;
 
@@ -370,9 +356,10 @@ export class Stage1D {
       this.y = clamp(this.y + this.vy * dt, 44, this.H - 44);
     }
 
-    // Firing Ink Bullets: F or Left Click (§3.6, §3.9.1)
-    if ((input.fDown || input.mouseDown) && this.shotCd <= 0) {
-      this._tryFireBullet(input.mouseDown, input.mouseX, input.mouseY);
+    // Firing Ink Bullets: the ink action, left click or F (§3.6, §3.9.1). A click shorter than a frame still fires.
+    const byMouse = input.mouseDown || input.mousePressed;
+    if ((byMouse || input.fDown || input.fPressed) && this.shotCd <= 0) {
+      this._tryFireBullet(byMouse, input.mouseX, input.mouseY);
     }
 
     // Update projectiles, enemies, cuts, loose drops
@@ -405,12 +392,13 @@ export class Stage1D {
     this.game.eyeY = this.y;
   }
 
-  /** Twist far enough and the anchor snaps at once; otherwise it gives way after P1_ANCHOR_HOLD_S. Nobody stays stuck. */
-  _updateLatch(dt) {
+  /** One press of Space snaps the anchor at once; otherwise it gives way after P1_ANCHOR_HOLD_S. Nobody stays stuck. */
+  _updateLatch(dt, snap) {
     const l = this.latch;
     if (!l) return;
     l.t += dt;
-    if (l.turned >= (this.b.P1_ANCHOR_TWIST_DEG * Math.PI) / 180 || l.t >= this.b.P1_ANCHOR_HOLD_S) {
+    if (snap) this.snaps++;
+    if (snap || l.t >= this.b.P1_ANCHOR_HOLD_S) {
       this.latch = null;
       this._killEnemy(this.enemies.indexOf(l.anchor), true);
     }
@@ -511,13 +499,20 @@ export class Stage1D {
   }
 
   _tryFireBullet(useMouseAim, mx, my) {
-    const color = this.game.selectedColor;
-    if ((this.game.dropsByColor[color] || 0) < this.b.P1_SHOT_COST) {
-      // Auto-switch only if user hasn't explicitly chosen empty? GDD §5.4: blink warning dot!
-      this.muzzleWarnTimer = 0.35;
-      this.shotCd = 0.25;
-      return;
+    // An empty bottle hands over to the next colour that still has ink; the muzzle only warns when all are dry.
+    const stock = this.game.dropsByColor;
+    if ((stock[this.game.selectedColor] || 0) < this.b.P1_SHOT_COST) {
+      const at = ELEMENT_LIST.indexOf(this.game.selectedColor);
+      const next = ELEMENT_LIST.map((_, i) => ELEMENT_LIST[(at + 1 + i) % ELEMENT_LIST.length])
+        .find(c => (stock[c] || 0) >= this.b.P1_SHOT_COST);
+      if (!next) {
+        this.muzzleWarnTimer = 0.35;
+        this.shotCd = 0.25;
+        return;
+      }
+      this.game.selectedColor = next;
     }
+    const color = this.game.selectedColor;
 
     this.game.dropsByColor[color] -= this.b.P1_SHOT_COST;
     this.shotCd = this._currentShotCd();
@@ -688,7 +683,7 @@ export class Stage1D {
           const ahead = dx * Math.cos(this.angle) + dy * Math.sin(this.angle);
           const gripAngle = this.angle + (ahead < 0 ? this.tailBend : 0);
           const along = clamp(dx * Math.cos(gripAngle) + dy * Math.sin(gripAngle), -this.halfLen, this.halfLen);
-          this.latch = { anchor: e, t: 0, turned: 0, along };
+          this.latch = { anchor: e, t: 0, along };
           this.game.audio.playRollBeat();
           this.game.particles.burst(e.x, e.y, 5, 'pencil', 80, 'dot', 0.3);
         }
@@ -857,19 +852,29 @@ export class Stage1D {
 
   getHudInfo() {
     const c = this.circuit;
-    let hint = 'Click or F to fire · Q/E to pivot · 1–4 for color';
+    const dry = this.game.totalDropsRemaining <= 0;
+    let hint = 'Shoot or cut the gears to grow';
     if (this.latch) {
-      hint = 'Caught! Twist free with Q/E';
+      hint = 'Caught! Press Space to snap free';
     } else if (c.state === 'armed') {
       hint = 'Reach −';
     } else if (c.state === 'idle') {
       hint = 'Touch +, then reach −';
-    } else if (this.game.totalDropsRemaining <= 0) {
-      hint = 'Out of ammo. Cut enemies for drops.';
+    } else if (dry) {
+      hint = 'Out of ink. Cut enemies for drops.';
     } else if (this.stage === 2 && this.launches === 0) {
       hint = 'Hold Space to charge. Release to launch.';
     } else if (this.elapsed - this.lastProgressAt > 12) {
       hint = 'Cut enemies to recover drops';
+    }
+    const keys = [
+      legendKey(KEY.move, 'Move'),
+      legendKey(KEY.ink, 'Shoot', { fresh: this.shotsFired === 0, off: dry }),
+    ];
+    if (this.latch) keys.push(legendKey(KEY.burst, 'Snap free', { fresh: true }));
+    else if (this.stage >= 2) keys.push(legendKey(KEY.burst, 'Hold: Launch', { fresh: this.launches === 0 }));
+    if (ELEMENT_LIST.filter(col => (this.game.dropsByColor[col] || 0) > 0).length > 1) {
+      keys.push(legendKey(KEY.color, 'Color'));
     }
     let gaugeText = `${Math.floor(this.gauge)}/${this.stage === 1 ? this.b.P1_EVOLVE_2 : this.b.P1_EVOLVE_3}`;
     if (c.state === 'armed') gaugeText = `${c.timeLeft.toFixed(1)}s`;
@@ -879,7 +884,17 @@ export class Stage1D {
       circuitStep: c.state === 'armed' ? 'minus' : c.state === 'idle' ? 'plus' : null,
       dimLabel: ['', '1D · Line', '1D · Elastic', '1D · Circuit'][this.stage],
       hint,
+      keys,
     };
+  }
+
+  /** The move to try next, as a tag riding over the line. Being caught outranks everything else. */
+  _freshTag() {
+    if (this.latch) return { keys: KEY.burst, text: 'Snap free' };
+    if (this.launchTimer > 0 || this.pull > 0) return null;
+    if (this.stage >= 2 && this.launches === 0) return { keys: KEY.burst, text: 'Hold, then release to launch' };
+    if (this.shotsFired === 0 && this.game.totalDropsRemaining > 0) return { keys: KEY.ink, text: 'Shoot' };
+    return null;
   }
 
   getDebug() {
@@ -893,6 +908,9 @@ export class Stage1D {
       circuitBy: this.circuit.closedBy,
       circuitTimeLeft: Number(this.circuit.timeLeft.toFixed(2)),
       latched: !!this.latch,
+      aimBy: this.aimBy,
+      launches: this.launches,
+      snaps: this.snaps,
       launching: this.launchTimer > 0,
       enemies: this.enemies.length,
       bullets: this.bullets.length,
@@ -1071,8 +1089,8 @@ export class Stage1D {
       ctx.save();
       ctx.translate(e.x, e.y);
       if (held) {
-        // How far the line has twisted towards snapping the anchor
-        const twist = clamp(this.latch.turned / ((this.b.P1_ANCHOR_TWIST_DEG * Math.PI) / 180), 0, 1);
+        // How long until the anchor lets go by itself
+        const twist = clamp(this.latch.t / this.b.P1_ANCHOR_HOLD_S, 0, 1);
         ctx.strokeStyle = PALETTE.vermilion;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
@@ -1176,17 +1194,6 @@ export class Stage1D {
         ctx.stroke();
       }
 
-      // Pivot indicator ring when rotating
-      if (Math.abs(this.pivotPos) > 0.15) {
-        const pivX = this.x + Math.cos(this.angle) * (this.pivotPos * this.halfLen * 0.75);
-        const pivY = this.y + Math.sin(this.angle) * (this.pivotPos * this.halfLen * 0.75);
-        ctx.strokeStyle = PALETTE.pencil;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(pivX, pivY, 12, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
       // Loaded color bead at forward muzzle tip (§2.5)
       const hasAmmo = (this.game.dropsByColor[this.game.selectedColor] || 0) > 0;
       if (hasAmmo) {
@@ -1227,6 +1234,13 @@ export class Stage1D {
       ctx.arc(this.x, this.y, 2.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    }
+
+    const tag = !this.done && this._freshTag();
+    if (tag) {
+      const above = this.y > 150;
+      const lift = this.halfLen * Math.abs(Math.sin(this.angle)) + 34;
+      drawKeyTag(ctx, this.x, this.y + (above ? -lift : lift), tag.keys, tag.text, 0.95, this.elapsed, this.W, this.H);
     }
   }
 }

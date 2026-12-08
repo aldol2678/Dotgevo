@@ -1,6 +1,8 @@
 import { AUGMENT } from './augments.js';
 
 const TITLES = ['', 'Evolve into a Line', 'Evolve into a Plane', 'Evolve into a Solid'];
+/** Space and the mouse are action inputs: a press that was already on its way when the cards opened is not a choice. */
+const CONFIRM_GUARD_MS = 350;
 
 function element(tag, text, className) {
   const el = document.createElement(tag);
@@ -23,7 +25,7 @@ export class AugmentChoice {
       const button = event.target.closest('button');
       if (!this.active || this.suspended || !button) return;
       this.advance(performance.now());
-      if (this.active) this.confirm(Number(button.dataset.index), 'manual');
+      if (this.active && this.elapsed >= CONFIRM_GUARD_MS) this.confirm(Number(button.dataset.index), 'manual');
     });
   }
 
@@ -67,13 +69,14 @@ export class AugmentChoice {
     if (this.suspended) return;
     this.advance(performance.now());
     if (!this.active) return;
-    if (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'Tab') {
-      const direction = code === 'ArrowLeft' || (code === 'Tab' && shift) ? -1 : 1;
+    const back = code === 'ArrowLeft' || code === 'KeyA' || (code === 'Tab' && shift);
+    if (back || code === 'ArrowRight' || code === 'KeyD' || code === 'Tab') {
+      const direction = back ? -1 : 1;
       this.index = (this.index + direction + this.offer.ids.length) % this.offer.ids.length;
       this.limit = 8000;
       this.highlight();
       this.displayTime();
-    } else if (code === 'Enter' || code === 'NumpadEnter') {
+    } else if (code === 'Enter' || code === 'NumpadEnter' || (code === 'Space' && this.elapsed >= CONFIRM_GUARD_MS)) {
       this.confirm(this.index, 'manual');
     }
   }
