@@ -507,15 +507,42 @@
     "COMPLETE_BOSS": 18,
     "BOSS_ENTER_COMPLETE": 85,
     "BOSS_ENTER_GRACE_S": 150,
-    "BOSS_WEAK_CYCLE_S": 2.2,
-    "BOSS_WEAK_WINDOW_S": 0.9,
-    "BOSS_WEAK_TELEGRAPH_S": 0.3,
-    "BOSS_ASSIST_CYCLE_S": 1.6,
-    "BOSS_HP": 3,
     "BOSS_BONUS_SCORE": 3000,
     "COMPLETE_PER_CLOSE_BASE": 6,
     "COMPLETE_AREA_DIV": 5000,
     "COMPLETE_PER_CLOSE_MAX": 16
+  },
+  "boss": {
+    "INTRO_S": 2.4,
+    "DEFEAT_S": 1.6,
+    "ENTRY_INK": 1,
+    "stages": [
+      {
+        "id": "eraser",
+        "label": "STAGE 1",
+        "name": "THE ERASER",
+        "tagline": "It rubs out what you draw. Loop its heart when it glows.",
+        "HP": 3,
+        "WEAK_TELEGRAPH_S": 0.8,
+        "WEAK_WINDOW_S": 3.0,
+        "WEAK_MISS_BONUS_S": 0.7,
+        "WEAK_WINDOW_MAX_S": 5.0,
+        "WEAK_HOLD_AFTER_MISSES": 2,
+        "RECOIL_S": 0.9,
+        "HEART_INK": 1,
+        "SPARE_LAST_INK": true,
+        "HIT_INVULN_S": 2.0,
+        "SWEEP_WARN_S": 0.7,
+        "SWEEP_S": 0.72,
+        "CHARGE_WARN_S": 1.2,
+        "CHARGE_S": 0.36,
+        "CRUMB_WARN_S": 0.6,
+        "CRUMB_COUNT": 6,
+        "CRUMB_SPEED": 90,
+        "CRUMB_LIFE_S": 2.4,
+        "CRUMB_REST_S": 1.6
+      }
+    ]
   },
   "effects": {
     "TOAST_SHOW_S": 1.2,

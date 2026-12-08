@@ -13,7 +13,13 @@ Open http://localhost:8000/ in a desktop browser. JavaScript modules require HTT
 
 At each of the three evolutions, choose one of three cards with the arrow keys and Enter, or click a card. With no input, the highlighted card is selected after three seconds. Navigating with the keyboard gives eight seconds from the start of the offer. The game clock stops while choosing. Open with `?augments=off` to play the same route without cards.
 
-Close faces in 2D to raise completeness. At 85, or at 150 seconds of active run time, the Eraser arrives. Watch for its exposed red heart and close a face around it on three separate openings. Its defeat unlocks the red dot in the upper right. Touch the dot, take the final evolution card and follow the unfolding diamonds, tower and bridge in 3D.
+Close faces in 2D to raise completeness. At 85, or at 150 seconds of active run time, the boss fight begins. It is a list of stages; stage 1 is the Eraser, and it is the only one so far.
+
+A name card introduces the stage while the eraser tears in through the right edge. Nothing attacks until the card is gone, and one ink comes back. Then the eraser and you take turns. It makes one attack, announced first: a rub across your trail, a charge down a dashed lane, or six slow crumbs. Then it stops and bares its red heart. Close a loop around the heart while it glows, three times. Each hit gives one ink back. A missed opening makes the next one longer, and after two misses in a row the heart stays open until you strike it. The eraser cannot take your last ink; it rubs out the line you are drawing instead.
+
+When the eraser breaks, its pieces fly to the upper-right corner and open the red dot. Touch the dot, take the final evolution card and follow the unfolding diamonds, tower and bridge in 3D.
+
+Every boss number is in `balance.json` → `boss`. To add a stage, append its entry to `boss.stages` and register its actor in `src/boss.js`. With `?qa`, `getDebugState().stage2d.boss` reports the stage and its phase (`intro`, `fight`, `defeat`, `cleared`).
 
 The dash and magnet habits of the dot select the blade or whip. Line cuts select the spiked or warded body in 2D. Closing a face around earlier marks cleanses it. Up to four cleansed faces form landable platforms when the page folds. Your lineage and selected cards appear on the finished artwork. A run can also end when the eye runs out of ink.
 
