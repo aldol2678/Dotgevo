@@ -132,6 +132,7 @@ export class Eraser {
     this.volleyed = false;
     this.pattern = PATTERNS[this.attacks % PATTERNS.length];
     this.attacks += 1;
+    stage.game.eraserExe?.say(this.pattern);
     this.from = { ...this.body };
     if (this.pattern === 'sweep') {
       // Rub straight across the heart's patch and stop on its far side.
@@ -220,6 +221,7 @@ export class Eraser {
         this._setTurn('open');
         this._settleCrumbs(stage);
         stage.game.audio.playToast?.();
+        stage.game.eraserExe?.say('heart');
       }
     } else if (this.turn === 'open') {
       if (!this.held && this.turnAge >= this.window) {

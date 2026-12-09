@@ -40,6 +40,17 @@ Every boss number is in `balance.json` → `boss`. To add a stage, append its en
 
 The dash and magnet habits of the dot select the blade or whip. Line cuts select the spiked or warded body in 2D. Closing a face around earlier marks cleanses it. Up to four cleansed faces form landable platforms when the page folds. Your lineage and selected cards appear on the finished artwork. A run can also end when the eye runs out of ink.
 
+## Stage 1 honours (GDD v1.5 · `docs/gdd/gdd-v1.5.md`)
+
+The whole 0D→3D run is **Stage 1 · THE ERASER**. Clearing it unlocks **Stage 2 · THE SCISSORS**, which is not playable yet.
+
+- **Crumple**: a hit creases the sheet around where it landed for 0.62s (`drawCrumple` in `src/paper-motion.js`). It is drawn on the stage canvas only, changes no rule and is skipped under reduced motion.
+- **ERASER.EXE** (`src/eraser-exe.js`): a 256×50 window in the sheet's top-left corner that says in one line what the eraser just did (`1 mark erased.`, `Clearing a lane.`, `ERASER.EXE has stopped working.`). It is drawn straight after the paper and before everything the game uses, so it never covers a telegraph, an enemy, a trail or the heart, and it stays clear of the ink cells. Outside the boss it shows for 2.2s after a hit; during the boss it stays docked. Any stage can speak through `game.eraserExe.say(key, ...values)` and `game.eraserExe.dock(on)`; four 3D lines (`reopen`, `rub`, `crumbs3d`, `closed`) are written and not called yet.
+- **Timelapse**: on a clear the run is redrawn over the finished artwork, `0D · Dot` → `1D · Line` → `2D · Plane` → `3D · Solid` → signature, about 4.75s. Click the artwork to skip. The artwork canvas underneath is complete from the first frame, so saving never waits. Lost runs and reduced motion show the finished sheet at once.
+- **Title**: a cleared run earns a two-word title from how the dot and the line fought and the shape the plane favoured (`Razor Glider`, `Woven Crane`, … 12 in all), with `Unerased` in front when the run was never hit. The lineage line under it is still exactly `legacy.lineageTitle`.
+- **Unlock**: the first clear writes `dotgevo_progress_v1 = {"unlocked":2,"clears":{"1":1}}` to `localStorage` (`src/progress.js`) and the result shows `STAGE 2 : THE SCISSORS UNLOCKED`. Later clears show the banner without the emphasis. Blocked or corrupt storage is ignored. The title-screen stage slots are not built; their copy is in `STAGE_COPY`.
+- All of this copy lives in `src/copy.js`. `getDebugState()` reports `eraserExe` (`visible`, `docked`, `key`, `line`) and `crumple`. Checks: `tests/clear-honours.test.mjs` and `python tests/clear_honours.py`.
+
 ## 3D stage (GDD v1.2.2 §3.8.1 · §3.9.3 · §7)
 
 The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Three.js 0.187.0 vendored in `vendor/three/`, no CDN).

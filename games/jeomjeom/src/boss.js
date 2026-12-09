@@ -69,6 +69,9 @@ export class BossFight {
     }
     this.tear = { y: clamp(this.actor.body.y, 170, stage.H - 170), open: 0 };
     g.particles.burst(stage.W - 24, this.tear.y, 18, CARD, 210, 'scrap', 0.7);
+    // The stage's own window opens with it and stays until the last piece is gone.
+    g.eraserExe?.dock(true);
+    g.eraserExe?.say('open');
     g.shakeTimer = 0.3;
     g.shakeMag = 5;
     g.audio.playCut?.();
@@ -153,7 +156,12 @@ export class BossFight {
     g.flashTimer = down ? 0.3 : 0.14;
     g.flashColor = PALETTE.paper;
     g.audio.playCut?.();
-    if (!down) return;
+    if (!down) {
+      g.eraserExe?.say('struck', actor.rules.HP - actor.hp, actor.rules.HP);
+      return;
+    }
+    g.eraserExe?.say('crash');
+    g.eraserExe?.dock(this.index + 1 < this.stages.length);
 
     const last = this.index + 1 >= this.stages.length;
     g.track('boss_stage_clear', { stage: this.index + 1, id: this.config.id, timeMs: Math.round(g.timeMs) });
