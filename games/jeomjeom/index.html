@@ -156,9 +156,17 @@
       <div id="result-overlay" class="hidden" role="dialog" aria-labelledby="result-heading">
         <div class="result-card">
           <h1 id="result-heading" tabindex="-1">You became a solid</h1>
+          <div id="result-unlock" hidden>
+            <strong id="result-unlock-title">STAGE 2 : THE SCISSORS UNLOCKED</strong>
+            <span id="result-unlock-line"></span>
+          </div>
           <div id="result-archive-wrap">
             <canvas id="archive-canvas" role="img" aria-label="Artwork from this run" width="960" height="540"></canvas>
+            <!-- The clear timelapse plays over the finished artwork and is removed when it ends. -->
+            <canvas id="timelapse-canvas" width="960" height="540" aria-hidden="true" hidden></canvas>
+            <ol id="timelapse-steps" aria-hidden="true" hidden></ol>
           </div>
+          <div id="result-title" hidden><span class="title-lbl">TITLE</span><span id="result-epithet"></span></div>
           <div id="result-lineage" hidden></div>
           <div id="result-stats">
             <div><span class="stat-lbl">SCORE</span><span id="res-score">0</span></div>

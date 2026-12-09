@@ -14,7 +14,8 @@ import { HudController } from './hud.js';
 import { resultHeading, restartLabel } from './result.js';
 import { Stage0D } from './stage0d.js';
 import { makeFaceHistory, readLegacy, recordFace } from './legacy.js';
-import { OPENING_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle } from './paper-motion.js';
+import { OPENING_SECONDS, CRUMPLE_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle, drawCrumple } from './paper-motion.js';
+import { EraserExe } from './eraser-exe.js';
 
 const COLOR_NAME = { ink: 'Ink', vermilion: 'Vermilion', cobalt: 'Cobalt', ochre: 'Ochre' };
 
@@ -124,6 +125,7 @@ export class GameEngine {
     this.paperOpening = new URLSearchParams(window.location?.search).get('opening') !== 'dot';
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.previousImprint = null;
+    this.eraserExe = new EraserExe();
 
     this._initRunState();
     this._bindInputs();
@@ -136,6 +138,8 @@ export class GameEngine {
     this.choice.reset();
     this.tip = { text: '', left: 0 };
     this.legend = [];
+    this.crumple = null;
+    this.eraserExe.reset();
     this.augmentState = createAugmentState();
     this.augment3D = null;
     this.resultCommitted = false;
@@ -433,7 +437,8 @@ export class GameEngine {
       this.particles.ring(x, y, 52, 'ochre', 0.35);
       return false;
     }
-    if (!(spareLastInk && this.ink <= 1)) this.ink = Math.max(0, this.ink - 1);
+    const spared = spareLastInk && this.ink <= 1;
+    if (!spared) this.ink = Math.max(0, this.ink - 1);
     if (this.mode === '0d' || this.mode === '1d') {
       this.legacyMarks.smudges.push({ x, y });
       if (this.legacyMarks.smudges.length > this.balance.d2.PURIFY_SMUDGE_MAX) {
@@ -451,6 +456,11 @@ export class GameEngine {
     this.flashColor = PALETTE.vermilion;
     this.eyeExpression = 'hit';
     this.eyeExprTimer = 0.5;
+    // The page crumples around the hit, and ERASER.EXE reports what it took.
+    this.crumple = { x, y, age: 0, seed: this.hitCount };
+    if (spared) this.eraserExe?.say('spared');
+    else if (this.ink === 1) this.eraserExe?.say('lastInk');
+    else if (this.ink > 0) this.eraserExe?.say('hit', this.hitCount);
     if (onGaugePenalty) onGaugePenalty();
     this.audio.playHit();
     this.particles.burst(x, y, 14, 'vermilion', 180, 'scrap', 0.45);
@@ -1253,6 +1263,8 @@ export class GameEngine {
           pending: this.choice.active ? this.choice.offer.stage : null,
         },
         glLost: this.glLost,
+        eraserExe: this.eraserExe.state(),
+        crumple: this.crumple ? { x: Math.round(this.crumple.x), y: Math.round(this.crumple.y) } : null,
         timeMs: Math.round(this.timeMs),
         time0dEndMs: this.time0dEndMs ? Math.round(this.time0dEndMs) : null,
         time1dEndMs: this.time1dEndMs ? Math.round(this.time1dEndMs) : null,
@@ -1421,6 +1433,8 @@ export class GameEngine {
     this.audio.update(dt);
     this.hud.updateToasts(dt, this.timeMs / 1000);
     if (this.tip.left > 0) this.tip.left -= dt;
+    if (this.crumple && (this.crumple.age += dt) >= CRUMPLE_SECONDS) this.crumple = null;
+    this.eraserExe.update(dt);
 
     // Hitstop pauses simulation briefly for tactile impact
     if (this.hitstopTimer > 0) {
@@ -1514,6 +1528,31 @@ export class GameEngine {
     });
   }
 
+  /** Where the paper starts under the frame's top bar and left toolbar, in logical px. */
+  _paperCorner() {
+    const width = this.canvas.clientWidth;
+    if (!width) return { x: 14, y: 14 };
+    if (this._cornerFor !== `${width}:${this.mode}`) {
+      const scale = this.W / width;
+      const top = document.getElementById('frame-top')?.offsetHeight || 0;
+      const left = document.getElementById('frame-left-bar')?.offsetWidth || 0;
+      this._cornerFor = `${width}:${this.mode}`;
+      this._corner = { x: Math.round(left * scale) + 14, y: Math.round(top * scale) + 12 };
+    }
+    return this._corner;
+  }
+
+  /** ERASER.EXE is drawn before the stage, so nothing that plays is ever under it. */
+  _renderEraserExe(ctx, alpha = 1) {
+    if (!this.eraserExe.visible) return;
+    const { x, y } = this._paperCorner();
+    this.eraserExe.render(ctx, x, y, { alpha, still: !!this.reducedMotion?.matches });
+  }
+
+  _renderCrumple(ctx) {
+    if (this.crumple && !this.reducedMotion?.matches) drawCrumple(ctx, this.crumple, this.W, this.H);
+  }
+
   _render() {
     const ctx = this.ctx;
     // WebGL 3D: the 2D canvas is a transparent overlay (particles, flash) above the GL canvas.
@@ -1521,8 +1560,12 @@ export class GameEngine {
     if (gl3d) {
       ctx.clearRect(0, 0, this.W, this.H);
       this.stage3d.render();
-      if (this.mode === '3d' && this.stage3d.renderOverlay) this.stage3d.renderOverlay(ctx);
-      if (this.mode === '3d') this.particles.render(ctx);
+      if (this.mode === '3d') {
+        this._renderEraserExe(ctx, 0.9);
+        if (this.stage3d.renderOverlay) this.stage3d.renderOverlay(ctx);
+        this._renderCrumple(ctx);
+        this.particles.render(ctx);
+      }
       if (this.flashTimer > 0) {
         ctx.save();
         ctx.fillStyle = this.flashColor;
@@ -1560,13 +1603,16 @@ export class GameEngine {
       if (unfolding) {
         drawOpening(ctx, { scale: 1.22 }, this.stage0d, progress, this.openingDirection, this.previousImprint);
       }
+      if (!unfolding) this._renderEraserExe(ctx);
       this.stage0d.render(ctx, !unfolding);
     } else if (this.mode === '1d' && this.stage1d) {
+      this._renderEraserExe(ctx);
       this.stage1d.render(ctx);
       if (!this.reducedMotion?.matches) {
         drawFirstLine(ctx, this.pickupMarks, this.stage1d, (this.timeMs - this.time0dEndMs) / 300);
       }
     } else if (this.mode === '2d' && this.stage2d) {
+      this._renderEraserExe(ctx);
       this.stage2d.render(ctx);
       if (!this.reducedMotion?.matches) {
         const color = this.totalDropsRemaining ? this.selectedColor : 'none';
@@ -1579,6 +1625,7 @@ export class GameEngine {
     }
 
     if (this.mode !== 'ready' && this.mode !== 'fold') {
+      if (this.mode !== 'result') this._renderCrumple(ctx);
       this.particles.render(ctx);
     }
 

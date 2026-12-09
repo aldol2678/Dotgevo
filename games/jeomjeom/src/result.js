@@ -2,6 +2,8 @@ import { AUGMENT } from './augments.js';
 import { PALETTE, getElementHex, formatTime, mulberry32 } from './rng.js';
 
 import { readResultLegacy, drawPurifiedStamp, terrainFaces } from './legacy.js';
+import { STAGE_COPY, TIMELAPSE_STEPS, lineageEpithet, lineageSteps } from './copy.js';
+import { recordStageClear } from './progress.js';
 
 const STORAGE_BEST_KEY = 'jeomjeom_best_v110';
 const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
@@ -35,11 +37,45 @@ function archiveFaces(game, legacy) {
   return Array.from(faces.values());
 }
 
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const FULL = Object.freeze({ dot: 1, line: 1, plane: 1, solid: 1, sign: 1 });
+const LAPSE_ORDER = ['dot', 'line', 'plane', 'solid', 'sign'];
+// Seconds each layer takes to redraw; a layer the run never made passes in a blink.
+const LAPSE_SECONDS = { lead: 0.35, dot: 1.0, line: 0.9, plane: 1.1, solid: 0.8, sign: 0.6, empty: 0.25 };
+
+/**
+ * The clear timelapse redraws the artwork in the order it was made: the dot's path, the line's
+ * strokes, the plane's faces, the folded solid, then the signature.
+ * `layers` says which of them the run has, e.g. { dot: true, line: false, plane: true, solid: true }.
+ */
+export function planTimelapse(layers) {
+  let at = LAPSE_SECONDS.lead;
+  const phases = LAPSE_ORDER.map((key) => {
+    const seconds = key === 'sign' || layers[key] ? LAPSE_SECONDS[key] : LAPSE_SECONDS.empty;
+    const phase = { key, start: at, end: at + seconds };
+    at = phase.end;
+    return phase;
+  });
+  return { phases, total: at };
+}
+
+/** How much of each layer is drawn `seconds` into the plan, and which dimension is on screen. */
+export function timelapseAt(plan, seconds) {
+  const reveal = {};
+  let step = 0;
+  plan.phases.forEach(({ key, start, end }, i) => {
+    reveal[key] = clamp01((seconds - start) / (end - start));
+    if (seconds >= start) step = Math.min(i, TIMELAPSE_STEPS.length - 1);
+  });
+  return { reveal, step, done: seconds >= plan.total };
+}
+
 /**
  * Renders the completed run's unique Artwork Archive (§3.10, §8.9) onto any target canvas.
  * The paper, frame and signature remain visible even when the run has no marks.
+ * `reveal` (0..1 per layer) draws a moment of the clear timelapse; left out, it is the finished work.
  */
-export function renderArtworkCanvas(game, targetCanvas) {
+export function renderArtworkCanvas(game, targetCanvas, reveal = FULL) {
   const w = targetCanvas.width;
   const h = targetCanvas.height;
   const sx = w / game.W;
@@ -80,7 +116,9 @@ export function renderArtworkCanvas(game, targetCanvas) {
   }
 
   // Layer 1: 0D dot path (pencil gray, alpha 0.28)
-  if (game.dotPath.length > 1) {
+  const dotPath = reveal.dot >= 1 ? game.dotPath
+    : game.dotPath.slice(0, reveal.dot > 0 ? Math.max(1, Math.ceil(game.dotPath.length * reveal.dot)) : 0);
+  if (dotPath.length > 1) {
     ctx.save();
     ctx.strokeStyle = PALETTE.pencil;
     ctx.globalAlpha = 0.32;
@@ -88,14 +126,14 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    game.dotPath.forEach((p, idx) => {
+    dotPath.forEach((p, idx) => {
       if (idx === 0) ctx.moveTo(p.x * sx, p.y * sy);
       else ctx.lineTo(p.x * sx, p.y * sy);
     });
     ctx.stroke();
     ctx.restore();
-  } else if (game.dotPath.length === 1) {
-    const [point] = game.dotPath;
+  } else if (dotPath.length === 1) {
+    const [point] = dotPath;
     ctx.save();
     ctx.fillStyle = PALETTE.pencil;
     ctx.globalAlpha = 0.32;
@@ -104,9 +142,28 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.fill();
     ctx.restore();
   }
+  if (reveal.dot > 0 && reveal.dot < 1 && dotPath.length) {
+    // While the path is being redrawn, the dot itself leads it.
+    const head = dotPath[dotPath.length - 1];
+    ctx.save();
+    ctx.fillStyle = PALETTE.ink;
+    ctx.beginPath();
+    ctx.arc(head.x * sx, head.y * sy, 8 * sx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.vermilion;
+    ctx.beginPath();
+    ctx.arc(head.x * sx + 1.5 * sx, head.y * sy - sx, 2.4 * sx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Layer 2: 1D ink line strokes + colored tip bead
-  for (const st of game.lineStrokes) {
+  const strokesShown = game.lineStrokes.length * reveal.line;
+  game.lineStrokes.forEach((st, index) => {
+    const drawn = clamp01(strokesShown - index); // the newest stroke is still being pulled
+    if (drawn <= 0) return;
+    const x2 = st.x1 + (st.x2 - st.x1) * drawn;
+    const y2 = st.y1 + (st.y2 - st.y1) * drawn;
     ctx.save();
     ctx.strokeStyle = PALETTE.ink;
     ctx.globalAlpha = 0.72;
@@ -114,26 +171,32 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(st.x1 * sx, st.y1 * sy);
-    ctx.lineTo(st.x2 * sx, st.y2 * sy);
+    ctx.lineTo(x2 * sx, y2 * sy);
     ctx.stroke();
 
     ctx.fillStyle = getElementHex(st.color || 'ink');
     ctx.beginPath();
-    ctx.arc(st.x2 * sx, st.y2 * sy, 5 * sx, 0, Math.PI * 2);
+    ctx.arc(x2 * sx, y2 * sy, 5 * sx, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-  }
+  });
 
   // Layer 3: 2D collected colored paper faces with papercut drop shadow
   const legacy = readResultLegacy(game);
   const archivedFaces = archiveFaces(game, legacy);
-  for (const f of archivedFaces) {
+  const facesShown = archivedFaces.length * reveal.plane;
+  const laid = new Set(); // faces fully on the page: only these carry their seal
+  archivedFaces.forEach((f, index) => {
     const pts = f.points?.length >= 3 ? f.points : f.outline?.map(([x, y]) => ({ x, y })) || [];
-    if (pts.length < 3) continue;
+    if (pts.length < 3) return;
+    const settle = clamp01(facesShown - index); // the newest face is still landing
+    if (settle <= 0) return;
+    if (settle >= 1) laid.add(f);
     const uncolored = f.elementColor === 'none';
     ctx.save();
     if (!uncolored) {
       // Papercut shadow
+      ctx.globalAlpha = settle;
       ctx.fillStyle = 'rgba(20, 20, 20, 0.16)';
       ctx.beginPath();
       pts.forEach((p, idx) => {
@@ -145,7 +208,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
 
       // Colored patch
       ctx.fillStyle = getElementHex(f.elementColor || 'ink');
-      ctx.globalAlpha = 0.42;
+      ctx.globalAlpha = 0.42 * settle;
     }
     ctx.beginPath();
     pts.forEach((p, idx) => {
@@ -156,19 +219,19 @@ export function renderArtworkCanvas(game, targetCanvas) {
     if (!uncolored) ctx.fill();
 
     // `none` faces are a pencil outline only: no fill, no shadow, no ink border (§3.7.2, §3.10).
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = 0.85 * settle;
     ctx.strokeStyle = uncolored ? PALETTE.pencil : PALETTE.ink;
     ctx.lineWidth = (uncolored ? 1.6 : 2.2) * sx;
     ctx.stroke();
     ctx.restore();
-  }
+  });
 
   const [firstPlatform] = terrainFaces({ legacy, collectedFaces: archivedFaces });
   const cleanseCard = game.selectedAugments?.includes('purification') ?? game.hasAugment?.('purification');
   ctx.save();
   ctx.scale(sx, sy);
   for (const face of archivedFaces) {
-    if (face.purified === true) {
+    if (face.purified === true && (reveal.plane >= 1 || laid.has(face))) {
       const highlight = cleanseCard && firstPlatform && face.id === firstPlatform.id;
       drawPurifiedStamp(ctx, face, highlight, PALETTE.vermilion);
     }
@@ -176,8 +239,9 @@ export function renderArtworkCanvas(game, targetCanvas) {
   ctx.restore();
 
   // Layer 4: 3D origami silhouette
-  if (game.origamiSilhouette && game.origamiSilhouette.length >= 4) {
+  if (reveal.solid > 0 && game.origamiSilhouette && game.origamiSilhouette.length >= 4) {
     ctx.save();
+    ctx.globalAlpha = reveal.solid;
     ctx.strokeStyle = PALETTE.ink;
     ctx.fillStyle = 'rgba(20, 20, 20, 0.1)';
     ctx.lineWidth = 2 * sx;
@@ -192,11 +256,20 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.restore();
   }
 
-  // Vermilion stamp dot + signature (§3.10)
+  // Inner gallery frame border (clear of the signature and the seals drawn after it).
+  ctx.strokeStyle = 'rgba(20, 20, 20, 0.25)';
+  ctx.lineWidth = Math.max(1, 2 * sx);
+  ctx.strokeRect(14 * sx, 14 * sy, w - 28 * sx, h - 28 * sy);
+
+  // Nothing below is on the page until the timelapse reaches the signature.
+  if (reveal.sign <= 0) return;
+
+  // Vermilion stamp dot + signature (§3.10). In the timelapse the stamp lands last, a little large.
   ctx.save();
+  ctx.globalAlpha = reveal.sign;
   ctx.fillStyle = PALETTE.vermilion;
   ctx.beginPath();
-  ctx.arc(w - 52 * sx, h - 54 * sy, 10 * sx, 0, Math.PI * 2);
+  ctx.arc(w - 52 * sx, h - 54 * sy, (10 + 8 * (1 - reveal.sign)) * sx, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = 'rgba(20, 20, 20, 0.72)';
@@ -211,6 +284,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
 
   if (legacy) {
     ctx.save();
+    ctx.globalAlpha = reveal.sign;
     ctx.fillStyle = PALETTE.pencil;
     ctx.font = `600 ${Math.max(11, Math.round(19 * sx))}px ui-monospace, monospace`;
     ctx.textAlign = 'right';
@@ -224,6 +298,7 @@ export function renderArtworkCanvas(game, targetCanvas) {
     const x = (42 + 34 * index) * sx;
     const y = h - 55 * sy;
     ctx.save();
+    ctx.globalAlpha = reveal.sign;
     ctx.strokeStyle = PALETTE.vermilion;
     ctx.fillStyle = PALETTE.vermilion;
     ctx.lineWidth = Math.max(1, 1.5 * sx);
@@ -234,11 +309,6 @@ export function renderArtworkCanvas(game, targetCanvas) {
     ctx.fillText(AUGMENT[id].mark, x, y);
     ctx.restore();
   });
-
-  // Inner gallery frame border
-  ctx.strokeStyle = 'rgba(20, 20, 20, 0.25)';
-  ctx.lineWidth = Math.max(1, 2 * sx);
-  ctx.strokeRect(14 * sx, 14 * sy, w - 28 * sx, h - 28 * sy);
 }
 
 const DIMENSION_HEADINGS = {
@@ -255,6 +325,107 @@ export function resultHeading(dimension, won) {
 
 export function restartLabel(seconds) {
   return seconds > 0 ? `Restart available in ${Math.ceil(seconds)}s` : 'R · Restart';
+}
+
+let lapse = null; // the timelapse now playing, if any
+
+/** Stop the timelapse and show the finished artwork underneath it. */
+export function endTimelapse() {
+  const wrap = document.getElementById('result-archive-wrap');
+  if (wrap) delete wrap.dataset.lapse;
+  document.getElementById('timelapse-canvas')?.setAttribute('hidden', '');
+  document.getElementById('timelapse-steps')?.setAttribute('hidden', '');
+  document.getElementById('result-title')?.classList.add('stamped');
+  lapse = null;
+}
+
+/**
+ * Redraw the run on a canvas laid over the finished artwork, one dimension after another.
+ * The artwork canvas itself is complete from the first frame, so saving it never waits.
+ */
+function playTimelapse(game) {
+  const wrap = document.getElementById('result-archive-wrap');
+  const canvas = document.getElementById('timelapse-canvas');
+  const steps = document.getElementById('timelapse-steps');
+  if (!wrap || !canvas || !steps) return;
+  const plan = planTimelapse({
+    dot: game.dotPath.length > 0,
+    line: game.lineStrokes.length > 0,
+    plane: game.collectedFaces.length > 0 || !!game.lastHandoffState?.collectedFaces?.length,
+    solid: game.origamiSilhouette?.length >= 4,
+  });
+  const mine = { plan, startedAt: performance.now(), step: -1 };
+  lapse = mine;
+  wrap.dataset.lapse = 'playing';
+  canvas.removeAttribute('hidden');
+  steps.removeAttribute('hidden');
+  steps.replaceChildren(...TIMELAPSE_STEPS.map((label) => {
+    const item = document.createElement('li');
+    item.textContent = label;
+    return item;
+  }));
+  document.getElementById('result-title')?.classList.remove('stamped');
+  wrap.onclick = () => { if (lapse === mine) endTimelapse(); };
+
+  const frame = () => {
+    if (lapse !== mine) return;
+    if (game.mode !== 'result') {
+      endTimelapse();
+      return;
+    }
+    const { reveal, step, done } = timelapseAt(plan, (performance.now() - mine.startedAt) / 1000);
+    renderArtworkCanvas(game, canvas, reveal);
+    if (step !== mine.step) {
+      mine.step = step;
+      [...steps.children].forEach((item, i) => {
+        item.classList.toggle('on', i <= step);
+        item.classList.toggle('now', i === step);
+      });
+    }
+    if (done) endTimelapse();
+    else requestAnimationFrame(frame);
+  };
+  frame();
+}
+
+/** The clear's title, the lineage it comes from, and the stage the clear opened. */
+function showClearHonours(game, won, legacy) {
+  const cleared = won && game.reachedDimension === '3D';
+  const epithet = cleared && legacy ? lineageEpithet(legacy, { unerased: game.hitCount === 0 }) : '';
+  const title = document.getElementById('result-title');
+  if (title) {
+    document.getElementById('result-epithet').textContent = epithet;
+    title.hidden = !epithet;
+  }
+
+  const lineage = document.getElementById('result-lineage');
+  const steps = lineageSteps(legacy?.lineageTitle);
+  if (steps.length) {
+    // Three names joined by arrows: the text reads exactly as the lineage title.
+    lineage.replaceChildren(...steps.flatMap(({ dimension, name }, i) => {
+      const step = document.createElement('span');
+      step.className = 'lineage-step';
+      step.dataset.dimension = dimension;
+      step.textContent = name;
+      return i ? [' → ', step] : [step];
+    }));
+  } else {
+    lineage.textContent = legacy?.lineageTitle || '';
+  }
+  lineage.hidden = !legacy;
+
+  const unlock = document.getElementById('result-unlock');
+  if (unlock) {
+    unlock.hidden = !cleared;
+    if (cleared) {
+      const { unlockedNow } = recordStageClear(1);
+      unlock.classList.toggle('fresh', unlockedNow === 2);
+      document.getElementById('result-unlock-title').textContent = STAGE_COPY.unlockBanner;
+      document.getElementById('result-unlock-line').textContent =
+        unlockedNow === 2 ? STAGE_COPY.unlockLine : STAGE_COPY.unlockedBefore;
+    }
+  }
+  return cleared;
 }
 
 export function showResultScreen(game, won) {
@@ -281,11 +452,11 @@ export function showResultScreen(game, won) {
     `Enemy points +${game.scoreBreakdown.enemies} · Bonus +${game.scoreBreakdown.bonuses}`;
 
   const legacy = readResultLegacy(game);
-  const lineage = document.getElementById('result-lineage');
-  lineage.textContent = legacy?.lineageTitle || '';
-  lineage.hidden = !legacy;
+  const cleared = showClearHonours(game, won, legacy);
   const previewCanvas = document.getElementById('archive-canvas');
   renderArtworkCanvas(game, previewCanvas);
+  endTimelapse();
+  if (cleared && !game.reducedMotion?.matches) playTimelapse(game);
 
   // Store recent 3 local summaries with 480px thumbnail (§3.10)
   try {

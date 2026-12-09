@@ -268,3 +268,57 @@ export function drawFlap(ctx, flap, progress) {
   ctx.stroke();
   ctx.restore();
 }
+
+export const CRUMPLE_SECONDS = 0.62;
+
+/**
+ * The page crumples around a hit and springs flat again. Creases radiate from the hit as
+ * pairs of a lit edge and a shaded facet; `seed` keeps one hit's creases still while it plays.
+ * Nothing here is opaque: the heaviest facet is a 10% shade.
+ */
+export function drawCrumple(ctx, crumple, W, H) {
+  const t = crumple.age / CRUMPLE_SECONDS;
+  if (t < 0 || t >= 1) return;
+  // Snap in over the first tenth, then relax.
+  const strength = t < 0.1 ? t / 0.1 : (1 - (t - 0.1) / 0.9) ** 2;
+  let seed = (crumple.seed * 2654435761) >>> 0;
+  const sample = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const reach = Math.hypot(W, H) * 0.34;
+  const count = 9;
+  const spokes = Array.from({ length: count }, (_, i) => {
+    const angle = (i + sample() * 0.7) / count * Math.PI * 2;
+    const length = reach * (0.45 + sample() * 0.55);
+    const bend = (sample() - 0.5) * 0.5;
+    const mid = {
+      x: crumple.x + Math.cos(angle + bend) * length * 0.5,
+      y: crumple.y + Math.sin(angle + bend) * length * 0.5,
+    };
+    const end = { x: crumple.x + Math.cos(angle) * length, y: crumple.y + Math.sin(angle) * length };
+    return { mid, end };
+  });
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // Facets between neighbouring creases: every other one falls into shade.
+  for (let i = 0; i < count; i += 2) {
+    const a = spokes[i], b = spokes[(i + 1) % count];
+    path(ctx, [{ x: crumple.x, y: crumple.y }, a.mid, a.end, b.end, b.mid]);
+    ctx.fillStyle = `rgba(64, 48, 30, ${0.1 * strength})`;
+    ctx.fill();
+  }
+  for (const { mid, end } of spokes) {
+    const crease = [{ x: crumple.x, y: crumple.y }, mid, end];
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = `rgba(64, 48, 30, ${0.3 * strength})`;
+    path(ctx, crease.map(p => ({ x: p.x + 1.2, y: p.y + 1.6 })), false);
+    ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = `rgba(255, 250, 236, ${0.75 * strength})`;
+    path(ctx, crease, false);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
