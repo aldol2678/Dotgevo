@@ -129,12 +129,14 @@ export class BossFight {
       // Closed a moment early. The loop holds, and the hit lands as the heart opens inside it.
       actor.caught = true;
       stage.game.particles.floatText(x, y - 34, 'Caught', 'vermilion', 0.8);
+      stage.game.eraserExe?.say('buffered');
       return true;
     }
     // Far too early: the patch is inked now, so the heart needs a fresh one.
     if (fresh) {
       actor.chooseHeart(stage);
       stage.game.particles.floatText(x, y - 34, 'Too early — wait for the glow', 'pencil', 1.1);
+      stage.game.eraserExe?.say('eager');
     }
     return false;
   }
@@ -185,6 +187,7 @@ export class BossFight {
 
   /** The stage could not take the last ink. It rubs out the line being drawn instead. */
   onSpared(stage) {
+    stage.rubOut?.(stage.trail);
     stage.trail = [{ x: stage.x, y: stage.y, age: 0 }];
     stage.trailLen = 0;
     stage.game.particles.floatText(stage.x, stage.y - 26, 'Last drop holds', 'ink', 1.1);

@@ -113,6 +113,17 @@ function distToWall(px, py, w) {
   return { dist: Math.hypot(px - cx, py - cy), cx, cy };
 }
 
+function residueLength(pts) {
+  let length = 0;
+  for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  return length;
+}
+
+function tracePath(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+}
+
 // The enclosing face can be long or concave. Distance to its centre would miss objects at a tip.
 function nearestToOutline(objects, points, radius, limit) {
   const candidates = [];
@@ -200,6 +211,12 @@ export class Stage2D {
     this.lastFaceAt = 0;
     this.redDotActive = false;
     this.done = false;
+
+    // Rubbed-out trail the eraser leaves behind, and the run of faces closed in quick succession.
+    this.residues = [];
+    this.chain = 0;
+    this.lastChainAt = -Infinity;
+    this.chainSaidAt = -Infinity;
   }
 
   enter(startX, startY) {
@@ -281,6 +298,10 @@ export class Stage2D {
     this.lastFaceAt = 0;
     this.redDotActive = false;
     this.done = false;
+    this.residues = [];
+    this.chain = 0;
+    this.lastChainAt = -Infinity;
+    this.chainSaidAt = -Infinity;
 
     this.game.generation = 1;
     this.game.completeness = 0;
@@ -293,6 +314,8 @@ export class Stage2D {
       this.game.timeMs / 1000,
       this.game.audio,
     );
+    // Nothing to erase yet: the eraser notices a clean page.
+    if ((this.game.hitCount || 0) === 0) this.game.eraserExe?.say('clean');
 
     // Seed 5 field drops on the graph paper + 2 initial gray dots so the arena feels alive
     for (let i = 0; i < 5; i++) this._spawnFieldDrop();
@@ -542,6 +565,7 @@ export class Stage2D {
 
     // Update trail & detect face closing!
     this._updateTrailAndClose(dt, prevX, prevY);
+    this._updateResidues(dt);
 
     // Update afterimages, slashes, ward
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
@@ -572,6 +596,7 @@ export class Stage2D {
         this.game.timeMs >= this.compB.BOSS_ENTER_GRACE_S * 1000)) {
       const by = this.game.completeness >= this.compB.BOSS_ENTER_COMPLETE ? 'completeness' : 'time';
       this.game.completeness = Math.max(this.game.completeness, this.compB.BOSS_ENTER_COMPLETE);
+      this.game.bossEnteredBy = by;
       this.boss = new BossFight(this, by);
       this.game.track('eraser_start', { by, timeMs: Math.round(this.game.timeMs) });
     }
@@ -665,6 +690,74 @@ export class Stage2D {
     this.trailLen = 0;
     this.game.hud.showNotice('Your trail joined into a face', this.game.timeMs / 1000, this.game.audio, 'Assist');
     this.game.track('first_face_assist', { closedBy: 'auto', timeMs: Math.round(this.game.timeMs) });
+  }
+
+  /**
+   * The eraser took these trail points. They stay on the page as a faint rubbed-out mark; rolling
+   * back over most of it restores the line ("Nothing was lost"). A piece rubbed out right after the
+   * previous one, as a sweep does frame by frame, continues the same mark.
+   */
+  rubOut(points) {
+    if (!points?.length) return;
+    this.game.linesErased = (this.game.linesErased || 0) + 1;
+    const pts = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
+      .map(p => ({ x: p.x, y: p.y, restored: false }));
+    const last = this.residues.at(-1);
+    if (last && !last.restored && last.age < 1 && pts.length) {
+      const tail = last.pts.at(-1);
+      if (Math.hypot(tail.x - pts[0].x, tail.y - pts[0].y) <= 30) {
+        last.pts.push(...pts);
+        last.length = residueLength(last.pts);
+        return;
+      }
+    }
+    const length = residueLength(pts);
+    if (pts.length < 2) return;
+    this.residues.push({ pts, length, age: 0, restored: false, restoredAt: null, traced: 0 });
+    while (this.residues.length > this.b.P2_RESIDUE_MAX) {
+      const oldest = this.residues.findIndex(r => r.restored);
+      this.residues.splice(oldest >= 0 ? oldest : 0, 1);
+    }
+  }
+
+  _updateResidues(dt) {
+    const b = this.b;
+    for (let i = this.residues.length - 1; i >= 0; i--) {
+      const r = this.residues[i];
+      r.age += dt;
+      if (r.restored) continue;
+      if (r.age >= b.P2_RESIDUE_LIFE_S) {
+        this.residues.splice(i, 1);
+        continue;
+      }
+      if (r.length < b.P2_RESIDUE_MIN_LEN) continue; // a speck: shown, but not worth tracing
+      for (const p of r.pts) {
+        if (!p.restored && Math.hypot(p.x - this.x, p.y - this.y) <= b.P2_RESIDUE_TRACE_R) {
+          p.restored = true;
+          r.traced += 1;
+        }
+      }
+      if (r.traced / r.pts.length >= b.P2_RESIDUE_RESTORE_FRAC) this._restoreResidue(r);
+    }
+  }
+
+  _restoreResidue(r) {
+    const b = this.b;
+    const g = this.game;
+    r.restored = true;
+    r.restoredAt = this.elapsed;
+    for (const p of r.pts) p.restored = true;
+    g.residuesRestored = (g.residuesRestored || 0) + 1;
+    g.score += b.P2_RESIDUE_SCORE;
+    if (g.scoreBreakdown) g.scoreBreakdown.bonuses = (g.scoreBreakdown.bonuses || 0) + b.P2_RESIDUE_SCORE;
+    g.addQuills(b.P2_RESIDUE_QUILLS);
+    g.completeness = clamp((g.completeness || 0) + b.P2_RESIDUE_COMPLETE, 0, 100);
+    const mid = r.pts[Math.floor(r.pts.length / 2)];
+    g.particles.ring(mid.x, mid.y, 46, 'ink', 0.4);
+    g.particles.floatText(mid.x, mid.y - 22, 'Restored', 'ink', 0.9);
+    g.audio.playPickup?.(3);
+    g.eraserExe?.say('restored');
+    g.track('residue_restored', { points: r.pts.length, timeMs: Math.round(g.timeMs || 0) });
   }
 
   get lungeUnlocked() { return this.lungeUnlockedAt !== null; }
@@ -807,6 +900,21 @@ export class Stage2D {
     this.game.addQuills(this.b.P2_QUILL_FROM_CLOSE);
 
     this.game.facesTotal += 1;
+    // Faces drawn in quick succession form a chain: each one after the first adds a little completeness.
+    let chain = 0;
+    if (closedBy === 'cross' || closedBy === 'snap') {
+      chain = this.elapsed - this.lastChainAt <= this.b.P2_CHAIN_WINDOW_S ? this.chain + 1 : 1;
+      this.chain = chain;
+      this.lastChainAt = this.elapsed;
+      this.game.faceChainMax = Math.max(this.game.faceChainMax || 0, chain);
+      const bonus = Math.min(this.b.P2_CHAIN_COMPLETE_MAX, (chain - 1) * this.b.P2_CHAIN_COMPLETE_STEP);
+      if (bonus > 0) this.game.completeness = clamp(this.game.completeness + bonus, 0, 100);
+      if (chain >= 2) this.game.track('face_chain', { chain, bonus, timeMs: Math.round(this.game.timeMs) });
+      if (chain === 3 && !this.boss && this.elapsed - this.chainSaidAt > 12) {
+        this.chainSaidAt = this.elapsed;
+        this.game.eraserExe?.say('chain');
+      }
+    }
     this.game.facesByColor[faceColor] = (this.game.facesByColor[faceColor] || 0) + 1;
     if (this.game.firstFaceCloseMs === null) {
       this.game.firstFaceCloseMethod = closedBy;
@@ -905,7 +1013,9 @@ export class Stage2D {
     this._checkGenerationUpgrade(cx, cy);
 
     this.lastFaceAt = this.elapsed;
-    this.game.audio.playFaceClose(effArea >= 20000);
+    const steps = this.b.P2_CHAIN_PITCH_STEPS;
+    this.game.audio.playFaceClose(effArea >= 20000, chain > 1 ? steps[Math.min(chain - 1, steps.length - 1)] : 0);
+    if (chain >= 2) this.game.particles.floatText(cx, cy + 20, `Chain ×${chain}`, 'vermilion', 0.8);
     this.game.particles.burst(cx, cy, 22, faceColor, 180, 'scrap', 0.5);
     this.game.particles.ring(cx, cy, Math.min(200, Math.sqrt(effArea) * 0.8), faceColor, 0.45);
     this.game.particles.floatText(cx, cy, `+${facePts}`, faceColor, 0.9);
@@ -993,6 +1103,7 @@ export class Stage2D {
     const hurt = this.game.damageEye(this.x, this.y, () => {
       this.game.completeness = Math.max(0, this.game.completeness + (this.damageCompleteness ?? this.compB.COMPLETE_HIT));
     }, rules ?? undefined);
+    if (hurt) this.chain = 0;
     if (hurt && rules?.spareLastInk && this.game.ink === ink) this.boss.onSpared(this);
     return hurt;
   }
@@ -1251,6 +1362,9 @@ export class Stage2D {
       lunges: this.lunges,
       slashes: this.slashUses,
       wards: this.wardUses,
+      chain: this.chain,
+      residues: this.residues.map(r => ({ points: r.pts.length, length: Math.round(r.length),
+        traced: r.traced, restored: r.restored })),
     };
   }
 
@@ -1408,6 +1522,43 @@ export class Stage2D {
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Rubbed-out marks: faint and dashed until rolled over, then a settled pencil line.
+    for (const r of this.residues) {
+      const fade = r.restored ? 1 : clamp((this.b.P2_RESIDUE_LIFE_S - r.age) / 2, 0, 1);
+      if (fade <= 0 || r.pts.length < 2) continue;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (r.restored) {
+        const pop = clamp((this.elapsed - r.restoredAt) / 0.35, 0, 1);
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.globalAlpha = 0.45 + 0.35 * (1 - pop);
+        ctx.lineWidth = 2.4 + 2 * (1 - pop);
+        tracePath(ctx, r.pts);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = PALETTE.pencil;
+        ctx.globalAlpha = 0.34 * fade;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 6]);
+        tracePath(ctx, r.pts);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // The part already rolled over is back in pencil.
+        ctx.globalAlpha = 0.6 * fade;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 1; i < r.pts.length; i++) {
+          const a = r.pts[i - 1], p = r.pts[i];
+          if (!a.restored || !p.restored) continue;
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+      }
       ctx.restore();
     }
 

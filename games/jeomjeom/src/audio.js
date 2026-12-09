@@ -109,6 +109,12 @@ export class AudioSystem {
     const el = new Audio(MP3_BASE + file);
     el.preload = 'auto';
     el.playbackRate = rate;
+    // A changed rate is a changed note (the face-close chain climbs a scale), not a faster clip.
+    if (rate !== 1) {
+      el.preservesPitch = false;
+      el.mozPreservesPitch = false;
+      el.webkitPreservesPitch = false;
+    }
     el.volume = volume;
     if (narration) this._narrClip = el;
     this._activeClips.set(el, volume);
@@ -282,12 +288,15 @@ export class AudioSystem {
     this._tone(NOTES.D5, 0.15, 'triangle', 0.15, NOTES.G5);
   }
 
-  playFaceClose(big = false) {
+  /** `semitones` raises the close for each face of a chain (balance d2.P2_CHAIN_PITCH_STEPS). */
+  playFaceClose(big = false, semitones = 0) {
+    const rate = 2 ** (Math.max(0, semitones) / 12);
     this._playMp3('faceClose', SFX_FILES.faceClose, {
+      rate,
       volume: big ? 0.9 : 0.8,
       fallback: () => {
-        this._tone(big ? NOTES.G5 : NOTES.D5, 0.28, 'triangle', 0.18, big ? NOTES.C6 : NOTES.G5);
-        this._tone(NOTES.C4, 0.22, 'sine', 0.12);
+        this._tone((big ? NOTES.G5 : NOTES.D5) * rate, 0.28, 'triangle', 0.18, (big ? NOTES.C6 : NOTES.G5) * rate);
+        this._tone(NOTES.C4 * rate, 0.22, 'sine', 0.12);
       },
     });
   }
