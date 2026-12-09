@@ -124,7 +124,7 @@ class EnglishCopy(TestCase):
           const button = document.querySelector('#btn-restart');
           return [button.disabled, button.textContent];
         }''')
-        self.assertEqual(initial, [True, 'Restart available in 2s'])
+        self.assertEqual(initial, [True, 'Restart available in 1s'])
         page.clock.fast_forward(2100)
         page.clock.resume()
         expect(page.locator('#result-heading')).to_have_text('You became a solid · Out of ink')
