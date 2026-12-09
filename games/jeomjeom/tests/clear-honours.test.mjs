@@ -53,6 +53,8 @@ test('stage and ERASER.EXE copy is short, English and complete', () => {
   assert.equal(eraserLine('hit', 1), '1 mark erased.');
   assert.equal(eraserLine('hit', 3), '3 marks erased.');
   assert.equal(eraserLine('struck', 2, 3), 'Error: heart 2 of 3 lost.');
+  // The window never tells the player the opposite of the bottom hint ("Close a loop around it").
+  assert.equal(eraserLine('heart'), 'Warning: heart exposed.');
   assert.equal(eraserLine('no-such-line'), '');
   for (const key of Object.keys(ERASER_EXE.lines)) {
     const line = eraserLine(key, 2, 3);

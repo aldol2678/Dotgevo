@@ -88,7 +88,7 @@ export class EraserExe {
     ctx.font = '700 11px ui-monospace, monospace';
     ctx.fillText(ERASER_EXE.title, left + 23, top + 9);
     // One line of status. The serious ones are in vermilion.
-    const alarm = this.key === 'crash' || this.key === 'struck' || this.key === 'lastInk';
+    const alarm = this.key === 'crash' || this.key === 'struck' || this.key === 'lastInk' || this.key === 'heart';
     ctx.fillStyle = alarm ? PALETTE.vermilion : PALETTE.ink;
     ctx.font = '600 12px ui-monospace, monospace';
     ctx.fillText(this.line, left + 9, top + 34, WINDOW_W - 18);

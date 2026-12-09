@@ -94,7 +94,7 @@ GDD 원본은 저장소 밖에 있습니다. 이 문서는 원본의 같은 번�
 | 보스전 | 지우개가 등장할 때 열려서 부서질 때까지 붙어 있다. 문장만 바뀐다 | 구현됨 |
 | 0D 역접힘 중 | 그리지 않는다 | 구현됨 |
 | 3D | 2D와 같은 창을 불투명도 0.9로 무대 위 구석에 그린다. 지우개가 다시 나타날 때 열린다 | 창은 구현됨, 3D에서 부르는 곳은 미구현 |
-| 경고 문장 | 심장을 잃음·멈춤·잉크 1 남음은 주홍 글씨 | 구현됨 |
+| 경고 문장 | 심장 드러남·심장을 잃음·멈춤·잉크 1 남음은 주홍 글씨 | 구현됨 |
 
 **문장 표** (정본은 `games/jeomjeom/src/copy.js`의 `ERASER_EXE`)
 
@@ -107,7 +107,7 @@ GDD 원본은 저장소 밖에 있습니다. 이 문서는 원본의 같은 번�
 | `sweep` | 문지르기 예고 | `Rubbing out a strip.` | 한 줄을 문질러 지운다 |
 | `charge` | 돌진 예고 | `Clearing a lane.` | 길 하나를 비운다 |
 | `crumbs` | 부스러기 예고 | `Shaking off crumbs.` | 부스러기를 턴다 |
-| `heart` | 심장 열림 | `Heart exposed. Do not circle it.` | 심장이 드러났다. 감싸지 마라 |
+| `heart` | 심장 열림 | `Warning: heart exposed.` | 경고: 심장이 드러났다 |
 | `struck` | 약점 타격 | `Error: heart 1 of 3 lost.` | 오류: 심장 3개 중 1개를 잃었다 |
 | `crash` | 2D 처치 | `ERASER.EXE has stopped working.` | 작동을 멈췄다 |
 | `reopen` | 3D에서 다시 나타남 | `Restarted. Scanning 3D…` | 다시 시작. 3D를 훑는 중 |
@@ -115,7 +115,7 @@ GDD 원본은 저장소 밖에 있습니다. 이 문서는 원본의 같은 번�
 | `crumbs3d` | 3D 부스러기 | `Dropping crumbs.` | 부스러기를 떨어뜨린다 |
 | `closed` | 정상의 주홍점 도달 | `Closed. Nothing was lost.` | 닫혔다. 잃은 것은 없다 |
 
-- `heart`는 지우개가 하는 말이다. 플레이어가 해야 할 일의 반대를 말한다. 실제 안내는 화면 아래 한 줄(`Heart opening — draw a loop around it`)이 맡으므로 정보가 엇갈리지 않는다.
+- 창의 문장은 지우개의 말투로 쓰되, 화면 아래 안내(`Heart open! Close a loop around it`)와 **반대되는 지시를 하지 않는다.** 처음에는 `heart`가 `Do not circle it.`으로 플레이어를 속였는데, 여울 QA에서 같은 화면의 두 문장이 반대로 읽힌다는 지적이 있어 경고문으로 바꿨다(2026-12-09).
 - 3D의 네 문장은 문구만 정해져 있다. 3D 지우개를 만들 때 `game.eraserExe.dock(true)`로 열고 `game.eraserExe.say('reopen')`처럼 부른다.
 
 ## 3.7.5.4 3D 마무리 — 지우개가 책상으로 내려온다 (새 절 · 미구현)

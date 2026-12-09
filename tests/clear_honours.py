@@ -119,6 +119,11 @@ class ClearHonours(TestCase):
             self.assertEqual(lines, ["Error: heart 1 of 3 lost.", "Error: heart 2 of 3 lost.",
                                      "ERASER.EXE has stopped working."])
             self.assertFalse(page.evaluate(f"{STATE}.eraserExe.docked"))
+            # The crash report outlasts the eraser's break-up (1.6s) and then closes by itself.
+            tick(1700)
+            self.assertTrue(page.evaluate(f"{STATE}.eraserExe.visible"))
+            tick(1100)
+            self.assertFalse(page.evaluate(f"{STATE}.eraserExe.visible"))
 
             # ---- Clear: the banner, then the run redrawn dimension by dimension, then the title.
             self.clear_stage(page, tick)

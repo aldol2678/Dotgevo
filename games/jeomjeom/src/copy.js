@@ -62,7 +62,8 @@ export const ERASER_EXE = {
     sweep: 'Rubbing out a strip.',
     charge: 'Clearing a lane.',
     crumbs: 'Shaking off crumbs.',
-    heart: 'Heart exposed. Do not circle it.',
+    // Says what the bottom hint says, in its own voice: the two must never give opposite orders.
+    heart: 'Warning: heart exposed.',
     struck: (lost, of) => `Error: heart ${lost} of ${of} lost.`,
     crash: 'ERASER.EXE has stopped working.',
     // 3D: the eraser comes back for the folded world.
