@@ -1198,3 +1198,88 @@ html, body {
   #augment-cards button > :not(.augment-mark) { grid-column: 2; }
   #augment-help { font-size: 11px; }
 }
+
+/* Clear honours: the stage a clear opened, the timelapse over the artwork, and the run's title. */
+#result-unlock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 12px;
+  width: min(100%, 560px);
+  padding: 5px 10px;
+  border: 2px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--sans);
+  text-align: center;
+}
+#result-unlock[hidden] { display: none; }
+#result-unlock-title { font-size: clamp(12px, 1.8vw, 15px); font-weight: 800; letter-spacing: .08em; }
+#result-unlock-line { font-size: 11px; opacity: .82; }
+#result-unlock.fresh { background: var(--ui-red); border-color: var(--ui-red); animation: unlock-in .5s ease-out both; }
+@keyframes unlock-in {
+  0% { transform: scale(.92); opacity: 0; }
+  60% { transform: scale(1.03); opacity: 1; }
+  100% { transform: none; }
+}
+
+#result-archive-wrap { position: relative; }
+#result-archive-wrap[data-lapse="playing"] { cursor: pointer; }
+#timelapse-canvas {
+  position: absolute;
+  inset: 3px;
+  width: calc(100% - 6px);
+  height: calc(100% - 6px);
+}
+#timelapse-canvas[hidden], #timelapse-steps[hidden] { display: none; }
+#timelapse-steps {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 700 10px/1 var(--mono, ui-monospace, monospace);
+}
+#timelapse-steps li {
+  padding: 3px 5px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ui-muted);
+  opacity: .55;
+}
+#timelapse-steps li.on { opacity: 1; color: var(--ink); }
+#timelapse-steps li.now { background: var(--ink); color: var(--paper); }
+
+#result-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--sans);
+  opacity: 0;
+  transform: scale(1.12);
+}
+#result-title[hidden] { display: none; }
+#result-title.stamped { opacity: 1; transform: none; transition: opacity .25s ease-out, transform .25s ease-out; }
+#result-title .title-lbl { font-size: 9px; font-weight: 800; letter-spacing: .12em; color: var(--ui-muted); }
+#result-epithet { font-size: clamp(15px, 2.4vw, 21px); font-weight: 800; letter-spacing: .04em; color: var(--ui-red); text-transform: uppercase; }
+.lineage-step::before {
+  content: attr(data-dimension);
+  margin-right: 4px;
+  font-size: .78em;
+  font-weight: 800;
+  color: var(--ui-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  #result-unlock.fresh { animation: none; }
+  #result-title.stamped { transition: none; }
+}
+@media (max-width: 420px) {
+  #timelapse-steps { font-size: 8px; gap: 2px; left: 6px; bottom: 6px; }
+  #timelapse-steps li { padding: 2px 3px; }
+}
