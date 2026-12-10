@@ -1,0 +1,3 @@
+worst difference from Math.* in units in the last place: { sin: 1, cos: 1, atan: 0, atan2: 0, hypot: 2, sinBig: 1, cosBig: 1 } sin hist { '0': 1980887, '1': 19113 }
+special-case mismatches: 0 | sin(2.5) 0.5984721441039564 Math 0.5984721441039564 | fingerprint 0ed87f79-85289 v22.23.5
+10M calls: ours 544 ms, Math 124 ms

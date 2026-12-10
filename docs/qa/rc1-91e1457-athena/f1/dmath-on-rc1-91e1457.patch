@@ -1,0 +1,790 @@
+diff --git a/docs/gdd/gdd-v2.0.md b/docs/gdd/gdd-v2.0.md
+index 22946bb..067be3e 100644
+--- a/docs/gdd/gdd-v2.0.md
++++ b/docs/gdd/gdd-v2.0.md
+@@ -270,7 +270,7 @@ v1은 0D·1D·2D·3D가 서로 다른 놀이 네 개였다. 차원마다 규칙
+ | 58 | **창은 벽이 되지 않는다.** 게이지가 차면 출구가 뜨고, 시간 상한을 넘기면 게이지가 스스로 차며, 출구를 감싸면 다음 창이다 | 통과(〃) |
+ | 59 | **UI 무기가 적힌 대로 듣는다.** 스크롤바, 지우개, 눈, 자물쇠, EXTRUDE, 기즈모 | 통과(〃) |
+ | 60 | **보스가 공정하다.** 모든 공격에 0.9초 예고가 먼저 오고, 예고 이벤트와 공격이 한 번씩만 일어난다. 반쯤 걸친 고리는 치지 않는다 | 통과(〃) |
+-| 61 | **한 판이 끝까지 돈다.** 무적 봇이 다섯 시드에서 세 창을 모두 지난다. 같은 시드와 같은 입력은 같은 판이다 | 통과(〃, `tests/v2_smoke.py`) |
++| 61 | **한 판이 끝까지 돈다.** 무적 봇이 다섯 시드에서 세 창을 모두 지난다. 같은 시드와 같은 입력은 같은 판이고, 엔진이 달라도(Node와 Chromium) 그렇다 | 통과(〃, `tests/v2_smoke.py`, `tests/v2-dmath.test.mjs`) |
+ | 62 | **첫 키가 판을 시작하고 움직인다.** 실제 키로 그린 네모가 닫힌다. `Ctrl+F`는 게임이 받지 않는다 | 통과(`tests/v2_smoke.py`) |
+ | 63 | **첫 10초가 조용하다.** 시작 글줄이 플레이어 옆에 있고, 첫 컷 전(늦어도 7초)에는 커서가 없으며, 첫 컷 0.8초 뒤 첫 커서가 온다 | 통과(`v2-core.test.mjs`) |
+ | 64 | **스프라이트 목록과 파일이 맞는다.** 목록의 키는 실제 종류이고 PNG가 저장소에 있으며, 목록에 있는 것만 불러온다(없는 파일을 찾아 콘솔에 오류를 남기지 않는다) | 통과(`v2-sprites.test.mjs`, `tests/v2_smoke.py`) |
+@@ -300,7 +300,7 @@ v1은 0D·1D·2D·3D가 서로 다른 놀이 네 개였다. 차원마다 규칙
+ | --- | --- | --- |
+ | 사람 손으로 아직 아무도 해 보지 않았다 | 수치 전부가 봇 기준이다 | 수치는 `balance.json` 한 곳. 12.2를 먼저 돌리고 조정한다 |
+ | PAINT에서 출구가 열린 뒤에도 압박이 그대로다 | 출구를 못 감싸고 오래 맴돈다. 픽셀 떼를 피하기만 하고 자르지 않던 예전 봇은 한 시드에서 끝내 나가지 못했다(600초). 지금 봇은 8초 넘게 못 닫으면 피하지 않고 닫는다 | 12.4-1 |
+-| 회피 봇이 보스에서 많이 죽는다(30판 중 9판) | 보스가 어려울 수 있다 | 봇이 단순해서일 수 있다. 사람 손 결과를 보고 `BOSS_ATTACK_S`, `CUBE_MAX`를 만진다 |
++| 회피 봇이 보스에서 많이 죽는다(30판 중 6판) | 보스가 어려울 수 있다 | 봇이 단순해서일 수 있다. 사람 손 결과를 보고 `BOSS_ATTACK_S`, `CUBE_MAX`를 만진다 |
+ | 3D 층을 실제 GPU에서 아직 못 봤다 | 모델 둘을 프레임마다 따로 그려 2D 캔버스에 찍는다. GPU가 없는 헤드리스(소프트웨어 렌더링)에서 3D 층을 켜면 초당 36프레임, 끄면 60이다(화면 전체를 그려 옮기던 때는 20). 실제 GPU의 값은 모른다 | 기준 69와 함께 실제 기기에서 잰다. 느리면 타일을 더 줄이거나 층을 끈다(끄면 2D 그림으로 돈다) |
+ | 기본 주소에서 전환 회귀가 생긴다 | 제출 링크에서도 같은 영향을 받는다 | 루트에서 v2 브라우저 검수를 돌리고, 기존 v1 진입점은 `v1.html`에 보존한다 |
+ 
+@@ -312,7 +312,7 @@ v1은 0D·1D·2D·3D가 서로 다른 놀이 네 개였다. 차원마다 규칙
+ 4. 증강·칭호·도감을 v2에 다시 들일지. 들인다면 9절의 도장 셋이 그 씨앗이다.
+ 5. `opengame.json`의 `controls`에서 `mouse`를 뺄지(14절).
+ 6. VIEWPORT의 기즈모를 모델로 그리면서 두리의 픽셀 기즈모는 대체본이 됐다(EXTRUDE 버튼은 픽셀 그대로다). 3D 창의 물건은 3D로 보여 주자는 판단인데, 픽셀 쪽이 더 잘 읽힌다면 `layer3d.js`의 `MODEL_FIT`에서 `gizmo`를 빼면 된다.
+-7. 도장 조건. 봇은 PAINT에서 30판 중 29판에 한 고리 20개를 넘기고, 클리어한 판 가운데 아슬아슬한 닫기 5번은 다섯에 하나꼴, 무피격은 없다. 사람에게 `BIG LOOP` 20개가 맞는지는 손으로 봐야 한다.
++7. 도장 조건. 봇은 PAINT에서 30판 중 28판에 한 고리 20개를 넘기고, 클리어한 판 가운데 아슬아슬한 닫기 5번은 넷에 하나꼴, 무피격은 없다. 사람에게 `BIG LOOP` 20개가 맞는지는 손으로 봐야 한다.
+ 
+ ## 13. 기본 진입점
+ 
+@@ -335,9 +335,9 @@ v1은 0D·1D·2D·3D가 서로 다른 놀이 네 개였다. 차원마다 규칙
+ 
+ | 검수 | 결과 |
+ | --- | --- |
+-| 단위 테스트 (`node --test games/jeomjeom/tests/*.test.mjs`) | 200개 통과(v2 51개, v1 149개. v1 쪽은 새 소리 두 개의 테스트 3개가 늘었다) |
+-| 브라우저 검수 (`tests/v2_smoke.py`) | 8개 통과. 자산이 불려 오고 3D 층이 보스·기즈모를 그리는 것, 전부 실패해도 도는 것, WebGL이 없어도 오류 없이 2D 그림으로 도는 것, 첫 키, 실제 키로 그린 네모, 스프라이트, 봇의 세 창 완주(4배속), 진 판의 결과 화면과 최고 점수 저장과 `R`, 콘솔 오류 0 |
+-| 봇 30시드 (node) | 무적 30/30, 중앙 136.3초(TXT 28.7 / PAINT 57.2 / VIEWPORT 45.6), PAINT 최장 95.0초. 회피 봇 11/30(PAINT 10, VIEWPORT 9에서 끝남). 이 판본에서 봇도 바뀌어서(8초 넘게 못 닫는 UI는 피하지 않고 닫는다) `33e5c62`까지의 값(145.0 / 28.7·60.7·50.1 / 130.2 / 9/30)과 바로 견줄 수 없다. 새 봇을 예전 게임에 돌리면 140.5초(28.7 / 54.6 / 48.5), 최장 105.3초, 9/30이다 |
++| 단위 테스트 (`node --test games/jeomjeom/tests/*.test.mjs`) | 205개 통과(v2 56개, v1 149개. v1 쪽은 새 소리 두 개의 테스트 3개가 늘었다) |
++| 브라우저 검수 (`tests/v2_smoke.py`) | 10개 통과. 예전 주소가 링크의 값을 그대로 넘기는 것, 같은 시드의 봇 18판이 Node와 브라우저에서 틱마다 같은 것, 자산이 불려 오고 3D 층이 보스·기즈모를 그리는 것, 전부 실패해도 도는 것, WebGL이 없어도 오류 없이 2D 그림으로 도는 것, 첫 키, 실제 키로 그린 네모, 스프라이트, 봇의 세 창 완주(4배속), 진 판의 결과 화면과 최고 점수 저장과 `R`, 콘솔 오류 0 |
++| 봇 30시드 (엔진 무관) | 무적 30/30, 중앙 135.1초(TXT 28.7 / PAINT 51.0 / VIEWPORT 45.3), PAINT 최장 105.4초. 회피 봇 13/30(PAINT 11, VIEWPORT 6에서 끝남). 시뮬레이션의 삼각함수를 엔진과 무관한 구현(`dmath.js`)으로 바꾼 뒤의 값이다. 바꾸기 전에는 같은 판이 엔진마다 달랐고, Node 22에서는 136.3초(28.7 / 57.2 / 45.6), 최장 95.0초, 11/30(PAINT 10, VIEWPORT 9)이었다. 규칙은 그대로이므로 이 차이가 곧 이 봇의 잡음 크기다. `c82334a`에서 봇도 바뀌어서(8초 넘게 못 닫는 UI는 피하지 않고 닫는다) `33e5c62`까지의 값(145.0 / 28.7·60.7·50.1 / 130.2 / 9/30)과 바로 견줄 수 없다. 새 봇을 예전 게임에 돌리면 140.5초(28.7 / 54.6 / 48.5), 최장 105.3초, 9/30이다 |
+ | 안내를 따르는 키 입력 스크립트 (`e84fe16`) | 첫 컷 약 3.4초(시드 1·7·12) |
+ | 화면 확인 (스크린샷을 눈으로) | 타이틀 시연의 세 순간, 클리어·실패 결과 화면, 모서리에 뜬 출구의 알림이 잘리지 않는 것, 움직임 줄이기의 타이틀, 배경이 깔린 세 창, VIEWPORT의 3D 보스(평소·묶임·피격 깜빡임)와 기즈모, PAINT와 VIEWPORT의 첫 0.4·1.5·3초 |
+ 
+diff --git a/docs/v2-architecture.md b/docs/v2-architecture.md
+index a3ebff3..0745108 100644
+--- a/docs/v2-architecture.md
++++ b/docs/v2-architecture.md
+@@ -21,6 +21,7 @@ the canvas and everything inside is cut out at once. This note is the engineerin
+ | `core.js` | `CoreGame`: one fixed-step simulation for all three windows. Emits `events` for drawing and sound | no |
+ | `windows.js` | Every kind of thing (`KINDS`) and the three windows (`WINDOWS`): spawns, UI weapons, exit, boss | no |
+ | `bot.js` | Lasso bot for tests and QA | no |
++| `dmath.js` | `sin`, `cos`, `atan`, `atan2`, `hypot` built from `+ - * /` and `sqrt` only, so they give the same bits in every engine. The four files above use these and never `Math.sin` and friends | no |
+ | `copy.js` | Every word on screen (`COPY`) and the keys it may name (`KEYS`). `render.js` and `windows.js` write no text of their own | no |
+ | `summary.js` | What the result screen says about a run: best score (storage passed in), stamps, time per window, which tip | no |
+ | `bg.js` | Window background photos (`assets/v2/bg/<window>.jpg`, listed in `index.json`); a missing one leaves the solid page colour | loader only |
+@@ -104,11 +105,30 @@ Still code-drawn: text lines, carets, glyphs, pixels, paint, cubes, crumbs, the
+   `emit` now keeps `type` and `t`; the payload field is `attack` (`rub` | `crumbs` | `summon`), and the
+   telegraph sound plays. `summon` also emits when the cubes arrive.
+ 
++## Same seed, same run, in every engine
++
++`Math.sin`, `Math.cos`, `Math.atan2` and `Math.hypot` are allowed to differ in the last digit between
++JavaScript engines, and they do: Node 22 gives `Math.sin(2.5) = 0.5984721441039564`, Chromium 158 gives
++`…565`. A fight amplifies that. Before `dmath.js`, the same 60 seeds with the same bot were won 16 times in
++Node 22 and 21 times in Chromium 158 (45 of the 60 runs differed, 19 of them in who won), so a number measured in
++one engine could not be checked in another, and a shared `?seed=` link was not the same run in two browsers.
++
++The simulation now takes its trig from `dmath.js`. With it the 60 seeds give the same row in both engines
++(26 wins), and `tests/v2_smoke.py` plays 18 bot runs in Node and in the browser and compares a hash of every
++tick. `v2-dmath.test.mjs` fails if a simulation file calls an engine-dependent `Math` function again.
++Drawing code may keep using `Math.*`: it does not feed back into the run.
++
++The three win counts (16, 21, 26) are the same game. That spread is the noise of this bot; a balance
++change has to move the count by more than that before it means anything.
++
+ ## Baseline (bot, not people)
+ 
+-Node, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:16
+-(TXT 29 s, PAINT 57 s, VIEWPORT 46 s; slowest PAINT 95 s). Without god mode the bot clears 11/30
+-(deaths: PAINT 10, VIEWPORT 9). Human time and feel are not measured yet.
++Any engine, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:15
++(TXT 29 s, PAINT 51 s, VIEWPORT 45 s; slowest PAINT 105 s). Without god mode the bot clears 13/30
++(deaths: PAINT 11, VIEWPORT 6). Human time and feel are not measured yet.
++
++Before `dmath.js` the same run in Node 22 gave 2:16 (29 / 57 / 46 s, slowest PAINT 95 s) and 11/30
++(PAINT 10, VIEWPORT 9). No rule changed between the two: the difference is the last digit of the trig.
+ 
+ Up to `33e5c62` it was 2:25 (29 / 61 / 50 s, slowest PAINT 130 s) and 9/30. Two things changed at once after
+ that. PAINT and VIEWPORT now open already populated (`PAINT.OPEN_*`, `VIEWPORT.OPEN_*`: swarms, a brush, two
+@@ -129,7 +149,10 @@ harder or easier.
+ - `v2-copy.test.mjs`: the wording rules (English, one verb, guide length, only real keys, no text written outside `copy.js`).
+ - `v2-layer3d.test.mjs`: the 3D camera lands board points on the same pixel as the board camera, at every tilt; a tile lands where the full view would.
+ - `v2-result.test.mjs`: best score with working, blocked and missing storage; stamps; window times; the fail tip.
++- `v2-dmath.test.mjs`: the trig stays within a few last-place units of `Math.*`, answers the edge cases the same way, keeps its recorded fingerprint, and no simulation file calls an engine-dependent `Math` function.
++- `v2-run-digest.mjs` (a helper, not a test): bot runs reduced to one hash each; prints JSON in Node and returns the same in a browser.
+ - `tests/v2_smoke.py`: first key, a square drawn with real keys, sprites, bot through all three windows at 4×,
+   a lost run's result screen with its best score and restart on R; listed assets load and the 3D layer draws (models fit the tile);
+-  the run plays with every asset missing, and with no WebGL (one warning, no console error).
++  the run plays with every asset missing, and with no WebGL (one warning, no console error);
++  18 bot runs hash the same in Node and in the browser (skipped when `node` is not installed).
+   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.
+diff --git a/games/jeomjeom/src/v2/bot.js b/games/jeomjeom/src/v2/bot.js
+index 920ac92..3e285b1 100644
+--- a/games/jeomjeom/src/v2/bot.js
++++ b/games/jeomjeom/src/v2/bot.js
+@@ -1,6 +1,7 @@
+ // A simple lasso bot for tests and QA: it orbits the most useful target until the loop closes.
+ // Used by node tests (tests/v2-core.test.mjs) and in the browser via `window.__dotgevoV2.bot(true)`.
+ import { KINDS } from './windows.js';
++import { sin, cos, atan2, hypot } from './dmath.js';
+ 
+ const STUCK_S = 8;
+ const PRIORITY = ['findbox', 'new3d', 'extrude', 'gizmo', 'tool_eraser', 'layer_eye', 'layer_lock', 'scrollthumb'];
+@@ -20,8 +21,8 @@ export class LassoBot {
+       const K = KINDS[e.kind];
+       if (!K.capture || K.boss || K.ui) continue;
+       let n = 0;
+-      for (const o of alive) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) < 90) n++;
+-      const d = Math.hypot(e.x - g.player.x, e.y - g.player.y);
++      for (const o of alive) if (o !== e && hypot(o.x - e.x, o.y - e.y) < 90) n++;
++      const d = hypot(e.x - g.player.x, e.y - g.player.y);
+       const s = n * 120 - d * 0.4;
+       if (s > bestScore) { bestScore = s; best = e; }
+     }
+@@ -45,17 +46,17 @@ export class LassoBot {
+     if (!e) return { x: 0, y: 0, dash: false };
+     const R = Math.max(70, e.r + 46);
+     const dx = p.x - e.x, dy = p.y - e.y;
+-    const d = Math.hypot(dx, dy) || 1;
++    const d = hypot(dx, dy) || 1;
+     let tx, ty;
+     if (d > R * 1.6) { tx = e.x + dx / d * R; ty = e.y + dy / d * R; } else {
+-      const ang = Math.atan2(dy, dx) + this.spin * 0.7;
+-      tx = e.x + Math.cos(ang) * R; ty = e.y + Math.sin(ang) * R;
++      const ang = atan2(dy, dx) + this.spin * 0.7;
++      tx = e.x + cos(ang) * R; ty = e.y + sin(ang) * R;
+     }
+     const a = g.arena;
+     tx = Math.max(a.x + 10, Math.min(a.x + a.w - 10, tx));
+     ty = Math.max(a.y + 10, Math.min(a.y + a.h - 10, ty));
+     let mx = tx - p.x, my = ty - p.y;
+-    let ml = Math.hypot(mx, my) || 1;
++    let ml = hypot(mx, my) || 1;
+     mx /= ml; my /= ml;
+     // Dodge: push away from anything that hurts and is close. Dash through when a bullet is about to land.
+     let dash = false;
+@@ -64,14 +65,14 @@ export class LassoBot {
+         const K = KINDS[o.kind];
+         if (o.dead || !K.harm || (this.commit && !K.bullet && !K.boss)) continue;
+         const ox = p.x - o.x, oy = p.y - o.y;
+-        const od = Math.hypot(ox, oy) - o.r - p.r;
++        const od = hypot(ox, oy) - o.r - p.r;
+         if (od > 70) continue;
+         const w = (70 - od) / 70 * (K.boss ? 3 : 2);
+         mx += ox / (od + o.r + p.r || 1) * w;
+         my += oy / (od + o.r + p.r || 1) * w;
+         if (K.bullet && od < 14 && p.dashCd <= 0) dash = true;
+       }
+-      ml = Math.hypot(mx, my) || 1;
++      ml = hypot(mx, my) || 1;
+       mx /= ml; my /= ml;
+     }
+     return { x: mx, y: my, dash };
+diff --git a/games/jeomjeom/src/v2/core.js b/games/jeomjeom/src/v2/core.js
+index 2d43b73..9f8dbe5 100644
+--- a/games/jeomjeom/src/v2/core.js
++++ b/games/jeomjeom/src/v2/core.js
+@@ -3,6 +3,7 @@
+ // entry (main.js) feeds it input and draws `events`, and node tests drive whole runs with a bot.
+ 
+ import { mulberry32 } from '../rng.js';
++import { sin, cos, hypot } from './dmath.js';
+ import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
+ import { KINDS, WINDOWS, WINDOW_ORDER, farSpot, nearSpot } from './windows.js';
+ import { FoldCut } from './foldcut.js';
+@@ -214,10 +215,10 @@ export class CoreGame {
+   _movePlayer(dt, input) {
+     const T = this.T, p = this.player;
+     let mx = input.x || 0, my = input.y || 0;
+-    const len = Math.hypot(mx, my);
++    const len = hypot(mx, my);
+     if (len > 1) { mx /= len; my /= len; }
+     p.moving = len > 0.01;
+-    if (p.moving) { const l = Math.hypot(mx, my); p.dirX = mx / l; p.dirY = my / l; }
++    if (p.moving) { const l = hypot(mx, my); p.dirX = mx / l; p.dirY = my / l; }
+     p.invuln = Math.max(0, p.invuln - dt);
+     p.dashCd = Math.max(0, p.dashCd - dt);
+     if (this.dashBuffered && p.dashCd <= 0 && p.dashT <= 0) {
+@@ -279,12 +280,12 @@ export class CoreGame {
+         pl.struck = true;
+         this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r, ...(pl.combo?{combo:true}:{}) });
+         this.shake = Math.max(this.shake, 14);
+-        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) {
++        if (this.boss && hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) {
+           if (this.damageBoss(pl.damage || 1, pl.combo ? 'foldExtrude' : 'extrude') && pl.combo) this.emit('comboHit',{x:pl.x,y:pl.y});
+         }
+         for (const e of this.entities) {
+           if (e.dead || KINDS[e.kind].ui || KINDS[e.kind].boss) continue;
+-          if (Math.hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
++          if (hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
+         }
+       }
+     }
+@@ -316,11 +317,11 @@ export class CoreGame {
+     // Prefer a readable unoccupied tool position, without making material unusable if the board is crowded.
+     const candidates=[s,...Array.from({length:8},(_,i)=>{
+       const t=i*Math.PI/4;
+-      return {x:Math.max(a.x+90,Math.min(a.x+a.w-90,p.x+dist*Math.cos(t))),
+-        y:Math.max(a.y+90,Math.min(a.y+a.h-90,p.y+dist*Math.sin(t)))};
++      return {x:Math.max(a.x+90,Math.min(a.x+a.w-90,p.x+dist*cos(t))),
++        y:Math.max(a.y+90,Math.min(a.y+a.h-90,p.y+dist*sin(t)))};
+     })];
+-    const pos=candidates.find(q=>Math.hypot(q.x-p.x,q.y-p.y)>95 &&
+-      !this.entities.some(e=>!e.dead&&KINDS[e.kind].ui&&Math.hypot(q.x-e.x,q.y-e.y)<115)) || s;
++    const pos=candidates.find(q=>hypot(q.x-p.x,q.y-p.y)>95 &&
++      !this.entities.some(e=>!e.dead&&KINDS[e.kind].ui&&hypot(q.x-e.x,q.y-e.y)<115)) || s;
+     this.spawn('paste',pos.x,pos.y);
+   }
+ 
+@@ -384,7 +385,7 @@ export class CoreGame {
+     let closeCall = false;
+     for (const e of this.entities) {
+       if (e.dead || !KINDS[e.kind].harm || caught.includes(e)) continue;
+-      if (Math.hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
++      if (hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
+     }
+     let units = 0, rip = 0, hostile = 0;
+     let exit = null;
+@@ -433,7 +434,7 @@ export class CoreGame {
+     for (const e of this.entities) {
+       const K = KINDS[e.kind];
+       if (e.dead || !K.harm || K.boss || K.ui) continue;
+-      if (Math.hypot(e.x - c.x, e.y - c.y) <= r) { this._kill(e, 'blast'); k++; }
++      if (hypot(e.x - c.x, e.y - c.y) <= r) { this._kill(e, 'blast'); k++; }
+     }
+     this.emit('blast', { x: c.x, y: c.y, r, n: k });
+   }
+@@ -463,7 +464,7 @@ export class CoreGame {
+         }
+       }
+       if (!K.harm) continue;
+-      const d = Math.hypot(e.x - p.x, e.y - p.y);
++      const d = hypot(e.x - p.x, e.y - p.y);
+       if (dashing && K.dashKill && d <= e.r + T.DASH_KILL_R) {
+         this.stats.dashKills++;
+         this._kill(e, 'dash');
+diff --git a/games/jeomjeom/src/v2/dmath.js b/games/jeomjeom/src/v2/dmath.js
+new file mode 100644
+index 0000000..c693660
+--- /dev/null
++++ b/games/jeomjeom/src/v2/dmath.js
+@@ -0,0 +1,130 @@
++// Trig for the simulation that gives the same bits in every JavaScript engine.
++//
++// Math.sin, Math.cos, Math.atan2 and Math.hypot are only "approximately" specified, so two engines may differ
++// in the last digit (Node 22: Math.sin(2.5) = 0.5984721441039564, Chromium 158: ...565). A fight amplifies that
++// until the same seed plays out differently. Everything here uses only + - * / and Math.sqrt, which IEEE 754
++// pins down exactly, so the same seed and the same input give the same run everywhere.
++//
++// The simulation (core, windows, lasso, bot) must use these. Drawing code may keep using Math.*.
++// The polynomials are the fdlibm ones; results are within a few units in the last place of Math.* for
++// |x| < 1e6 and stay repeatable (only less accurate) beyond that.
++
++const INV_PIO2 = 6.36619772367581382433e-01;
++const PIO2_1 = 1.57079632673412561417e+00, PIO2_1T = 6.07710050650619224932e-11;
++const PIO2_2 = 6.07710050630396597660e-11, PIO2_2T = 2.02226624879595063154e-21;
++
++const S1 = -1.66666666666666324348e-01, S2 = 8.33333333332248946124e-03, S3 = -1.98412698298579493134e-04;
++const S4 = 2.75573137070700676789e-06, S5 = -2.50507602534068634195e-08, S6 = 1.58969099521155010221e-10;
++const C1 = 4.16666666666666019037e-02, C2 = -1.38888888888741095749e-03, C3 = 2.48015872894767294178e-05;
++const C4 = -2.75573143513906633035e-07, C5 = 2.08757232129817482790e-09, C6 = -1.13596475577881948265e-11;
++
++/** sin(x + y) for |x| <= pi/4, y the tail of x. */
++function kSin(x, y) {
++  const z = x * x, v = z * x, r = S2 + z * (S3 + z * (S4 + z * (S5 + z * S6)));
++  return x - ((z * (0.5 * y - v * r) - y) - v * S1);
++}
++
++/** cos(x + y) for |x| <= pi/4, y the tail of x. */
++function kCos(x, y) {
++  const z = x * x, w = z * z;
++  const r = z * (C1 + z * (C2 + z * C3)) + (w * w) * (C4 + z * (C5 + z * C6));
++  const hz = 0.5 * z, a = 1 - hz;
++  return a + (((1 - a) - hz) + (z * r - x * y));
++}
++
++// x = n * pi/2 + (lo + tail), |lo| <= pi/4. The quadrant and the two parts are left in these three.
++let quad = 0, lo = 0, tail = 0;
++function reduce(x) {
++  const n = Math.round(x * INV_PIO2);
++  let r = x - n * PIO2_1, w = n * PIO2_2;
++  const t = r;
++  r = t - w;
++  w = n * PIO2_2T - ((t - r) - w);
++  lo = r - w;
++  tail = (r - lo) - w;
++  quad = ((n % 4) + 4) % 4;
++}
++
++export function sin(x) {
++  if (!Number.isFinite(x)) return NaN;
++  if (x === 0) return x;
++  reduce(x);
++  return quad === 0 ? kSin(lo, tail) : quad === 1 ? kCos(lo, tail) : quad === 2 ? -kSin(lo, tail) : -kCos(lo, tail);
++}
++
++export function cos(x) {
++  if (!Number.isFinite(x)) return NaN;
++  reduce(x);
++  return quad === 0 ? kCos(lo, tail) : quad === 1 ? -kSin(lo, tail) : quad === 2 ? -kCos(lo, tail) : kSin(lo, tail);
++}
++
++const ATAN_HI = [4.63647609000806093515e-01, 7.85398163397448278999e-01, 9.82793723247329054082e-01, 1.57079632679489655800e+00];
++const ATAN_LO = [2.26987774529616870924e-17, 3.06161699786838301793e-17, 1.39033110312309984516e-17, 6.12323399573676603587e-17];
++const AT = [
++  3.33333333333329318027e-01, -1.99999999998764832476e-01, 1.42857142725034663711e-01, -1.11111104054623557880e-01,
++  9.09088713343650656196e-02, -7.69187620504482999495e-02, 6.66107313738753120669e-02, -5.83357013379057348645e-02,
++  4.97687799461593236017e-02, -3.65315727442169155270e-02, 1.62858201153657823623e-02,
++];
++const TWO_66 = 73786976294838206464, TWO_M29 = 1.862645149230957e-9, TWO_60 = 1152921504606846976;
++
++export function atan(x) {
++  if (x !== x) return NaN;
++  const neg = x < 0;
++  let a = neg ? -x : x, id = -1;
++  if (a >= TWO_66) return neg ? -(ATAN_HI[3] + ATAN_LO[3]) : ATAN_HI[3] + ATAN_LO[3];
++  if (a < 0.4375) {
++    if (a < TWO_M29) return x;
++  } else if (a < 1.1875) {
++    if (a < 0.6875) { id = 0; a = (2 * a - 1) / (2 + a); } else { id = 1; a = (a - 1) / (a + 1); }
++  } else if (a < 2.4375) { id = 2; a = (a - 1.5) / (1 + 1.5 * a); } else { id = 3; a = -1 / a; }
++  const z = a * a, w = z * z;
++  const s1 = z * (AT[0] + w * (AT[2] + w * (AT[4] + w * (AT[6] + w * (AT[8] + w * AT[10])))));
++  const s2 = w * (AT[1] + w * (AT[3] + w * (AT[5] + w * (AT[7] + w * AT[9]))));
++  if (id < 0) { const r = a - a * (s1 + s2); return neg ? -r : r; }
++  const r = ATAN_HI[id] - ((a * (s1 + s2) - ATAN_LO[id]) - a);
++  return neg ? -r : r;
++}
++
++const PI_HI = 3.1415926535897931160e+00, PI_LO = 1.2246467991473531772e-16;
++const HALF_PI = ATAN_HI[3] + ATAN_LO[3];
++
++export function atan2(y, x) {
++  if (x !== x || y !== y) return NaN;
++  const yNeg = y < 0 || Object.is(y, -0), xNeg = x < 0 || Object.is(x, -0);
++  if (y === 0) return xNeg ? (yNeg ? -PI_HI : PI_HI) : y;
++  if (x === 0) return yNeg ? -HALF_PI : HALF_PI;
++  const xInf = x === Infinity || x === -Infinity, yInf = y === Infinity || y === -Infinity;
++  if (xInf) {
++    const z = yInf ? (xNeg ? 3 * HALF_PI / 2 : HALF_PI / 2) : (xNeg ? PI_HI : 0);
++    return yNeg ? -z : z;
++  }
++  if (yInf) return yNeg ? -HALF_PI : HALF_PI;
++  const q = y / x, aq = q < 0 ? -q : q;
++  const z = aq > TWO_60 ? HALF_PI : (xNeg && aq < 1 / TWO_60) ? 0 : atan(aq);
++  if (!xNeg) return yNeg ? -z : z;
++  return yNeg ? (z - PI_LO) - PI_HI : PI_HI - (z - PI_LO);
++}
++
++/** Length of (x, y). Plain sqrt of the squares: exact enough at arena scale, and the same everywhere. */
++export function hypot(x, y) {
++  return Math.sqrt(x * x + y * y);
++}
++
++/**
++ * One number that changes if any result here changes by a single bit. Two engines that print the same
++ * fingerprint agree on every value in the sweep (about 40,000 calls across the ranges the game uses).
++ */
++export function fingerprint() {
++  const f = new Float64Array(1), b = new Uint8Array(f.buffer);
++  let h = 0x811c9dc5, n = 0;
++  const eat = v => { f[0] = v; for (let i = 0; i < 8; i++) h = Math.imul(h ^ b[i], 0x01000193); n++; };
++  for (let i = -4000; i <= 4000; i++) {
++    const x = i / 97, big = i * 13.37, tiny = i / 1048576;
++    eat(sin(x)); eat(cos(x)); eat(sin(big)); eat(cos(big)); eat(sin(tiny)); eat(atan(x)); eat(atan(big));
++  }
++  for (let i = -60; i <= 60; i++) for (let j = -60; j <= 60; j++) {
++    const y = i * 7.25, x = j * 11.5;
++    eat(atan2(y, x)); eat(hypot(x, y));
++  }
++  return (h >>> 0).toString(16).padStart(8, '0') + '-' + n;
++}
+diff --git a/games/jeomjeom/src/v2/foldcut.js b/games/jeomjeom/src/v2/foldcut.js
+index 99703f0..c4b255a 100644
+--- a/games/jeomjeom/src/v2/foldcut.js
++++ b/games/jeomjeom/src/v2/foldcut.js
+@@ -1,5 +1,6 @@
+ // V2.1 experimental CUT/PASTE/FOLD. No DOM, renderer, RNG, or score dependencies.
+ import { foldAxis } from './fold.js';
++import { hypot } from './dmath.js';
+ export class Clipboard {
+   constructor(minPieces) { this.minPieces = minPieces; this.fragment = null; }
+   collect(caught, kind) {
+@@ -105,7 +106,7 @@ export class FoldCut {
+         sweptHit(h.x1,h.y1,h.x2,h.y2,{...w,h:w.h+2*r},0) ||
+         corners.some(([x,y])=>{
+           const u=len2?Math.max(0,Math.min(1,((x-h.x1)*dx+(y-h.y1)*dy)/len2)):0;
+-          return Math.hypot(x-h.x1-u*dx,y-h.y1-u*dy)<=r;
++          return hypot(x-h.x1-u*dx,y-h.y1-u*dy)<=r;
+         });
+       if(hit) removed.push(w);
+     }
+@@ -114,7 +115,7 @@ export class FoldCut {
+   }
+   comboWall(x,y) {
+     return this.walls.filter(w=>w.fold?.done&&w.hp>0&&w.life>1e-9)
+-      .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y)||a.id-b.id)[0]||null;
++      .sort((a,b)=>hypot(a.x-x,a.y-y)-hypot(b.x-x,b.y-y)||a.id-b.id)[0]||null;
+   }
+   consumeCombo(x,y) {
+     const w=this.comboWall(x,y);
+diff --git a/games/jeomjeom/src/v2/lasso.js b/games/jeomjeom/src/v2/lasso.js
+index 6d0c0d7..6ed8c0c 100644
+--- a/games/jeomjeom/src/v2/lasso.js
++++ b/games/jeomjeom/src/v2/lasso.js
+@@ -5,6 +5,9 @@
+ // point ('snap'). v2 keeps those two closes and adds what Qix needs: a trail can be cut by anything that
+ // touches it, and something that passes close to the player without touching counts as a graze.
+ 
++// Lengths go through dmath so a loop closes on the same tick in every engine.
++import { hypot } from './dmath.js';
++
+ export function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+   const rX = bx - ax, rY = by - ay;
+   const sX = dx - cx, sY = dy - cy;
+@@ -56,7 +59,7 @@ export function distToSegment(px, py, ax, ay, bx, by) {
+   const len2 = dx * dx + dy * dy;
+   let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+   t = Math.max(0, Math.min(1, t));
+-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
++  return hypot(px - (ax + t * dx), py - (ay + t * dy));
+ }
+ 
+ /** Shortest distance from a point to a closed polygon's outline. */
+@@ -108,7 +111,7 @@ export class Trail {
+   _dropOldest() {
+     const p0 = this.points.shift();
+     const p1 = this.points[0];
+-    if (p0 && p1) this.length = Math.max(0, this.length - Math.hypot(p1.x - p0.x, p1.y - p0.y));
++    if (p0 && p1) this.length = Math.max(0, this.length - hypot(p1.x - p0.x, p1.y - p0.y));
+   }
+ 
+   update(dt, x, y) {
+@@ -119,7 +122,7 @@ export class Trail {
+     while (this.points.length > 2 && this.points[0].age > this.o.life) this._dropOldest();
+ 
+     const last = this.tip;
+-    const step = Math.hypot(x - last.x, y - last.y);
++    const step = hypot(x - last.x, y - last.y);
+     if (step < this.o.minStep) return null;
+     const np = { x, y, age: 0 };
+     this.length += step;
+@@ -141,7 +144,7 @@ export class Trail {
+       }
+       // 2) the tip comes back near an older point
+       for (let i = 0; i < n - this.o.snapBack; i++) {
+-        if (Math.hypot(x - pts[i].x, y - pts[i].y) > this.o.snap) continue;
++        if (hypot(x - pts[i].x, y - pts[i].y) > this.o.snap) continue;
+         const loop = [...pts.slice(i).map(p => ({ x: p.x, y: p.y })), { x, y }];
+         const res = this._close(loop, 'snap', x, y);
+         if (res) return res;
+@@ -171,7 +174,7 @@ export class Trail {
+         const cut = { x: b.x, y: b.y };
+         const removed = pts.splice(0, i + 1);
+         this.length = 0;
+-        for (let k = 1; k < pts.length; k++) this.length += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
++        for (let k = 1; k < pts.length; k++) this.length += hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+         return { ...cut, removed: removed.length };
+       }
+     }
+@@ -186,7 +189,7 @@ export class Trail {
+       const cut = { x: pts[i + 1].x, y: pts[i + 1].y };
+       pts.splice(0, i + 1);
+       this.length = 0;
+-      for (let k = 1; k < pts.length; k++) this.length += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
++      for (let k = 1; k < pts.length; k++) this.length += hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+       return cut;
+     }
+     return null;
+@@ -196,13 +199,13 @@ export class Trail {
+   closableStart(x, y) {
+     if (this.points.length < this.o.snapBack + 1) return null;
+     const tail = this.points[0];
+-    if (Math.hypot(x - tail.x, y - tail.y) <= this.o.snap) return null;
++    if (hypot(x - tail.x, y - tail.y) <= this.o.snap) return null;
+     return polygonArea([...this.points, { x, y }]) >= this.o.minArea ? tail : null;
+   }
+ }
+ 
+ /** A graze: something passed within `band` of the player's edge without touching. */
+ export function grazes(px, py, pr, x, y, r, band) {
+-  const d = Math.hypot(px - x, py - y) - pr - r;
++  const d = hypot(px - x, py - y) - pr - r;
+   return d > 0 && d <= band;
+ }
+diff --git a/games/jeomjeom/src/v2/windows.js b/games/jeomjeom/src/v2/windows.js
+index 6aa80c5..596b993 100644
+--- a/games/jeomjeom/src/v2/windows.js
++++ b/games/jeomjeom/src/v2/windows.js
+@@ -2,12 +2,13 @@
+ // enemies, UI "weapons" lying on the canvas, and a way out. DOM-free: core.js drives it, render.js draws it.
+ 
+ import { COPY } from './copy.js';
++import { sin, cos, atan2, hypot } from './dmath.js';
+ 
+ const TXT_WORDS = COPY.lines;
+ 
+ function towardPlayer(e, g, speed) {
+   const dx = g.player.x - e.x, dy = g.player.y - e.y;
+-  const d = Math.hypot(dx, dy) || 1;
++  const d = hypot(dx, dy) || 1;
+   return { vx: dx / d * speed, vy: dy / d * speed, d };
+ }
+ 
+@@ -18,7 +19,7 @@ export function farSpot(g, minDist = 260, margin = 70) {
+   for (let i = 0; i < 12; i++) {
+     const x = a.x + margin + g.rand() * (a.w - margin * 2);
+     const y = a.y + margin + g.rand() * (a.h - margin * 2);
+-    const d = Math.hypot(x - g.player.x, y - g.player.y);
++    const d = hypot(x - g.player.x, y - g.player.y);
+     if (d >= minDist) return { x, y };
+     if (d > bestD) { bestD = d; best = { x, y }; }
+   }
+@@ -32,8 +33,8 @@ export function farSpot(g, minDist = 260, margin = 70) {
+ export function nearSpot(g, dist = 200, margin = 90) {
+   const a = g.arena, p = g.player;
+   let dx = a.x + a.w / 2 - p.x, dy = a.y + a.h / 2 - p.y;
+-  if (Math.hypot(dx, dy) < dist) { dx = p.x < a.x + a.w / 2 ? 1 : -1; dy = 0.35; }
+-  const d = Math.hypot(dx, dy);
++  if (hypot(dx, dy) < dist) { dx = p.x < a.x + a.w / 2 ? 1 : -1; dy = 0.35; }
++  const d = hypot(dx, dy);
+   return {
+     x: Math.max(a.x + margin, Math.min(a.x + a.w - margin, p.x + dx / d * dist)),
+     y: Math.max(a.y + margin, Math.min(a.y + a.h - margin, p.y + dy / d * dist)),
+@@ -83,7 +84,7 @@ export const KINDS = {
+       const a = g.arena;
+       e.x += e.vx * dt;
+       if (e.x < a.x + 20 || e.x > a.x + a.w - 20) { e.vx = -e.vx; e.x = Math.max(a.x + 20, Math.min(a.x + a.w - 20, e.x)); }
+-      e.y += Math.sin(e.t * 1.3 + e.id) * 14 * dt;
++      e.y += sin(e.t * 1.3 + e.id) * 14 * dt;
+       e.fireIn -= dt;
+       if (e.fireIn <= 0) {
+         e.fireIn = g.WT.CARET_FIRE_S;
+@@ -102,7 +103,7 @@ export const KINDS = {
+     update(e, g, dt) {
+       const a = g.arena;
+       e.x = a.x + a.w - 34;
+-      e.y = a.y + a.h * 0.5 + Math.sin(e.t * 0.7) * a.h * 0.32;
++      e.y = a.y + a.h * 0.5 + sin(e.t * 0.7) * a.h * 0.32;
+     },
+     onCapture(e, g) {
+       // Scroll the page: every line of text and every flying glyph goes with it.
+@@ -134,8 +135,8 @@ export const KINDS = {
+     update(e, g, dt) {
+       const sp = Math.min(g.WT.PIXEL_SPEED_MAX, g.WT.PIXEL_SPEED + g.windowTime * 0.5);
+       const v = towardPlayer(e, g, sp);
+-      e.x += (v.vx + Math.sin(e.t * 3 + e.wob) * 30) * dt;
+-      e.y += (v.vy + Math.cos(e.t * 3 + e.wob) * 30) * dt;
++      e.x += (v.vx + sin(e.t * 3 + e.wob) * 30) * dt;
++      e.y += (v.vy + cos(e.t * 3 + e.wob) * 30) * dt;
+     },
+   },
+   brush: {
+@@ -145,17 +146,17 @@ export const KINDS = {
+       const a = g.arena;
+       e.home.x += (g.player.x - e.home.x) * 0.08 * dt;
+       e.home.y += (g.player.y - e.home.y) * 0.08 * dt;
+-      e.x = Math.max(a.x + 30, Math.min(a.x + a.w - 30, e.home.x + Math.cos(e.t * 0.9) * 120));
+-      e.y = Math.max(a.y + 30, Math.min(a.y + a.h - 30, e.home.y + Math.sin(e.t * 1.3) * 80));
++      e.x = Math.max(a.x + 30, Math.min(a.x + a.w - 30, e.home.x + cos(e.t * 0.9) * 120));
++      e.y = Math.max(a.y + 30, Math.min(a.y + a.h - 30, e.home.y + sin(e.t * 1.3) * 80));
+       e.fireIn -= dt;
+       if (e.fireIn <= 0) {
+         e.fireIn = g.WT.BRUSH_FIRE_S;
+         if (g.buffs.eye > 0) return;
+-        const base = Math.atan2(g.player.y - e.y, g.player.x - e.x);
++        const base = atan2(g.player.y - e.y, g.player.x - e.x);
+         const n = g.WT.PAINT_FAN;
+         for (let i = 0; i < n; i++) {
+           const ang = base + (i - (n - 1) / 2) * 0.22;
+-          g.spawn('paint', e.x, e.y, { vx: Math.cos(ang) * g.WT.PAINT_SPEED, vy: Math.sin(ang) * g.WT.PAINT_SPEED, color: e.color });
++          g.spawn('paint', e.x, e.y, { vx: cos(ang) * g.WT.PAINT_SPEED, vy: sin(ang) * g.WT.PAINT_SPEED, color: e.color });
+         }
+       }
+     },
+@@ -190,7 +191,7 @@ export const KINDS = {
+         e.hop -= dt;
+         e.x += e.vx * dt;
+         e.y += e.vy * dt;
+-        e.z = Math.sin(Math.max(0, e.hop) / 0.45 * Math.PI) * 18;
++        e.z = sin(Math.max(0, e.hop) / 0.45 * Math.PI) * 18;
+       } else e.z = 0;
+     },
+   },
+@@ -244,7 +245,7 @@ function exitDrift(e, g, dt) {
+   if (e.t < g.T.EXIT_NUDGE_S) return;
+   e.r = Math.min(46, e.r + 4 * dt);
+   const dx = g.player.x - e.x, dy = g.player.y - e.y;
+-  const d = Math.hypot(dx, dy);
++  const d = hypot(dx, dy);
+   if (d > 140) { e.x += dx / d * g.T.EXIT_DRIFT * dt; e.y += dy / d * g.T.EXIT_DRIFT * dt; }
+ }
+ 
+@@ -254,7 +255,7 @@ function bossUpdate(e, g, dt) {
+   if (e.stun > 0) { e.stun -= dt; e.tele = null; return; }
+   // Keep a distance from the player and drift round them.
+   const dx = g.player.x - e.x, dy = g.player.y - e.y;
+-  const d = Math.hypot(dx, dy) || 1;
++  const d = hypot(dx, dy) || 1;
+   const want = d - W.BOSS_KEEP;
+   const sp = W.BOSS_SPEED * (e.hp <= 1 ? 1.4 : 1);
+   e.x += (dx / d * Math.sign(want) * Math.min(1, Math.abs(want) / 60) + -dy / d * 0.5) * sp * dt;
+@@ -275,7 +276,7 @@ function bossUpdate(e, g, dt) {
+         const n = W.CRUMBS + (e.hp <= 1 ? 4 : 0);
+         for (let i = 0; i < n; i++) {
+           const ang = (i / n) * Math.PI * 2 + e.t;
+-          g.spawn('crumb', e.x, e.y, { vx: Math.cos(ang) * W.CRUMB_SPEED, vy: Math.sin(ang) * W.CRUMB_SPEED });
++          g.spawn('crumb', e.x, e.y, { vx: cos(ang) * W.CRUMB_SPEED, vy: sin(ang) * W.CRUMB_SPEED });
+         }
+         g.emit('crumbs', { x: e.x, y: e.y });
+       } else if (tl.type === 'summon') {
+@@ -290,8 +291,8 @@ function bossUpdate(e, g, dt) {
+   e.attackIn = W.BOSS_ATTACK_S * (e.hp <= 1 ? 0.75 : 1);
+   const roll = g.rand();
+   const type = roll < 0.45 ? 'rub' : roll < 0.8 ? 'crumbs' : 'summon';
+-  const ang = Math.atan2(g.player.y - e.y, g.player.x - e.x);
+-  const tl = { type, t: 0, x1: e.x, y1: e.y, x2: e.x + Math.cos(ang) * W.RUB_LEN, y2: e.y + Math.sin(ang) * W.RUB_LEN };
++  const ang = atan2(g.player.y - e.y, g.player.x - e.x);
++  const tl = { type, t: 0, x1: e.x, y1: e.y, x2: e.x + cos(ang) * W.RUB_LEN, y2: e.y + sin(ang) * W.RUB_LEN };
+   e.tele = tl;
+   g.emit('telegraph', { attack: type, x: e.x, y: e.y });
+ }
+@@ -392,7 +393,7 @@ export const WINDOWS = {
+       // The Extrude button is there before the Eraser is, a short walk from the player: the header says to
+       // loop it, so it has to be the first thing seen. Kept clear of where the boss comes in (top centre).
+       const p = nearSpot(g, W.OPEN_EXTRUDE_DIST);
+-      if (Math.hypot(p.x - (a.x + a.w / 2), p.y - (a.y + 120)) < 240) p.y = Math.min(a.y + a.h - 90, a.y + 120 + 240);
++      if (hypot(p.x - (a.x + a.w / 2), p.y - (a.y + 120)) < 240) p.y = Math.min(a.y + a.h - 90, a.y + 120 + 240);
+       g.spawn('extrude', p.x, p.y);
+       for (let i = 0; i < W.OPEN_CUBES; i++) { const c = farSpot(g, W.OPEN_KEEP, 60); g.spawn('cube', c.x, c.y); }
+     },
+diff --git a/games/jeomjeom/tests/v2-dmath.test.mjs b/games/jeomjeom/tests/v2-dmath.test.mjs
+new file mode 100644
+index 0000000..d06c8e9
+--- /dev/null
++++ b/games/jeomjeom/tests/v2-dmath.test.mjs
+@@ -0,0 +1,59 @@
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import test from 'node:test';
++import { sin, cos, atan, atan2, hypot, fingerprint } from '../src/v2/dmath.js';
++import { runDigest } from './v2-run-digest.mjs';
++
++const T = JSON.parse(readFileSync(new URL('../balance.json', import.meta.url), 'utf8')).v2;
++const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 4e-16 * Math.max(1, Math.abs(b)), `${what}: ${a} vs ${b}`);
++
++test('sin, cos, atan, atan2 and hypot stay within a few last-place units of the built-ins', () => {
++  let s = 20261210;
++  const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
++  for (let i = 0; i < 200000; i++) {
++    const small = (rnd() - 0.5) * 20, x = (rnd() - 0.5) * 4000, y = (rnd() - 0.5) * 4000, big = (rnd() - 0.5) * 2e6;
++    for (const v of [small, x, big]) {
++      near(sin(v), Math.sin(v), `sin(${v})`);
++      near(cos(v), Math.cos(v), `cos(${v})`);
++      near(atan(v), Math.atan(v), `atan(${v})`);
++    }
++    near(atan2(y, x), Math.atan2(y, x), `atan2(${y}, ${x})`);
++    near(hypot(x, y), Math.hypot(x, y), `hypot(${x}, ${y})`);
++  }
++});
++
++test('the edges answer as the built-ins do: zeros, axes, infinities and not-a-number', () => {
++  for (const [y, x] of [[0, 1], [0, -1], [-0, 1], [-0, -1], [1, 0], [-1, 0], [0, 0], [-0, -0], [0, -0], [-0, 0],
++    [Infinity, 1], [-Infinity, 1], [1, Infinity], [1, -Infinity], [Infinity, Infinity], [-Infinity, -Infinity],
++    [Infinity, -Infinity], [1e-300, 1e300], [1e300, 1e-300], [1e300, -1e-300], [-1e-300, -1e300], [NaN, 1], [1, NaN]]) {
++    const got = atan2(y, x), want = Math.atan2(y, x);
++    assert.ok(Object.is(got, want) || Math.abs(got - want) <= 4e-16, `atan2(${y}, ${x}): ${got} vs ${want}`);
++  }
++  for (const v of [NaN, Infinity, -Infinity]) { assert.ok(Number.isNaN(sin(v))); assert.ok(Number.isNaN(cos(v))); }
++  assert.ok(Object.is(sin(0), 0) && Object.is(sin(-0), -0) && cos(0) === 1);
++  assert.ok(Number.isNaN(atan(NaN)));
++  near(atan(Infinity), Math.PI / 2, 'atan(inf)');
++  near(atan(-Infinity), -Math.PI / 2, 'atan(-inf)');
++  assert.equal(hypot(3, 4), 5);
++  assert.equal(hypot(0, 0), 0);
++});
++
++// This value is the same in every engine. If it changes, saved balance runs no longer replay: say so in the PR.
++test('the fingerprint of the whole sweep is the recorded one', () => {
++  assert.equal(fingerprint(), '0ed87f79-85289');
++});
++
++test('the simulation never calls a Math function whose last digit depends on the engine', () => {
++  const loose = /Math\.(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|hypot|pow|exp|expm1|log|log2|log10|log1p|cbrt|random)\b|\*\*/;
++  for (const file of ['../src/v2/core.js', '../src/v2/windows.js', '../src/v2/lasso.js', '../src/v2/bot.js', '../src/v2/summary.js', '../src/v2/dmath.js']) {
++    const code = readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
++    const hit = code.split('\n').find(line => loose.test(line));
++    assert.equal(hit, undefined, `${file}: ${hit}`);
++  }
++});
++
++test('the same seed gives the same run hash twice, and another seed a different one', () => {
++  const a = runDigest(T, { seed: 3, startWindow: 2 }), b = runDigest(T, { seed: 3, startWindow: 2 });
++  assert.deepEqual(a, b);
++  assert.notEqual(runDigest(T, { seed: 4, startWindow: 2 }).hash, a.hash);
++});
+diff --git a/games/jeomjeom/tests/v2-run-digest.mjs b/games/jeomjeom/tests/v2-run-digest.mjs
+new file mode 100644
+index 0000000..580e353
+--- /dev/null
++++ b/games/jeomjeom/tests/v2-run-digest.mjs
+@@ -0,0 +1,35 @@
++// Bot runs reduced to one hash each, to compare JavaScript engines: `node games/jeomjeom/tests/v2-run-digest.mjs`
++// prints the same JSON that `digests()` returns in a browser (tests/v2_smoke.py compares the two).
++// Every tick feeds the player, the score and every entity's position into the hash, bit for bit, so two
++// engines that print the same hash played the same run.
++import { CoreGame } from '../src/v2/core.js';
++import { LassoBot } from '../src/v2/bot.js';
++import { fingerprint } from '../src/v2/dmath.js';
++
++const DT = 1 / 60;
++export const RUNS = [1, 2, 3, 4, 5, 6].flatMap(seed => [{ seed }, { seed, god: true }, { seed, startWindow: 2 }]);
++
++export function runDigest(tuning, opts, maxSeconds = opts.god ? 120 : 240) {
++  const g = new CoreGame(tuning, opts), bot = new LassoBot();
++  const f = new Float64Array(1), b = new Uint8Array(f.buffer);
++  let h = 0x811c9dc5, ticks = 0;
++  const eat = v => { f[0] = v; for (let i = 0; i < 8; i++) h = Math.imul(h ^ b[i], 0x01000193); };
++  g.start();
++  for (; ticks < maxSeconds * 60 && g.mode !== 'result'; ticks++) {
++    g.step(DT, bot.input(g, DT));
++    eat(g.player.x); eat(g.player.y); eat(g.score); eat(g.entities.length); eat(g.events.length);
++    for (const e of g.entities) { eat(e.x); eat(e.y); }
++    g.events.length = 0;
++  }
++  return { ...opts, ticks, won: g.won, window: g.windowName, score: g.score, hash: (h >>> 0).toString(16).padStart(8, '0') };
++}
++
++export function digests(tuning) {
++  return { dmath: fingerprint(), runs: RUNS.map(opts => runDigest(tuning, opts)) };
++}
++
++if (typeof process !== 'undefined' && process.argv?.[1]?.endsWith('v2-run-digest.mjs')) {
++  const { readFileSync } = await import('node:fs');
++  const tuning = JSON.parse(readFileSync(new URL('../balance.json', import.meta.url), 'utf8')).v2;
++  console.log(JSON.stringify(digests(tuning)));
++}
+diff --git a/tests/v2_smoke.py b/tests/v2_smoke.py
+index 5c40e33..241fc82 100644
+--- a/tests/v2_smoke.py
++++ b/tests/v2_smoke.py
+@@ -3,7 +3,10 @@
+ Bot play (god mode, clock at 4x for the full run), synthetic keys. Not a human feel or timing measurement.
+ Set V2_SHOTS=<dir> to save one screenshot per window.
+ """
++import json
+ import os
++import shutil
++import subprocess
+ from functools import partial
+ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+ from pathlib import Path
+@@ -182,6 +185,26 @@ class V2Smoke(TestCase):
+         self.assertEqual(errors, [])
+         page.close()
+ 
++    def test_the_same_seed_plays_the_same_run_in_node_and_in_this_browser(self):
++        node = shutil.which("node")
++        if not node:
++            self.skipTest("node is not installed, so there is no second engine to compare with")
++        out = subprocess.run([node, str(GAME / "tests" / "v2-run-digest.mjs")], capture_output=True, text=True, check=True)
++        in_node = json.loads(out.stdout)
++        page, errors = self.open("?seed=1")
++        in_browser = page.evaluate("""async () => {
++          const [{ digests }, balance] = await Promise.all([
++            import('./tests/v2-run-digest.mjs'), fetch('./balance.json').then(r => r.json()),
++          ]);
++          return digests(balance.v2);
++        }""")
++        self.assertEqual(in_browser["dmath"], in_node["dmath"], "the trig itself differs between the engines")
++        self.assertEqual(len(in_node["runs"]), 18)
++        for here, there in zip(in_browser["runs"], in_node["runs"]):
++            self.assertEqual(here, there, "the same seed and bot played a different run in the browser")
++        self.assertEqual(errors, [])
++        page.close()
++
+     def test_listed_assets_load_and_the_game_runs_without_them(self):
+         page, errors = self.open("?seed=3&window=2&god=1")
+         page.evaluate("window.__dotgevoV2.bgReady")
