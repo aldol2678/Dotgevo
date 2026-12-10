@@ -51,6 +51,26 @@ All numbers live in `balance.json` → `v2`.
   Not used by v2: the v1 engine and its stages, fold/origami, diamonds/shelf, completeness gauge, circuit gate,
   augments, titles, stamps. They stay in the repo until the switch.
 
+## The first ten seconds
+
+Someone who has only read the title has to get a first cut without being told twice.
+
+- **A line to loop beside the player.** TXT opens with a short line of text reading `loop around me` 170 px
+  from the start point (`starter: true`). Until the first cut, `render.js` (`_guides`) puts a marching ring
+  round it with `WALK A LOOP AROUND IT`. The ring stays on that line and moves to another only when the line
+  is gone or another is much nearer. Catching a line's centre is enough, so the ring is short however long
+  the line is.
+- **Nothing cuts the line yet.** No caret spawns before the first cut, or before `TXT.CARET_GRACE_S` (7 s)
+  if the cut does not come. The first caret follows the first cut by 0.8 s.
+- **A miss says so.** A closed loop with nothing in it shows `nothing inside`.
+- **UI objects say what they do.** One line under each UI kind (`UI_HINT`) until the player has looped that
+  kind once in the run (`game.usedUi`, also in `getDebugState().usedUi`); exits always say
+  `loop it to tear out`. When the exit opens it is announced on the spot, and a chevron beside the player
+  points at it while it is more than 220 px away.
+
+With real keys in headless Chromium, walking a box round the marked line gives the first cut at about 3.4 s
+(seeds 1, 7, 12). That is a script doing what the screen says, not a person.
+
 ## Pixel sprites
 
 `render.js` draws every kind in code (`SPRITES[kind]`). A kind switches to a PNG when
@@ -78,9 +98,14 @@ Still code-drawn: text lines, carets, glyphs, pixels, paint, cubes, crumbs, the 
 
 ## Baseline (bot, not people)
 
-Node, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:27
-(TXT 31 s, PAINT 63 s, VIEWPORT 48 s; slowest PAINT 105 s). Without god mode the bot clears 12/30 and
-mostly dies at the boss. Human time and feel are not measured yet.
+Node, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:25
+(TXT 29 s, PAINT 61 s, VIEWPORT 50 s; slowest PAINT 130 s). Without god mode the bot clears 9/30
+(deaths: VIEWPORT 12, PAINT 9). Human time and feel are not measured yet.
+
+Up to `5fd0f60` the same run gave 2:27 (31 / 63 / 48 s, slowest PAINT 105 s) and 12/30. The gentler TXT
+opening moved the start of every run, and the rest follows from that: no PAINT or VIEWPORT rule changed.
+The spread between the two is the size of the noise in this bot, so neither number says the game got
+harder or easier.
 
 ## Tests
 

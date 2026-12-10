@@ -165,6 +165,29 @@ test('the rip gauge brings the way out; looping it tears into the next window', 
   assert.ok(g.player.invuln > 0);
 });
 
+test('TXT opens gently: a line to loop beside the player, and no caret before the first cut', () => {
+  const g = new CoreGame(T, { seed: 3 });
+  const p = g.player;
+  const starter = g.entities.find(e => e.starter);
+  assert.ok(Math.hypot(starter.x - p.x, starter.y - p.y) < 220, 'the starter line is a short walk away');
+  g.start();
+  const still = { x: 0, y: 0 };
+  for (let i = 0; i < (T.TXT.CARET_GRACE_S - 0.5) / DT; i++) g.step(DT, still);
+  assert.equal(g.count('caret'), 0, 'nothing that cuts the line while the first loop is being learned');
+  for (let i = 0; i < 2 / DT; i++) g.step(DT, still);
+  assert.equal(g.count('caret'), 1, 'the grace runs out on its own');
+
+  // A cut ends the grace at once.
+  const h = new CoreGame(T, { seed: 3 });
+  h.start();
+  const line = h.entities.find(e => e.starter);
+  circleAround(h, line.x, line.y, 60);
+  assert.ok(h.stats.captures >= 1);
+  assert.ok(h.windowTime < 3, `first cut at ${h.windowTime.toFixed(2)}s`);
+  for (let i = 0; i < 1.2 / DT; i++) h.step(DT, still);
+  assert.equal(h.count('caret'), 1, 'the first caret follows the first cut');
+});
+
 test('a window never walls the player: past the soft cap the exit comes anyway', () => {
   const g = fresh();
   g.windowTime = T.TXT.SOFT_CAP_S;

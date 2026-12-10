@@ -63,9 +63,14 @@ export class Renderer {
           if (e.combo > 1) this.particles.floatText(c.x, c.y + 30, `COMBO ${e.combo}`, 'cobalt', 0.9);
           break;
         }
-        case 'emptyLoop':
+        case 'emptyLoop': {
           this.flashes.push({ loop: e.loop, t: 0, n: 0 });
+          let cx = 0, cy = 0;
+          for (const q of e.loop) { cx += q.x / e.loop.length; cy += q.y / e.loop.length; }
+          const c = P(cx, cy);
+          this.particles.floatText(c.x, c.y, 'nothing inside', 'pencil', 0.8);
           break;
+        }
         case 'scrap': {
           const c = P(e.x, e.y);
           const col = e.kind === 'paint' || e.kind === 'pixel' ? ['vermilion', 'cobalt', 'ochre'][(e.x | 0) % 3] : 'ink';
@@ -106,6 +111,7 @@ export class Renderer {
         case 'exitSpawn': {
           const c = P(e.x, e.y);
           this.particles.ring(c.x, c.y, 120, 'vermilion', 0.8);
+          this.banners.push({ text: `${e.label} IS OPEN`, x: c.x, y: c.y - 56, t: 0, big: true, color: PALETTE.vermilion });
           break;
         }
         case 'ripStart':
@@ -114,6 +120,7 @@ export class Renderer {
           break;
         case 'window':
           this.tiltT = 0;
+          this.guideTarget = null;
           this.flashes = [];
           break;
         case 'pillar': this.particles.burst(P(e.x, e.y).x, P(e.x, e.y).y, 26, 'ink', 260, 'scrap', 0.7); break;
@@ -173,6 +180,7 @@ export class Renderer {
     this._hazards(ctx);
     this._flashes(ctx);
     this._entities(ctx);
+    this._guides(ctx);
     this._trail(ctx);
     this._player(ctx);
     this._pillars(ctx, 'over');
@@ -485,6 +493,81 @@ export class Renderer {
     }
   }
 
+  /**
+   * What to do, said on the canvas next to the thing itself: the first line to loop, what each UI object does
+   * the first time it shows up, and which way the exit is. Everything here reads the game and changes nothing.
+   */
+  _guides(ctx) {
+    const g = this.g, p = g.player, a = g.arena, t = this.clock;
+    if (g.mode !== 'play') return;
+    const dark = g.windowName === 'viewport';
+    const say = (text, x, y, color) => {
+      ctx.font = '700 12px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = dark ? '#2A2A2E' : PALETTE.paper;
+      const half = ctx.measureText(text).width / 2 + 6;
+      x = Math.max(a.x + half, Math.min(a.x + a.w - half, x)); // a hint at the edge stays readable
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y);
+    };
+
+    // Until the first cut: a marching ring round the nearest line of text. Catching its centre is enough,
+    // so the ring is kept short (about 1.5 s of walking) however long the line is.
+    if (g.windowName === 'txt' && g.stats.captures === 0) {
+      const roomy = e => !e.dead && e.y > a.y + 64 && e.y < a.y + a.h - 64;
+      let best = null, bd = Infinity;
+      for (const e of g.entities) {
+        if (e.kind !== 'textline' || !roomy(e)) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d < bd) { bd = d; best = e; }
+      }
+      // Stay on the line already marked unless another is clearly nearer: the mark must not hop about
+      // while the player is walking round it.
+      const cur = this.guideTarget || g.entities.find(e => e.starter);
+      if (cur && roomy(cur) && g.entities.includes(cur) && Math.hypot(cur.x - p.x, cur.y - p.y) < bd + 260) best = cur;
+      this.guideTarget = best;
+      if (best) {
+        const rx = Math.min(best.w, 170) / 2 + 38, ry = 46;
+        ctx.setLineDash([10, 8]);
+        ctx.lineDashOffset = -t * 40;
+        ctx.strokeStyle = 'rgba(228,69,31,0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(best.x, best.y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        say('WALK A LOOP AROUND IT', best.x, best.y - ry - 16, PALETTE.vermilion);
+      }
+    }
+
+    let exit = null;
+    for (const e of g.entities) {
+      const K = KINDS[e.kind];
+      if (e.dead || !K.ui) continue;
+      if (K.exit) exit = e;
+      if (g.usedUi.has(e.kind) || !UI_HINT[e.kind]) continue;
+      const s = this.cam.project(e.x, e.y);
+      say(UI_HINT[e.kind], s.x, s.y + (e.r + 24) * s.s, K.exit ? PALETTE.vermilion : (dark ? '#8FB4F0' : PALETTE.cobalt));
+    }
+
+    // The way out, when it is not next to the player: a chevron on the player's side pointing at it.
+    if (exit) {
+      const from = this.cam.project(p.x, p.y), to = this.cam.project(exit.x, exit.y);
+      const dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
+      if (d > 220) {
+        const beat = 0.5 + 0.5 * Math.sin(t * 6);
+        ctx.save();
+        ctx.translate(from.x + dx / d * (40 + beat * 8), from.y + dy / d * (40 + beat * 8));
+        ctx.rotate(Math.atan2(dy, dx));
+        ctx.fillStyle = PALETTE.vermilion;
+        ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-6, -8); ctx.lineTo(-2, 0); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
   _banners(ctx) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -689,6 +772,18 @@ function card(ctx, w, h, fill = PALETTE.paper) {
 // field around it on every side, so the cover can overlap by a pixel and leave no fringe when scaled).
 const FIND_CARET = { x: -31, y: 3, w: 2, h: 7 };
 const FIND_FIELD = '#FBF8F1';
+
+// One line under a UI object until the player has looped that kind once (exits always say it).
+const UI_HINT = {
+  scrollthumb: 'loop it: clears the page',
+  findbox: 'loop it to tear out',
+  tool_eraser: 'loop it: your line erases shots',
+  layer_eye: 'loop it: hides the shots',
+  layer_lock: 'loop it: freezes them',
+  new3d: 'loop it to tear out',
+  extrude: 'loop it: a pillar hits the boss',
+  gizmo: 'loop it: locks the boss',
+};
 
 function uiPulse(ctx, e, t) {
   const k = 0.5 + 0.5 * Math.sin(t * 4 + e.id);

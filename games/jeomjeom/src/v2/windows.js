@@ -287,7 +287,10 @@ export const WINDOWS = {
       g.timers = { line: 0.3, caret: 0.8, scrollAt: g.WT.SCROLL_AT_S };
       for (let i = 0; i < 3; i++) {
         const y = g.arena.y + 140 + i * 150;
-        g.spawn('textline', g.arena.x + 260 + g.rand() * 700, y);
+        const x = g.arena.x + 260 + g.rand() * 700;
+        // The middle line starts next to the player: the first thing to loop is one short circle away.
+        if (i === 1) Object.assign(g.spawn('textline', g.player.x + 170, g.player.y + 36), { w: 150, text: 'loop around me', starter: true });
+        else g.spawn('textline', x, y);
       }
     },
     update(g, dt) {
@@ -297,7 +300,10 @@ export const WINDOWS = {
         tm.line = W.LINE_EVERY_S;
         g.spawn('textline', g.arena.x + 200 + g.rand() * (g.arena.w - 460), g.arena.y + g.arena.h + 4);
       }
-      tm.caret -= dt;
+      // The first loop is learned in peace: no caret (their glyphs cut the line) until something has been
+      // cut, or CARET_GRACE_S at the latest.
+      const grace = g.stats.captures === 0 && g.windowTime < W.CARET_GRACE_S;
+      if (!grace) tm.caret -= dt;
       const carets = g.count('caret');
       const cap = Math.min(W.CARET_MAX, 1 + Math.floor(g.windowTime / 12));
       if (tm.caret <= 0 && carets < cap) {

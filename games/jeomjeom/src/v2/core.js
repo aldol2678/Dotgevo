@@ -53,6 +53,7 @@ export class CoreGame {
       captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, dashKills: 0,
       trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
     };
+    this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
     this._enterWindow(this.opts.startWindow ?? 0);
   }
 
@@ -327,7 +328,7 @@ export class CoreGame {
     this.hitstop = Math.max(this.hitstop, Math.min(T.CUT_HITSTOP_MAX, T.CUT_HITSTOP_S + T.CUT_HITSTOP_PER * (n - 1)));
     this.shake = Math.max(this.shake, Math.min(T.SHAKE_MAX, T.SHAKE_BASE + T.SHAKE_PER * n));
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
-    for (const e of ui) KINDS[e.kind].onCapture?.(e, this);
+    for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
     if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
     if (exit) this._beginRip(exit);
   }
@@ -436,7 +437,7 @@ export class CoreGame {
       time: +this.time.toFixed(2), score: this.score, combo: this.combo, multiplier: +this.multiplier.toFixed(2),
       ink: p.ink, player: { x: +p.x.toFixed(1), y: +p.y.toFixed(1), invuln: +p.invuln.toFixed(2), dashCd: +p.dashCd.toFixed(2) },
       trailPoints: this.trail.points.length, rip: +this.rip.toFixed(2), ripGoal: this.window.exitKind ? this.WT.RIP_GOAL : null,
-      exitSpawned: this.exitSpawned, buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),
+      exitSpawned: this.exitSpawned, usedUi: [...this.usedUi].sort(), buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),
       boss: this.boss ? { hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,
       entities: this.entities.reduce((m, e) => { m[e.kind] = (m[e.kind] || 0) + 1; return m; }, {}),
       won: this.won, stats: { ...this.stats, windowTimes: [...this.stats.windowTimes] }, seed: this.seed,

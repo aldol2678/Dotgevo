@@ -631,6 +631,7 @@
       "LINE_EVERY_S": 2.0,
       "LINE_RISE": 24,
       "CARET_EVERY_S": 3.0,
+      "CARET_GRACE_S": 7,
       "CARET_MAX": 4,
       "CARET_SPEED": 90,
       "CARET_FIRE_S": 2.4,
