@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { CoreGame } from '../src/v2/core.js';
+import { LassoBot } from '../src/v2/bot.js';
+
+const T = JSON.parse(readFileSync(new URL('../balance.json', import.meta.url), 'utf8')).v2;
+const DT = 1 / 60;
+
+function fresh(opts = {}) {
+  const g = new CoreGame(T, { seed: 7, ...opts });
+  g.entities = []; // an empty window: each test places what it needs
+  g.timers = { line: Infinity, caret: Infinity, scrollAt: Infinity, pixel: Infinity, brush: Infinity, tool: Infinity,
+    cube: Infinity, extrudeAt: Infinity, gizmoAt: Infinity, bossAt: Infinity };
+  g.start();
+  return g;
+}
+
+/** Drive the player round a circle of radius r centred on (cx, cy) until the loop closes. */
+function circleAround(g, cx, cy, r, maxS = 6) {
+  const p = g.player;
+  p.x = cx + r; p.y = cy;
+  g.trail.reset(p.x, p.y);
+  const loopsBefore = g.stats.loops;
+  for (let i = 0; i < maxS / DT && g.stats.loops === loopsBefore; i++) {
+    const ang = Math.atan2(p.y - cy, p.x - cx) + 0.5;
+    const tx = cx + Math.cos(ang) * r, ty = cy + Math.sin(ang) * r;
+    const l = Math.hypot(tx - p.x, ty - p.y) || 1;
+    g.step(DT, { x: (tx - p.x) / l, y: (ty - p.y) / l });
+  }
+  return g.stats.loops > loopsBefore;
+}
+
+function drain(g, s) { for (let i = 0; i < s / DT; i++) g.step(DT, {}); }
+
+test('balance v2 block has every number the core reads', () => {
+  for (const k of ['PLAYER_SPEED', 'INK_MAX', 'DASH_CD', 'CUT_HITSTOP_S', 'CUT_HITSTOP_MAX', 'COMBO_WINDOW_S', 'BUCKET_MIN']) {
+    assert.equal(typeof T[k], 'number', k);
+  }
+  for (const w of ['TXT', 'PAINT', 'VIEWPORT']) assert.ok(T[w], w);
+  assert.ok(T.CUT_HITSTOP_S >= 0.1, 'the cut stops for at least 0.1s');
+});
+
+test('a loop round an enemy cuts it out: score, combo, hitstop, rip gauge', () => {
+  const g = fresh();
+  const c = g.spawn('caret', 500, 380, { vx: 0, fireIn: Infinity });
+  assert.ok(circleAround(g, 500, 380, 80));
+  assert.ok(c.dead, 'caught');
+  const cut = g.events.find(e => e.type === 'cut');
+  assert.equal(cut.n, 1);
+  assert.ok(g.score > 0);
+  assert.equal(g.combo, 1);
+  assert.ok(g.hitstop >= T.CUT_HITSTOP_S - 1e-9);
+  assert.ok(g.rip >= 1);
+});
+
+test('catching more at once stops longer, shakes harder and bursts the ink', () => {
+  const g = fresh({ startWindow: 1 });
+  for (let i = 0; i < 5; i++) g.spawn('pixel', 600 + (i % 3) * 14, 380 + Math.floor(i / 3) * 14);
+  const far = g.spawn('pixel', 600, 380 + 130); // outside the loop, inside the blast
+  g.buffs.freeze = 99; // keep the swarm still so the count is exact
+  assert.ok(circleAround(g, 610, 388, 90));
+  const cut = g.events.find(e => e.type === 'cut');
+  assert.equal(cut.n, 5);
+  assert.ok(g.hitstop > T.CUT_HITSTOP_S);
+  assert.ok(g.events.some(e => e.type === 'blast'));
+  assert.ok(far.dead, 'the ink blast took the one outside too');
+});
+
+test('an empty loop is not a cut and keeps no combo', () => {
+  const g = fresh();
+  assert.ok(circleAround(g, 600, 380, 80));
+  assert.ok(g.events.some(e => e.type === 'emptyLoop'));
+  assert.equal(g.combo, 0);
+});
+
+test('a bullet touching the trail cuts it; with the eraser tool it is erased instead', () => {
+  const g = fresh();
+  g.player.x = 300; g.player.y = 300;
+  g.trail.reset(300, 300);
+  for (let i = 0; i < 40; i++) g.step(DT, { x: 1, y: 0 });
+  const len = g.trail.points.length;
+  g.spawn('glyph', 360, 300, { vx: 0, vy: 0 });
+  g.step(DT, { x: 1, y: 0 });
+  assert.ok(g.trail.points.length < len, 'cut');
+  assert.ok(g.events.some(e => e.type === 'trailCut'));
+
+  const h = fresh({ startWindow: 1 });
+  h.buffs.eraser = 5;
+  h.player.x = 300; h.player.y = 300;
+  h.trail.reset(300, 300);
+  for (let i = 0; i < 40; i++) h.step(DT, { x: 1, y: 0 });
+  const b = h.spawn('paint', 360, 300, { vx: 0, vy: 0 });
+  const n = h.trail.points.length;
+  h.step(DT, { x: 1, y: 0 });
+  assert.ok(b.dead, 'erased');
+  assert.ok(h.trail.points.length >= n, 'line kept');
+});
+
+test('swarmers hurt but do not cut the line', () => {
+  const g = fresh({ startWindow: 1 });
+  g.player.x = 300; g.player.y = 300;
+  g.trail.reset(300, 300);
+  for (let i = 0; i < 40; i++) g.step(DT, { x: 1, y: 0 });
+  g.spawn('pixel', 360, 300);
+  const n = g.trail.points.length;
+  g.step(DT, { x: 1, y: 0 });
+  assert.ok(g.trail.points.length >= n);
+});
+
+test('a hit costs one ink, drops the loop, gives invulnerability; no ink ends the run', () => {
+  const g = fresh();
+  g.spawn('glyph', g.player.x, g.player.y, { vx: 0, vy: 0 });
+  g.step(DT, {});
+  assert.equal(g.player.ink, T.INK_MAX - 1);
+  assert.ok(g.player.invuln > 0);
+  assert.equal(g.trail.points.length, 1);
+  g.player.ink = 1; g.player.invuln = 0; g.hitstop = 0;
+  g.spawn('glyph', g.player.x, g.player.y, { vx: 0, vy: 0 });
+  g.step(DT, {});
+  assert.equal(g.mode, 'result');
+  assert.equal(g.won, false);
+  assert.ok(g.restartLock <= T.RESULT_DELAY_FAIL_S + 1e-9);
+});
+
+test('a dash cuts small things it passes through and is not hurt by them', () => {
+  const g = fresh();
+  g.player.x = 300; g.player.y = 300; g.player.dirX = 1; g.player.dirY = 0;
+  const c = g.spawn('glyph', 380, 300, { vx: 0, vy: 0 });
+  g.step(DT, { x: 1, y: 0, dash: true });
+  for (let i = 0; i < 12; i++) g.step(DT, { x: 1, y: 0 });
+  assert.ok(c.dead);
+  assert.equal(g.player.ink, T.INK_MAX);
+  assert.ok(g.stats.dashKills >= 1);
+});
+
+test('Space pressed during a hitstop still dashes afterwards', () => {
+  const g = fresh();
+  g.hitstop = 0.1;
+  g.step(DT, { x: 1, y: 0, dash: true });
+  assert.equal(g.player.dashT, 0);
+  drain(g, 0.12);
+  assert.ok(g.events.some(e => e.type === 'dash'));
+});
+
+test('a graze scores once per thing', () => {
+  const g = fresh();
+  g.spawn('glyph', g.player.x + g.player.r + 6 + 10, g.player.y, { vx: 0, vy: 0 });
+  g.step(DT, {});
+  g.step(DT, {});
+  assert.equal(g.stats.grazes, 1);
+});
+
+test('the rip gauge brings the way out; looping it tears into the next window', () => {
+  const g = fresh();
+  g.rip = T.TXT.RIP_GOAL;
+  g.step(DT, {});
+  const exit = g.entities.find(e => e.kind === 'findbox');
+  assert.ok(exit, 'find box appeared');
+  assert.ok(circleAround(g, exit.x, exit.y, 70));
+  assert.equal(g.mode, 'rip');
+  drain(g, T.RIP_S + T.CUT_HITSTOP_MAX + 0.1);
+  assert.equal(g.mode, 'play');
+  assert.equal(g.windowName, 'paint');
+  assert.ok(g.player.invuln > 0);
+});
+
+test('a window never walls the player: past the soft cap the exit comes anyway', () => {
+  const g = fresh();
+  g.windowTime = T.TXT.SOFT_CAP_S;
+  g.step(DT, {});
+  assert.ok(g.exitSpawned);
+});
+
+test('PAINT tools: lock freezes, eye clears bullets', () => {
+  const g = fresh({ startWindow: 1 });
+  const px = g.spawn('pixel', 900, 300);
+  const b = g.spawn('paint', 200, 600, { vx: 10, vy: 0 });
+  const lock = g.spawn('layer_lock', 600, 380);
+  assert.ok(circleAround(g, lock.x, lock.y, 70));
+  assert.ok(g.buffs.freeze > 0);
+  const x0 = px.x;
+  g.hitstop = 0;
+  g.step(DT, {});
+  assert.equal(px.x, x0, 'frozen');
+  const eye = g.spawn('layer_eye', 600, 380);
+  g.buffs.freeze = 0;
+  assert.ok(circleAround(g, eye.x, eye.y, 70));
+  assert.ok(b.dead, 'bullet layer hidden');
+});
+
+test('VIEWPORT: the Extrude button raises a pillar under the boss; enclosing the whole boss also hits', () => {
+  const g = fresh({ startWindow: 2 });
+  const boss = g.spawn('boss', 900, 300, { hp: 2, maxHp: 2, stun: 99 });
+  boss.r = T.VIEWPORT.BOSS_R;
+  g.boss = boss;
+  const ex = g.spawn('extrude', 400, 450);
+  assert.ok(circleAround(g, ex.x, ex.y, 70));
+  drain(g, T.VIEWPORT.PILLAR_DELAY_S + T.CUT_HITSTOP_MAX + 0.1);
+  assert.ok(g.events.some(e => e.type === 'pillar'));
+  assert.equal(boss.hp, 1);
+  boss.hitCd = 0; boss.stun = 99;
+  assert.ok(circleAround(g, boss.x, boss.y, boss.r + 40));
+  assert.equal(boss.hp, 0);
+  assert.equal(g.mode, 'clear');
+  drain(g, T.RESULT_DELAY_WIN_S + 0.3);
+  assert.equal(g.mode, 'result');
+  assert.equal(g.won, true);
+});
+
+test('half a boss in the loop does not count', () => {
+  const g = fresh({ startWindow: 2 });
+  const boss = g.spawn('boss', 700, 380, { hp: 3, maxHp: 3, stun: 99 });
+  boss.r = T.VIEWPORT.BOSS_R;
+  g.boss = boss;
+  const ring = (r) => Array.from({ length: 24 }, (_, i) => ({ x: 700 + Math.cos(i / 24 * 6.283) * r, y: 380 + Math.sin(i / 24 * 6.283) * r }));
+  g._resolveLoop({ loop: ring(50), area: 7800, centroid: { x: 700, y: 380 }, closedBy: 'snap' });
+  assert.equal(boss.hp, 3);
+  g._resolveLoop({ loop: ring(boss.r + 20), area: 22000, centroid: { x: 700, y: 380 }, closedBy: 'snap' });
+  assert.equal(boss.hp, 2);
+});
+
+test('a god-mode bot finishes all three windows on five seeds (QA baseline, not human time)', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const g = new CoreGame(T, { seed, god: true });
+    const bot = new LassoBot();
+    g.start();
+    for (let i = 0; i < 60 * 480 && g.mode !== 'result'; i++) { g.step(DT, bot.input(g)); g.events.length = 0; }
+    assert.equal(g.won, true, `seed ${seed} at ${g.windowName}`);
+    assert.equal(g.stats.windowTimes.length, 3);
+  }
+});
+
+test('same seed, same inputs, same run', () => {
+  const run = () => {
+    const g = new CoreGame(T, { seed: 42, god: true });
+    const bot = new LassoBot();
+    g.start();
+    for (let i = 0; i < 60 * 40; i++) { g.step(DT, bot.input(g)); g.events.length = 0; }
+    return JSON.stringify(g.debugState());
+  };
+  assert.equal(run(), run());
+});

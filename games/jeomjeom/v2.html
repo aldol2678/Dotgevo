@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DOTGEVO v2</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23F4EFE4'/><circle cx='16' cy='16' r='10' fill='%23141414'/><circle cx='16' cy='16' r='2.5' fill='%23E4451F'/></svg>" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #CFC6B2; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    #game-canvas {
+      display: block;
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: auto;
+      aspect-ratio: 16 / 9;
+      outline: none;
+      image-rendering: auto;
+    }
+  </style>
+</head>
+<body>
+  <!-- v2.0 single-action prototype. The v1 game stays at index.html until v2 runs end to end. -->
+  <canvas id="game-canvas" tabindex="0" aria-label="DOTGEVO playfield" width="1280" height="720"></canvas>
+  <script type="module" src="./src/v2/main.js"></script>
+</body>
+</html>
