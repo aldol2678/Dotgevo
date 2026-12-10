@@ -3,6 +3,7 @@
 // entry (main.js) feeds it input and draws `events`, and node tests drive whole runs with a bot.
 
 import { mulberry32 } from '../rng.js';
+import { hypot } from './dmath.js';
 import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
 import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
 
@@ -204,10 +205,10 @@ export class CoreGame {
   _movePlayer(dt, input) {
     const T = this.T, p = this.player;
     let mx = input.x || 0, my = input.y || 0;
-    const len = Math.hypot(mx, my);
+    const len = hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
     p.moving = len > 0.01;
-    if (p.moving) { const l = Math.hypot(mx, my); p.dirX = mx / l; p.dirY = my / l; }
+    if (p.moving) { const l = hypot(mx, my); p.dirX = mx / l; p.dirY = my / l; }
     p.invuln = Math.max(0, p.invuln - dt);
     p.dashCd = Math.max(0, p.dashCd - dt);
     if (this.dashBuffered && p.dashCd <= 0 && p.dashT <= 0) {
@@ -260,10 +261,10 @@ export class CoreGame {
         pl.struck = true;
         this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r });
         this.shake = Math.max(this.shake, 14);
-        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) this.damageBoss(1, 'extrude');
+        if (this.boss && hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) this.damageBoss(1, 'extrude');
         for (const e of this.entities) {
           if (e.dead || KINDS[e.kind].ui || KINDS[e.kind].boss) continue;
-          if (Math.hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
+          if (hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
         }
       }
     }
@@ -298,7 +299,7 @@ export class CoreGame {
     let closeCall = false;
     for (const e of this.entities) {
       if (e.dead || !KINDS[e.kind].harm || caught.includes(e)) continue;
-      if (Math.hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
+      if (hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
     }
     let units = 0, rip = 0, hostile = 0;
     let exit = null;
@@ -340,7 +341,7 @@ export class CoreGame {
     for (const e of this.entities) {
       const K = KINDS[e.kind];
       if (e.dead || !K.harm || K.boss || K.ui) continue;
-      if (Math.hypot(e.x - c.x, e.y - c.y) <= r) { this._kill(e, 'blast'); k++; }
+      if (hypot(e.x - c.x, e.y - c.y) <= r) { this._kill(e, 'blast'); k++; }
     }
     this.emit('blast', { x: c.x, y: c.y, r, n: k });
   }
@@ -370,7 +371,7 @@ export class CoreGame {
         }
       }
       if (!K.harm) continue;
-      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      const d = hypot(e.x - p.x, e.y - p.y);
       if (dashing && K.dashKill && d <= e.r + T.DASH_KILL_R) {
         this.stats.dashKills++;
         this._kill(e, 'dash');

@@ -3,7 +3,10 @@
 Bot play (god mode, clock at 4x for the full run), synthetic keys. Not a human feel or timing measurement.
 Set V2_SHOTS=<dir> to save one screenshot per window.
 """
+import json
 import os
+import shutil
+import subprocess
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -179,6 +182,26 @@ class V2Smoke(TestCase):
         self.assertTrue(best["assisted"])
         self.assertFalse(best["newBest"], "a bot run is never recorded as the best")
         self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_best')"))
+        self.assertEqual(errors, [])
+        page.close()
+
+    def test_the_same_seed_plays_the_same_run_in_node_and_in_this_browser(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed, so there is no second engine to compare with")
+        out = subprocess.run([node, str(GAME / "tests" / "v2-run-digest.mjs")], capture_output=True, text=True, check=True)
+        in_node = json.loads(out.stdout)
+        page, errors = self.open("?seed=1")
+        in_browser = page.evaluate("""async () => {
+          const [{ digests }, balance] = await Promise.all([
+            import('./tests/v2-run-digest.mjs'), fetch('./balance.json').then(r => r.json()),
+          ]);
+          return digests(balance.v2);
+        }""")
+        self.assertEqual(in_browser["dmath"], in_node["dmath"], "the trig itself differs between the engines")
+        self.assertEqual(len(in_node["runs"]), 18)
+        for here, there in zip(in_browser["runs"], in_node["runs"]):
+            self.assertEqual(here, there, "the same seed and bot played a different run in the browser")
         self.assertEqual(errors, [])
         page.close()
 

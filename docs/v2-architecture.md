@@ -21,6 +21,7 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 | `core.js` | `CoreGame`: one fixed-step simulation for all three windows. Emits `events` for drawing and sound | no |
 | `windows.js` | Every kind of thing (`KINDS`) and the three windows (`WINDOWS`): spawns, UI weapons, exit, boss | no |
 | `bot.js` | Lasso bot for tests and QA | no |
+| `dmath.js` | `sin`, `cos`, `atan`, `atan2`, `hypot` built from `+ - * /` and `sqrt` only, so they give the same bits in every engine. The four files above use these and never `Math.sin` and friends | no |
 | `copy.js` | Every word on screen (`COPY`) and the keys it may name (`KEYS`). `render.js` and `windows.js` write no text of their own | no |
 | `summary.js` | What the result screen says about a run: best score (storage passed in), stamps, time per window, which tip | no |
 | `bg.js` | Window background photos (`assets/v2/bg/<window>.jpg`, listed in `index.json`); a missing one leaves the solid page colour | loader only |
@@ -104,11 +105,30 @@ Still code-drawn: text lines, carets, glyphs, pixels, paint, cubes, crumbs, the 
   `emit` now keeps `type` and `t`; the payload field is `attack` (`rub` | `crumbs` | `summon`), and the
   telegraph sound plays. `summon` also emits when the cubes arrive.
 
+## Same seed, same run, in every engine
+
+`Math.sin`, `Math.cos`, `Math.atan2` and `Math.hypot` are allowed to differ in the last digit between
+JavaScript engines, and they do: Node 22 gives `Math.sin(2.5) = 0.5984721441039564`, Chromium 158 gives
+`…565`. A fight amplifies that. Before `dmath.js`, the same 60 seeds with the same bot were won 16 times in
+Node 22 and 21 times in Chromium 158 (45 of the 60 runs differed, 19 of them in who won), so a number measured in
+one engine could not be checked in another, and a shared `?seed=` link was not the same run in two browsers.
+
+The simulation now takes its trig from `dmath.js`. With it the 60 seeds give the same row in both engines
+(26 wins), and `tests/v2_smoke.py` plays 18 bot runs in Node and in the browser and compares a hash of every
+tick. `v2-dmath.test.mjs` fails if a simulation file calls an engine-dependent `Math` function again.
+Drawing code may keep using `Math.*`: it does not feed back into the run.
+
+The three win counts (16, 21, 26) are the same game. That spread is the noise of this bot; a balance
+change has to move the count by more than that before it means anything.
+
 ## Baseline (bot, not people)
 
-Node, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:16
-(TXT 29 s, PAINT 57 s, VIEWPORT 46 s; slowest PAINT 95 s). Without god mode the bot clears 11/30
-(deaths: PAINT 10, VIEWPORT 9). Human time and feel are not measured yet.
+Any engine, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:15
+(TXT 29 s, PAINT 51 s, VIEWPORT 45 s; slowest PAINT 105 s). Without god mode the bot clears 13/30
+(deaths: PAINT 11, VIEWPORT 6). Human time and feel are not measured yet.
+
+Before `dmath.js` the same run in Node 22 gave 2:16 (29 / 57 / 46 s, slowest PAINT 95 s) and 11/30
+(PAINT 10, VIEWPORT 9). No rule changed between the two: the difference is the last digit of the trig.
 
 Up to `33e5c62` it was 2:25 (29 / 61 / 50 s, slowest PAINT 130 s) and 9/30. Two things changed at once after
 that. PAINT and VIEWPORT now open already populated (`PAINT.OPEN_*`, `VIEWPORT.OPEN_*`: swarms, a brush, two
@@ -129,7 +149,10 @@ harder or easier.
 - `v2-copy.test.mjs`: the wording rules (English, one verb, guide length, only real keys, no text written outside `copy.js`).
 - `v2-layer3d.test.mjs`: the 3D camera lands board points on the same pixel as the board camera, at every tilt; a tile lands where the full view would.
 - `v2-result.test.mjs`: best score with working, blocked and missing storage; stamps; window times; the fail tip.
+- `v2-dmath.test.mjs`: the trig stays within a few last-place units of `Math.*`, answers the edge cases the same way, keeps its recorded fingerprint, and no simulation file calls an engine-dependent `Math` function.
+- `v2-run-digest.mjs` (a helper, not a test): bot runs reduced to one hash each; prints JSON in Node and returns the same in a browser.
 - `tests/v2_smoke.py`: first key, a square drawn with real keys, sprites, bot through all three windows at 4×,
   a lost run's result screen with its best score and restart on R; listed assets load and the 3D layer draws (models fit the tile);
-  the run plays with every asset missing, and with no WebGL (one warning, no console error).
+  the run plays with every asset missing, and with no WebGL (one warning, no console error);
+  18 bot runs hash the same in Node and in the browser (skipped when `node` is not installed).
   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.
