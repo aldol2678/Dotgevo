@@ -4,7 +4,8 @@
 
 import { mulberry32 } from '../rng.js';
 import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
-import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
+import { KINDS, WINDOWS, WINDOW_ORDER, farSpot, nearSpot } from './windows.js';
+import { FoldCut } from './foldcut.js';
 
 export { WINDOW_ORDER };
 
@@ -97,7 +98,7 @@ export class CoreGame {
   damageBoss(n, by) {
     const b = this.boss;
     if (!b || b.dead || b.hitCd > 0) return false;
-    b.hp -= n;
+    b.hp = Math.max(0,b.hp - n);
     b.hitCd = this.WT.BOSS_HIT_INVULN_S;
     b.stun = Math.max(b.stun, 0.8);
     b.tele = null;
@@ -134,6 +135,8 @@ export class CoreGame {
     this.boss = null;
     this.buffs = { eraser: 0, eye: 0, freeze: 0 };
     this.timers = {};
+    // Each program owns its temporary clipboard and structures; restart/tear clears both.
+    this.edit = this.opts.foldcut ? new FoldCut(this.T.FOLD_CUT) : null;
     this.window.enter(this);
     this.emit('window', { name: this.windowName, index });
   }
@@ -188,6 +191,12 @@ export class CoreGame {
       return;
     }
 
+    if (this.edit) {
+      const pending = this.edit.walls.filter(w=>w.fold && !w.fold.done);
+      this.edit.tick(dt);
+      for (const w of pending) if (w.fold.done && this.edit.walls.includes(w)) this.emit('foldDone',{x:w.x,y:w.y,wallId:w.id});
+      this._ensurePasteTool(); this._syncFoldTools();
+    }
     this._movePlayer(dt, input);
     const closed = this.trail.update(dt, this.player.x, this.player.y);
     this.window.update(this, dt);
@@ -197,6 +206,7 @@ export class CoreGame {
     if (closed) this._resolveLoop(closed);
     this._contacts();
     this._ripGauge();
+    if (this.edit) this._syncFoldTools();
     this.entities = this.entities.filter(e => !e.dead);
     if (this.boss?.dead) this.boss = null;
   }
@@ -235,7 +245,13 @@ export class CoreGame {
       e.t += dt;
       const K = KINDS[e.kind];
       if (frozen && (K.harm && !K.boss)) continue;
+      const x0 = e.x, y0 = e.y;
       K.update?.(e, this, dt);
+      // A bullet can cross a wall before being culled beyond the arena in the same tick.
+      if (this.edit && K.bullet && (e.kind === 'paint' || e.kind === 'crumb')) {
+        const wall = this.edit.block(e, x0, y0);
+        if (wall) { e.dead = true; this.emit('wallBlock', { x:e.x, y:e.y, wallId:wall.id, hp:wall.hp }); }
+      }
     }
   }
 
@@ -244,6 +260,9 @@ export class CoreGame {
     for (const h of this.hazards) {
       h.t += dt;
       if (h.type !== 'band') continue;
+      if (this.edit && this.windowName==='viewport') for (const w of this.edit.eraseBand(h)) {
+        this.emit('wallErase',{x:w.x,y:w.y,wallId:w.id});
+      }
       const inBand = (x, y) => distToSegment(x, y, h.x1, h.y1, h.x2, h.y2) <= h.w / 2;
       if (inBand(p.x, p.y)) this._hurt(p.x, p.y, 'rub');
       const cut = this.trail.cutWhere(pt => inBand(pt.x, pt.y));
@@ -258,9 +277,11 @@ export class CoreGame {
       if (pl.track && this.boss && pl.t < pl.delay) { pl.x = this.boss.x; pl.y = this.boss.y; }
       if (!pl.struck && pl.t >= pl.delay) {
         pl.struck = true;
-        this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r });
+        this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r, ...(pl.combo?{combo:true}:{}) });
         this.shake = Math.max(this.shake, 14);
-        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) this.damageBoss(1, 'extrude');
+        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) {
+          if (this.damageBoss(pl.damage || 1, pl.combo ? 'foldExtrude' : 'extrude') && pl.combo) this.emit('comboHit',{x:pl.x,y:pl.y});
+        }
         for (const e of this.entities) {
           if (e.dead || KINDS[e.kind].ui || KINDS[e.kind].boss) continue;
           if (Math.hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
@@ -278,18 +299,83 @@ export class CoreGame {
     this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by });
   }
 
+  queueExtrude(e) {
+    if (!this.boss || this.boss.dead || this.mode!=='play') return;
+    const w=this.edit?.consumeCombo(e.x,e.y);
+    if (w) this.emit('foldExtrude',{x:w.x,y:w.y,wallId:w.id});
+    this.pillars.push({ x:this.boss.x,y:this.boss.y,t:0,delay:this.WT.PILLAR_DELAY_S,
+      r:this.WT.PILLAR_R*(w?this.edit.T.EXTRUDE_COMBO_RADIUS_MULT:1),track:true,
+      ...(w?{combo:true,damage:this.edit.T.EXTRUDE_COMBO_DAMAGE}:{}) });
+  }
+
+  _ensurePasteTool() {
+    if (!this.edit?.canPaste() || this.windowName === 'txt' || this.count('paste')) return;
+    const dist=this.edit.T.PASTE_DISTANCE ?? 180;
+    const s = nearSpot(this,dist,90); // deterministic, no enemy RNG consumption
+    const a=this.arena,p=this.player;
+    // Prefer a readable unoccupied tool position, without making material unusable if the board is crowded.
+    const candidates=[s,...Array.from({length:8},(_,i)=>{
+      const t=i*Math.PI/4;
+      return {x:Math.max(a.x+90,Math.min(a.x+a.w-90,p.x+dist*Math.cos(t))),
+        y:Math.max(a.y+90,Math.min(a.y+a.h-90,p.y+dist*Math.sin(t)))};
+    })];
+    const pos=candidates.find(q=>Math.hypot(q.x-p.x,q.y-p.y)>95 &&
+      !this.entities.some(e=>!e.dead&&KINDS[e.kind].ui&&Math.hypot(q.x-e.x,q.y-e.y)<115)) || s;
+    this.spawn('paste',pos.x,pos.y);
+  }
+
+  _pasteTool(e) {
+    if (!e || !this.edit || this.mode !== 'play') return;
+    const wall = this.edit.paste(e.x, e.y, this.player, this.arena);
+    if (!wall) return;
+    e.dead = true;
+    this.usedUi.add('paste');
+    this.emit('paste', { x:wall.x, y:wall.y, wallId:wall.id });
+    this.emit('weapon', { name:KINDS.paste.label, x:wall.x, y:wall.y });
+    this._syncFoldTools();
+  }
+
+  _syncFoldTools() {
+    if (!this.edit || this.windowName !== 'viewport' || this.mode !== 'play') return;
+    const eligible = this.edit.walls.filter(w=>this.edit.canFold(w));
+    for (const e of this.entities) if (e.kind==='fold' && !eligible.some(w=>w.id===e.wallId)) e.dead=true;
+    for (const w of eligible) if (!this.entities.some(e=>!e.dead && e.kind==='fold' && e.wallId===w.id)) {
+      this.spawn('fold', w.x, w.y, {wallId:w.id});
+    }
+  }
+
+  _foldTool(e) {
+    if (!this.edit || this.windowName !== 'viewport' || this.mode !== 'play') return false;
+    const wall=this.edit.startFold(e.wallId,this.arena);
+    if (!wall) { e.dead=true; return false; }
+    e.dead=true;
+    this.usedUi.add('fold');
+    this.emit('foldStart',{x:wall.x,y:wall.y,wallId:wall.id});
+    return true;
+  }
+
   /** The heart of the game: a loop closed. */
   _resolveLoop({ loop, area, centroid, closedBy }) {
     const T = this.T, p = this.player;
     this.stats.loops++;
     const caught = [];
+    let paste = null;
+    const folds = [];
     for (const e of this.entities) {
       if (e.dead) continue;
       const K = KINDS[e.kind];
       if (!K.capture) continue;
-      if (captures(loop, e.x, e.y, e.r, K.capture)) caught.push(e);
+      if (captures(loop, e.x, e.y, e.r, K.capture)) {
+        if (e.kind === 'paste') { paste = e; continue; }
+        if (e.kind === 'fold') { folds.push(e); continue; }
+        caught.push(e);
+      }
     }
     if (!caught.length) {
+      let edited=false;
+      for (const e of folds) edited=this._foldTool(e)||edited;
+      if (paste && this.edit?.canPaste()) { this._pasteTool(paste); edited=true; }
+      if (edited) return;
       this.stats.emptyLoops++;
       this.emit('emptyLoop', { loop, area, closedBy });
       return;
@@ -330,6 +416,13 @@ export class CoreGame {
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
     if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
+    // Only directly looped material counts; never blast/dash/eraser kills, exits, or boss.
+    if (!exit && this.mode === 'play' && this.edit) {
+      if (this.edit.collect(caught, this.windowName)) this.emit('clipboard', { x:centroid.x, y:centroid.y });
+      for (const e of folds) this._foldTool(e);
+      if (paste) this._pasteTool(paste);
+      this._ensurePasteTool(); this._syncFoldTools();
+    }
     if (exit) this._beginRip(exit);
   }
 
@@ -440,6 +533,7 @@ export class CoreGame {
       exitSpawned: this.exitSpawned, usedUi: [...this.usedUi].sort(), buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),
       boss: this.boss ? { hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,
       entities: this.entities.reduce((m, e) => { m[e.kind] = (m[e.kind] || 0) + 1; return m; }, {}),
+      ...(this.edit ? { foldcut: this.edit.snapshot() } : {}),
       won: this.won, stats: { ...this.stats, windowTimes: [...this.stats.windowTimes] }, seed: this.seed,
     };
   }

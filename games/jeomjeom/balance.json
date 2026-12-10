@@ -585,6 +585,22 @@
       "w": 1200,
       "h": 604
     },
+    "FOLD_CUT": {
+      "MIN_PIECES": 3,
+      "WALL_CAP": 2,
+      "WALL_LIFE_S": 8,
+      "WALL_HP": 5,
+      "PASTE_CD_S": 2.5,
+      "PASTE_DISTANCE": 180,
+      "WALL_LENGTH": 124,
+      "WALL_THICKNESS": 14,
+      "FOLD_S": 0.35,
+      "FOLD_ANGLE_DEG": 90,
+      "FOLD_DEPTH": 48,
+      "FOLD_HP_BONUS": 3,
+      "EXTRUDE_COMBO_DAMAGE": 2,
+      "EXTRUDE_COMBO_RADIUS_MULT": 1.25
+    },
     "PLAYER_R": 7,
     "PLAYER_SPEED": 300,
     "INK_MAX": 3,

@@ -71,6 +71,9 @@ export const COPY = {
     firstLoop: 'WALK A LOOP AROUND IT',
     empty: 'nothing inside',
     graze: 'graze',
+    editPaint: 'Loop 3 pixels for material',
+    editViewport: 'Loop 3 cubes for material',
+    comboReady: 'Loop EXTRUDE: use folded wall',
     ui: {
       scrollthumb: 'loop it: clears the page',
       findbox: 'loop it: tears this window open',
@@ -80,6 +83,8 @@ export const COPY = {
       new3d: 'loop it: tears this window open',
       extrude: 'loop it: a pillar hits the Eraser',
       gizmo: 'loop it: holds the Eraser still',
+      paste: 'loop it: place a wall',
+      fold: 'loop it: fold and reinforce',
     },
   },
 
@@ -91,6 +96,12 @@ export const COPY = {
     exitOpen: (label) => `${label} IS OPEN`,
     bossHit: (hp) => `HIT! ${hp} LEFT`,
     bossDown: 'ERASER ERASED',
+    clipboard: 'MATERIAL READY',
+    foldStart: 'FOLDING',
+    foldDone: 'REINFORCED +3',
+    wallErase: 'WALL ERASED',
+    foldExtrude: 'FOLD + EXTRUDE',
+    comboHit: 'REINFORCED HIT',
   },
 
   // The name that pops when a UI object is looped (the `weapon` event carries it).
@@ -101,6 +112,8 @@ export const COPY = {
     layer_lock: 'LOCK',
     extrude: 'EXTRUDE',
     gizmo: 'XYZ LOCK',
+    paste: 'PASTE',
+    fold: 'FOLD',
   },
 
   // Lettering on the code-drawn icons (used where no pixel sprite is listed).
@@ -112,6 +125,14 @@ export const COPY = {
     extrude: '⇑ Extrude',
     bossBand: 'ERASE',
     bossStunned: 'LOCKED',
+    paste: 'PASTE',
+    fold: 'FOLD',
+    clipboardReady: 'LOOP PASTE TO PLACE',
+    clipboardPaint: 'LOOP 3 PIXELS',
+    clipboardViewport: 'LOOP 3 CUBES',
+    clipboardWait: (seconds) => `PASTE IN ${seconds.toFixed(1)}s`,
+    clipboardLimit: 'WALL LIMIT 2',
+    comboArmed: 'FOLD + EXTRUDE READY',
   },
 
   rip: (w) => `${w.dimension} · ${w.hint}`,
