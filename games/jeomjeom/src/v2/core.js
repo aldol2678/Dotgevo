@@ -247,7 +247,8 @@ export class CoreGame {
       if (frozen && (K.harm && !K.boss)) continue;
       const x0 = e.x, y0 = e.y;
       K.update?.(e, this, dt);
-      if (this.edit && !e.dead && K.bullet && (e.kind === 'paint' || e.kind === 'crumb')) {
+      // A bullet can cross a wall before being culled beyond the arena in the same tick.
+      if (this.edit && K.bullet && (e.kind === 'paint' || e.kind === 'crumb')) {
         const wall = this.edit.block(e, x0, y0);
         if (wall) { e.dead = true; this.emit('wallBlock', { x:e.x, y:e.y, wallId:wall.id, hp:wall.hp }); }
       }
