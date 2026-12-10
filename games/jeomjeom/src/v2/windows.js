@@ -1,10 +1,9 @@
 // v2.0 windows and the things in them. Every window runs the same lasso; a window is only a set of
 // enemies, UI "weapons" lying on the canvas, and a way out. DOM-free: core.js drives it, render.js draws it.
 
-const TXT_WORDS = [
-  'lorem ipsum dolor', 'TODO: fix later', 'the quick brown fox', 'draft_final_v2', 'untitled', 'hello, world',
-  '// do not delete', 'meeting notes 12/10', 'dot dot dot', 'select all', 'copy of copy', 'undo undo undo',
-];
+import { COPY } from './copy.js';
+
+const TXT_WORDS = COPY.lines;
 
 function towardPlayer(e, g, speed) {
   const dx = g.player.x - e.x, dy = g.player.y - e.y;
@@ -99,7 +98,7 @@ export const KINDS = {
         g._kill(o, 'scroll');
         n++;
       }
-      g.weapon('SCROLL', e.x, e.y, { cleared: n });
+      g.weapon(COPY.weapon.scrollthumb, e.x, e.y, { cleared: n });
       g.timers.scrollAt = g.windowTime + g.WT.SCROLL_RESPAWN_S;
     },
   },
@@ -147,12 +146,12 @@ export const KINDS = {
     r: 5, harm: true, cuts: true, capture: 'centre', value: 0.25, rip: 0.25, dashKill: true, bullet: true,
     update: moveBullet,
   },
-  tool_eraser: uiTool('ERASER', (g) => { g.buffs.eraser = g.WT.ERASER_S; }),
-  layer_eye: uiTool('HIDE LAYER', (g) => {
+  tool_eraser: uiTool(COPY.weapon.tool_eraser, (g) => { g.buffs.eraser = g.WT.ERASER_S; }),
+  layer_eye: uiTool(COPY.weapon.layer_eye, (g) => {
     g.buffs.eye = g.WT.EYE_S;
     clearBullets(g);
   }),
-  layer_lock: uiTool('LOCK', (g) => { g.buffs.freeze = Math.max(g.buffs.freeze, g.WT.LOCK_S); }),
+  layer_lock: uiTool(COPY.weapon.layer_lock, (g) => { g.buffs.freeze = Math.max(g.buffs.freeze, g.WT.LOCK_S); }),
   new3d: {
     r: 30, ui: true, exit: true, capture: 'centre', value: 5, rip: 0,
     update: exitDrift,
@@ -184,7 +183,7 @@ export const KINDS = {
   extrude: {
     r: 26, ui: true, capture: 'centre', value: 3, rip: 0,
     onCapture(e, g) {
-      g.weapon('EXTRUDE', e.x, e.y);
+      g.weapon(COPY.weapon.extrude, e.x, e.y);
       if (g.boss) g.pillars.push({ x: g.boss.x, y: g.boss.y, t: 0, delay: g.WT.PILLAR_DELAY_S, r: g.WT.PILLAR_R, track: true });
       g.timers.extrudeAt = g.windowTime + g.WT.EXTRUDE_RESPAWN_S;
     },
@@ -192,7 +191,7 @@ export const KINDS = {
   gizmo: {
     r: 26, ui: true, capture: 'centre', value: 3, rip: 0,
     onCapture(e, g) {
-      g.weapon('XYZ LOCK', e.x, e.y);
+      g.weapon(COPY.weapon.gizmo, e.x, e.y);
       if (g.boss) g.boss.stun = Math.max(g.boss.stun, g.WT.GIZMO_STUN_S);
       g.buffs.freeze = Math.max(g.buffs.freeze, g.WT.GIZMO_STUN_S);
       g.timers.gizmoAt = g.windowTime + g.WT.GIZMO_RESPAWN_S;
@@ -281,15 +280,14 @@ function bossUpdate(e, g, dt) {
 // ---------------------------------------------------------------- windows
 export const WINDOWS = {
   txt: {
-    key: 'TXT', title: 'untitled.txt — TXT.EXE', dimension: '0D–1D', exitKind: 'findbox', exitLabel: 'FIND',
-    hint: 'Draw a loop around anything to cut it', view: 'flat',
+    key: 'TXT', ...COPY.windows.txt, exitKind: 'findbox', view: 'flat',
     enter(g) {
       g.timers = { line: 0.3, caret: 0.8, scrollAt: g.WT.SCROLL_AT_S };
       for (let i = 0; i < 3; i++) {
         const y = g.arena.y + 140 + i * 150;
         const x = g.arena.x + 260 + g.rand() * 700;
         // The middle line starts next to the player: the first thing to loop is one short circle away.
-        if (i === 1) Object.assign(g.spawn('textline', g.player.x + 170, g.player.y + 36), { w: 150, text: 'loop around me', starter: true });
+        if (i === 1) Object.assign(g.spawn('textline', g.player.x + 170, g.player.y + 36), { w: 150, text: COPY.starterLine, starter: true });
         else g.spawn('textline', x, y);
       }
     },
@@ -318,8 +316,7 @@ export const WINDOWS = {
     },
   },
   paint: {
-    key: 'PAINT', title: 'canvas.png — PAINT.EXE', dimension: '2D', exitKind: 'new3d', exitLabel: 'NEW 3D LAYER',
-    hint: 'Catch many at once for an ink blast', view: 'flat',
+    key: 'PAINT', ...COPY.windows.paint, exitKind: 'new3d', view: 'flat',
     enter(g) {
       g.timers = { pixel: 0.6, brush: 5, tool: g.WT.TOOL_FIRST_S, toolIx: 0 };
     },
@@ -350,8 +347,7 @@ export const WINDOWS = {
     },
   },
   viewport: {
-    key: 'VIEWPORT', title: 'scene.blend — VIEWPORT', dimension: '3D', exitKind: null,
-    hint: 'Loop the Extrude button to strike the boss', view: 'viewport',
+    key: 'VIEWPORT', ...COPY.windows.viewport, exitKind: null, view: 'viewport',
     enter(g) {
       g.timers = { cube: 3, extrudeAt: g.WT.EXTRUDE_AT_S, gizmoAt: g.WT.GIZMO_AT_S, bossAt: 1.0 };
     },

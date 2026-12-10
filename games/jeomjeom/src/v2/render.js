@@ -7,6 +7,8 @@ import { ParticlePool } from '../particles.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
+import { COPY } from './copy.js';
+import { stampsFor, tipWindow, windowTimes } from './summary.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -15,9 +17,9 @@ const TITLE_H = 30;
 const MENU_H = 24;
 
 const THEME = {
-  txt: { page: '#FBF8F1', chrome: '#E9E3D5', title: '#141414', accent: PALETTE.cobalt, menu: ['File', 'Edit', 'Format', 'View', 'Help'] },
-  paint: { page: '#F7F4EE', chrome: '#E4DCC8', title: '#141414', accent: PALETTE.vermilion, menu: ['File', 'Edit', 'Image', 'Layer', 'Filter'] },
-  viewport: { page: '#2B2B2E', chrome: '#3A3A3F', title: '#ECE7DC', accent: PALETTE.ochre, menu: ['File', 'Edit', 'Add', 'Object', 'Render'] },
+  txt: { page: '#FBF8F1', chrome: '#E9E3D5', title: '#141414', accent: PALETTE.cobalt },
+  paint: { page: '#F7F4EE', chrome: '#E4DCC8', title: '#141414', accent: PALETTE.vermilion },
+  viewport: { page: '#2B2B2E', chrome: '#3A3A3F', title: '#ECE7DC', accent: PALETTE.ochre },
 };
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -58,9 +60,9 @@ export class Renderer {
         case 'cut': {
           this.flashes.push({ loop: e.loop, t: 0, n: e.n });
           const c = P(e.x, e.y);
-          const label = e.n > 1 ? `CUT ×${e.n}` : 'CUT';
-          this.banners.push({ text: e.closeCall ? `${label}  CLOSE CALL` : label, x: c.x, y: c.y, t: 0, big: e.n >= 3 || e.closeCall });
-          if (e.combo > 1) this.particles.floatText(c.x, c.y + 30, `COMBO ${e.combo}`, 'cobalt', 0.9);
+          const label = COPY.banner.cut(e.n);
+          this.banners.push({ text: e.closeCall ? `${label}  ${COPY.banner.closeCall}` : label, x: c.x, y: c.y, t: 0, big: e.n >= 3 || e.closeCall });
+          if (e.combo > 1) this.particles.floatText(c.x, c.y + 30, COPY.banner.combo(e.combo), 'cobalt', 0.9);
           break;
         }
         case 'emptyLoop': {
@@ -68,7 +70,7 @@ export class Renderer {
           let cx = 0, cy = 0;
           for (const q of e.loop) { cx += q.x / e.loop.length; cy += q.y / e.loop.length; }
           const c = P(cx, cy);
-          this.particles.floatText(c.x, c.y, 'nothing inside', 'pencil', 0.8);
+          this.particles.floatText(c.x, c.y, COPY.guide.empty, 'pencil', 0.8);
           break;
         }
         case 'scrap': {
@@ -81,13 +83,13 @@ export class Renderer {
           const c = P(e.x, e.y);
           this.particles.ring(c.x, c.y, e.r * this.cam.project(e.x, e.y).s, 'vermilion', 0.5);
           this.particles.burst(c.x, c.y, 30, 'vermilion', 340, 'dot', 0.6);
-          this.banners.push({ text: 'INK BLAST', x: c.x, y: c.y - 46, t: 0, big: true });
+          this.banners.push({ text: COPY.banner.blast, x: c.x, y: c.y - 46, t: 0, big: true });
           break;
         }
         case 'graze': {
           const c = P(e.x, e.y);
           this.particles.burst(c.x, c.y, 4, 'ochre', 90, 'dot', 0.3);
-          this.particles.floatText(c.x, c.y - 10, 'graze', 'ochre', 0.5);
+          this.particles.floatText(c.x, c.y - 10, COPY.guide.graze, 'ochre', 0.5);
           break;
         }
         case 'hit': {
@@ -111,7 +113,9 @@ export class Renderer {
         case 'exitSpawn': {
           const c = P(e.x, e.y);
           this.particles.ring(c.x, c.y, 120, 'vermilion', 0.8);
-          this.banners.push({ text: `${e.label} IS OPEN`, x: c.x, y: c.y - 56, t: 0, big: true, color: PALETTE.vermilion });
+          // Above the exit; under it (below its hint) when the exit sits at the top edge, so neither hides the other.
+          const top = c.y - 56 < this.g.arena.y + 44;
+          this.banners.push({ text: COPY.banner.exitOpen(e.label), x: c.x, y: top ? c.y + 112 : c.y - 56, t: 0, big: true, color: PALETTE.vermilion });
           break;
         }
         case 'ripStart':
@@ -126,7 +130,7 @@ export class Renderer {
         case 'pillar': this.particles.burst(P(e.x, e.y).x, P(e.x, e.y).y, 26, 'ink', 260, 'scrap', 0.7); break;
         case 'bossHit': {
           const c = P(e.x, e.y, 40);
-          this.banners.push({ text: e.hp > 0 ? `BOSS ${e.hp}` : 'ERASED', x: c.x, y: c.y - 60, t: 0, big: true, color: PALETTE.vermilion });
+          this.banners.push({ text: e.hp > 0 ? COPY.banner.bossHit(e.hp) : COPY.banner.bossDown, x: c.x, y: c.y - 60, t: 0, big: true, color: PALETTE.vermilion });
           break;
         }
         case 'bossDown': {
@@ -194,7 +198,7 @@ export class Renderer {
     }
     ctx.restore();
 
-    if (g.mode === 'ready') this._title(ctx);
+    if (g.mode === 'ready') this._title(ctx, view);
     if (g.mode === 'result') this._result(ctx, view);
     if (view.paused) this._paused(ctx);
   }
@@ -238,7 +242,7 @@ export class Renderer {
     ctx.font = `500 13px ${SANS}`;
     ctx.fillStyle = th.title;
     let mx = FRAME.x + 14;
-    for (const m of th.menu) {
+    for (const m of COPY.menus[g.windowName]) {
       ctx.fillText(m, mx, FRAME.y + TITLE_H + MENU_H / 2 + 1);
       mx += ctx.measureText(m).width + 22;
     }
@@ -538,7 +542,7 @@ export class Renderer {
         ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.ellipse(best.x, best.y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
-        say('WALK A LOOP AROUND IT', best.x, best.y - ry - 16, PALETTE.vermilion);
+        say(COPY.guide.firstLoop, best.x, best.y - ry - 16, PALETTE.vermilion);
       }
     }
 
@@ -547,9 +551,10 @@ export class Renderer {
       const K = KINDS[e.kind];
       if (e.dead || !K.ui) continue;
       if (K.exit) exit = e;
-      if (g.usedUi.has(e.kind) || !UI_HINT[e.kind]) continue;
+      const hint = COPY.guide.ui[e.kind];
+      if (g.usedUi.has(e.kind) || !hint) continue;
       const s = this.cam.project(e.x, e.y);
-      say(UI_HINT[e.kind], s.x, s.y + (e.r + 24) * s.s, K.exit ? PALETTE.vermilion : (dark ? '#8FB4F0' : PALETTE.cobalt));
+      say(hint, s.x, s.y + (e.r + 24) * s.s, K.exit ? PALETTE.vermilion : (dark ? '#8FB4F0' : PALETTE.cobalt));
     }
 
     // The way out, when it is not next to the player: a chevron on the player's side pointing at it.
@@ -569,18 +574,24 @@ export class Renderer {
   }
 
   _banners(ctx) {
+    const a = this.g.arena;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
     for (const b of this.banners) {
       const k = b.t / 1.0;
       const pop = b.t < 0.08 ? 1 + (0.08 - b.t) * 5 : 1;
       ctx.globalAlpha = 1 - k * k;
       ctx.font = `900 ${Math.round((b.big ? 30 : 22) * pop)}px ${SANS}`;
+      // A word about something at the edge (an exit in a corner) stays whole inside the canvas.
+      const half = ctx.measureText(b.text).width / 2 + 8;
+      const x = Math.max(a.x + half, Math.min(a.x + a.w - half, b.x));
+      const y = Math.max(a.y + 26, Math.min(a.y + a.h - 20, b.y - k * 30));
       ctx.lineWidth = 5;
       ctx.strokeStyle = PALETTE.paper;
-      ctx.strokeText(b.text, b.x, b.y - k * 30);
+      ctx.strokeText(b.text, x, y);
       ctx.fillStyle = b.color || PALETTE.ink;
-      ctx.fillText(b.text, b.x, b.y - k * 30);
+      ctx.fillText(b.text, x, y);
     }
     ctx.globalAlpha = 1;
   }
@@ -594,36 +605,39 @@ export class Renderer {
     ctx.font = MONO;
     ctx.fillStyle = dark ? PALETTE.paper : PALETTE.ink;
     // ink pips
-    ctx.fillText('INK', a.x, y);
+    ctx.fillText(COPY.hud.ink, a.x, y);
     for (let i = 0; i < g.T.INK_MAX; i++) {
       ctx.beginPath();
       ctx.arc(a.x + 44 + i * 18, y, 6, 0, Math.PI * 2);
       if (i < g.player.ink) { ctx.fillStyle = PALETTE.vermilion; ctx.fill(); } else { ctx.strokeStyle = dark ? PALETTE.paper : PALETTE.ink; ctx.lineWidth = 1.5; ctx.stroke(); }
     }
     ctx.fillStyle = dark ? PALETTE.paper : PALETTE.ink;
-    ctx.fillText(`SCORE ${g.score.toLocaleString('en-US')}`, a.x + 120, y);
-    ctx.fillText(`×${g.multiplier.toFixed(1)}`, a.x + 300, y);
+    ctx.fillText(COPY.hud.score(g.score), a.x + 120, y);
+    ctx.fillText(COPY.hud.multiplier(g.multiplier), a.x + 300, y);
     // rip gauge or boss bar
     const gx = a.x + 380, gw = 300;
     if (g.window.exitKind) {
       const k = clamp(g.rip / g.WT.RIP_GOAL, 0, 1);
-      ctx.fillText(g.exitSpawned ? `${g.window.exitLabel}: loop it!` : 'TEAR', gx, y);
-      const bx = gx + (g.exitSpawned ? 170 : 52);
+      const label = g.exitSpawned ? COPY.hud.exitOpen(g.window.exitLabel) : COPY.hud.tear;
+      if (g.exitSpawned) ctx.fillStyle = PALETTE.vermilion;
+      ctx.fillText(label, gx, y);
+      const bx = gx + ctx.measureText(label).width + 12;
       ctx.strokeStyle = dark ? PALETTE.paper : PALETTE.ink;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(bx, y - 6, gw - (bx - gx), 12);
       ctx.fillStyle = PALETTE.vermilion;
       ctx.fillRect(bx + 2, y - 4, (gw - (bx - gx) - 4) * k, 8);
     } else if (g.boss) {
-      ctx.fillText('ERASER', gx, y);
+      ctx.fillText(COPY.hud.boss, gx, y);
+      const px = gx + ctx.measureText(COPY.hud.boss).width + 12;
       for (let i = 0; i < g.boss.maxHp; i++) {
         ctx.fillStyle = i < g.boss.hp ? PALETTE.vermilion : 'rgba(236,231,220,0.25)';
-        ctx.fillRect(gx + 70 + i * 34, y - 6, 28, 12);
+        ctx.fillRect(px + i * 34, y - 6, 28, 12);
       }
     }
     // buffs
     let bx = a.x + 720;
-    for (const [k, label] of [['eraser', 'ERASER'], ['eye', 'LAYER HIDDEN'], ['freeze', 'LOCKED']]) {
+    for (const [k, label] of Object.entries(COPY.hud.buffs)) {
       if (g.buffs[k] <= 0) continue;
       ctx.fillStyle = PALETTE.cobalt;
       ctx.fillText(`${label} ${g.buffs[k].toFixed(1)}`, bx, y);
@@ -631,7 +645,7 @@ export class Renderer {
     }
     ctx.textAlign = 'right';
     ctx.fillStyle = dark ? 'rgba(236,231,220,0.6)' : 'rgba(20,20,20,0.5)';
-    ctx.fillText(`${WINDOW_ORDER.indexOf(g.windowName) + 1}/3  ${formatTime(g.time)}`, a.x + a.w, y);
+    ctx.fillText(COPY.hud.progress(WINDOW_ORDER.indexOf(g.windowName) + 1, WINDOW_ORDER.length, formatTime(g.time)), a.x + a.w, y);
   }
 
   _drawRip(ctx, dt) {
@@ -652,7 +666,7 @@ export class Renderer {
       ctx.fillStyle = r.to === 'viewport' ? PALETTE.paper : PALETTE.ink;
       ctx.fillText(next.title.split('— ')[1], this.g.W / 2, this.g.H / 2 - 10);
       ctx.font = `600 18px ${SANS}`;
-      ctx.fillText(`${next.dimension} · ${next.hint}`, this.g.W / 2, this.g.H / 2 + 34);
+      ctx.fillText(COPY.rip(next), this.g.W / 2, this.g.H / 2 + 34);
       ctx.globalAlpha = 1;
     }
     // the old window torn along a jagged line through the exit, halves flying apart
@@ -672,71 +686,212 @@ export class Renderer {
     }
   }
 
-  _title(ctx) {
-    const g = this.g;
-    ctx.fillStyle = 'rgba(244,239,228,0.94)';
+  _title(ctx, view = {}) {
+    const g = this.g, T = COPY.title, cx = g.W / 2;
+    ctx.fillStyle = '#F4EFE4'; // opaque: the page behind must not show a second, faint "loop around me"
     ctx.fillRect(0, 0, g.W, g.H);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = PALETTE.ink;
     ctx.font = `900 84px ${SANS}`;
-    ctx.fillText('DOTGEVO', g.W / 2, 250);
+    ctx.fillText(T.name, cx, 166);
     ctx.font = `700 22px ${SANS}`;
     ctx.fillStyle = PALETTE.vermilion;
-    ctx.fillText('Loop it. Cut it. Tear through every window.', g.W / 2, 318);
+    ctx.fillText(T.tagline, cx, 234);
     ctx.fillStyle = PALETTE.ink;
     ctx.font = `600 18px ${SANS}`;
-    ctx.fillText('TXT.EXE  →  PAINT.EXE  →  VIEWPORT', g.W / 2, 380);
+    ctx.fillText(T.route, cx, 282);
     ctx.font = MONO;
-    ctx.fillText('WASD move (your path is the ink)  ·  Space dash  ·  close a loop around anything to cut it', g.W / 2, 440);
-    const blink = Math.floor(this.clock * 2) % 2 === 0;
-    if (blink) {
+    T.controls.forEach((line, i) => ctx.fillText(line, cx, 334 + i * 24));
+    this._titleDemo(ctx, cx, 470);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PALETTE.ink;
+    if (this.reducedMotion || Math.floor(this.clock * 2) % 2 === 0) {
       ctx.font = `800 20px ${SANS}`;
-      ctx.fillText('Press WASD or click to start', g.W / 2, 510);
+      ctx.fillText(T.start, cx, 584);
+    }
+    ctx.font = MONO;
+    ctx.fillStyle = 'rgba(20,20,20,0.5)';
+    ctx.fillText(T.keys, cx, 624);
+    if (view.best > 0) {
+      ctx.fillStyle = PALETTE.cobalt;
+      ctx.fillText(T.best(view.best), cx, 656);
     }
   }
 
+  /**
+   * The whole game in three seconds, on a loop: a dot walks round a line of text, the line closes, the
+   * text is cut. Someone who reads none of the words above still sees what to do.
+   */
+  _titleDemo(ctx, cx, cy) {
+    const T = COPY.title, PERIOD = 3.6, WALK = 0.62, RX = 124, RY = 40;
+    const u = this.reducedMotion ? WALK * 0.86 : (this.clock % PERIOD) / PERIOD; // reduced motion: one still frame
+    const walk = Math.min(1, u / WALK);
+    const after = u > WALK ? (u - WALK) / (1 - WALK) : 0; // 0..1 once the loop has closed
+    const A0 = Math.PI * 0.8;
+    const a = A0 + walk * Math.PI * 2;
+    const at = (ang) => ({ x: cx + Math.cos(ang) * RX, y: cy + Math.sin(ang) * RY });
+
+    // the line of text: there until the loop closes, back for the next round
+    const word = after === 0 ? 1 : after > 0.72 ? (after - 0.72) / 0.28 : 0;
+    ctx.font = '600 15px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(T.demoWord).width + 16;
+    ctx.globalAlpha = word;
+    ctx.fillStyle = 'rgba(42,93,176,0.10)';
+    ctx.fillRect(cx - tw / 2, cy - 11, tw, 22);
+    ctx.fillStyle = 'rgba(20,20,20,0.75)';
+    ctx.fillText(T.demoWord, cx, cy + 1);
+    ctx.globalAlpha = 1;
+
+    if (after > 0 && after < 0.72) {
+      // closed: the loop fills with ink, the text flies apart as scraps, the word pops
+      const k = after / 0.72;
+      ctx.fillStyle = `rgba(20,20,20,${0.5 * (1 - k)})`;
+      ctx.beginPath(); ctx.ellipse(cx, cy, RX, RY, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(20,20,20,${0.8 * (1 - k)})`;
+      for (let i = 0; i < 9; i++) {
+        const ang = i * 2.4 + 0.5, d = 14 + k * (46 + (i % 3) * 22);
+        ctx.fillRect(cx + Math.cos(ang) * d * 1.6 - 4, cy + Math.sin(ang) * d - 2 + k * k * 30, 8, 4);
+      }
+      ctx.globalAlpha = 1 - k * k;
+      ctx.font = `900 30px ${SANS}`;
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = PALETTE.paper;
+      ctx.strokeText(T.demoCut, cx, cy - 8 - k * 30);
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillText(T.demoCut, cx, cy - 8 - k * 30);
+      ctx.globalAlpha = 1;
+    }
+
+    // the ink line behind the dot; it fades once the loop is spent
+    const lineAlpha = after === 0 ? 1 : Math.max(0, 1 - after * 3);
+    if (lineAlpha > 0) {
+      ctx.strokeStyle = `rgba(20,20,20,${lineAlpha})`;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.ellipse(cx, cy, RX, RY, 0, A0, a); ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+    // where the loop will close: the same vermilion mark the game shows
+    const s = at(A0);
+    if (after === 0 && walk > 0.1) {
+      const near = walk > 0.82;
+      ctx.strokeStyle = PALETTE.vermilion;
+      ctx.lineWidth = near ? 3 : 1.5;
+      ctx.beginPath(); ctx.arc(s.x, s.y, near ? 9 + Math.sin(this.clock * 14) * 2 : 7, 0, Math.PI * 2); ctx.stroke();
+    }
+    const d = at(a);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.beginPath(); ctx.arc(d.x, d.y, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = PALETTE.paper;
+    ctx.beginPath(); ctx.arc(d.x - 2, d.y - 2, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
+
   _result(ctx, view) {
-    const g = this.g, s = g.stats;
+    const g = this.g, s = g.stats, R = COPY.result;
     ctx.fillStyle = 'rgba(20,20,20,0.78)';
     ctx.fillRect(0, 0, g.W, g.H);
-    const w = 560, h = 400, x = (g.W - w) / 2, y = (g.H - h) / 2;
+    const w = 620, h = 508, x = (g.W - w) / 2, y = (g.H - h) / 2, cx = g.W / 2;
     ctx.fillStyle = PALETTE.paper;
     roundRect(ctx, x, y, w, h, 6);
     ctx.fill();
-    ctx.fillStyle = PALETTE.ink;
+    ctx.fillStyle = g.won ? PALETTE.ink : PALETTE.vermilion;
     ctx.fillRect(x, y, w, 30);
     ctx.fillStyle = PALETTE.paper;
     ctx.font = `700 14px ${SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(g.won ? 'export complete — result.png' : 'ERROR — program stopped responding', x + 12, y + 15);
+    ctx.fillText(g.won ? R.winBar : R.failBar, x + 12, y + 15);
     ctx.textAlign = 'center';
     ctx.fillStyle = g.won ? PALETTE.ink : PALETTE.vermilion;
     ctx.font = `900 40px ${SANS}`;
-    ctx.fillText(g.won ? 'ALL WINDOWS TORN' : 'ERASED', g.W / 2, y + 80);
+    ctx.fillText(g.won ? R.winHead : R.failHead, cx, y + 74);
     ctx.fillStyle = PALETTE.ink;
     ctx.font = `800 30px ${SANS}`;
-    ctx.fillText(g.score.toLocaleString('en-US'), g.W / 2, y + 130);
+    ctx.fillText(g.score.toLocaleString('en-US'), cx, y + 118);
     ctx.font = MONO;
-    const rows = [
-      ['Time', formatTime(g.time)],
-      ['Reached', g.window.title.split('— ')[1]],
-      ['Cut', `${s.captures}  (biggest ×${s.biggest})`],
-      ['Max combo', `${s.maxCombo}`],
-      ['Close calls / grazes', `${s.closeCalls} / ${s.grazes}`],
-      ['Hits taken', `${s.hits}`],
-    ];
-    rows.forEach(([k, v], i) => {
+    if (view.newBest) {
+      ctx.fillStyle = PALETTE.vermilion;
+      ctx.fillText(R.newBest, cx, y + 146);
+    } else if (view.best > 0) {
+      ctx.fillStyle = 'rgba(20,20,20,0.55)';
+      ctx.fillText(R.best(view.best), cx, y + 146);
+    }
+
+    const rows = [[R.rows.time, formatTime(g.time), false]];
+    for (const wt of windowTimes(g)) {
+      const name = WINDOWS[wt.name].title.split('— ')[1];
+      const value = wt.state === 'unseen' ? R.windowUnseen
+        : wt.state === 'ended' ? `${formatTime(wt.time)}  ${R.windowEnded}` : formatTime(wt.time);
+      rows.push([name, value, true, wt.state]);
+    }
+    rows.push(
+      [R.rows.cut, R.rows.biggest(s.captures, s.biggest), false],
+      [R.rows.combo, `${s.maxCombo}`, false],
+      [R.rows.close, `${s.closeCalls} / ${s.grazes}`, false],
+      [R.rows.hits, `${s.hits}`, false],
+    );
+    rows.forEach(([k, v, sub, state], i) => {
+      const ry = y + 182 + i * 24;
+      ctx.fillStyle = state === 'ended' ? PALETTE.vermilion : sub ? 'rgba(20,20,20,0.6)' : PALETTE.ink;
       ctx.textAlign = 'left';
-      ctx.fillText(k, x + 90, y + 180 + i * 26);
+      ctx.fillText(k, x + (sub ? 114 : 90), ry);
       ctx.textAlign = 'right';
-      ctx.fillText(v, x + w - 90, y + 180 + i * 26);
+      ctx.fillText(v, x + w - 90, ry);
     });
+
     ctx.textAlign = 'center';
+    const tip = tipWindow(g);
+    if (tip) {
+      ctx.fillStyle = PALETTE.cobalt;
+      ctx.font = `600 14px ${SANS}`;
+      ctx.fillText(R.tips[tip], cx, y + h - 82);
+    } else {
+      stampsFor(g).forEach((st, i) => {
+        const c = R.stamps[st.key];
+        this._stamp(ctx, cx + (i - 1) * 190, y + h - 96, c.name, typeof c.how === 'function' ? c.how(st.need) : c.how, st.earned, i);
+      });
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PALETTE.ink;
     ctx.font = `800 16px ${SANS}`;
     const lock = view.restartLock ?? 0;
-    ctx.fillText(lock > 0 ? `Restart available in ${Math.ceil(lock)}s` : 'Press R to restart', g.W / 2, y + h - 30);
+    ctx.fillText(lock > 0 ? R.restartIn(Math.ceil(lock)) : R.restart, cx, y + h - 28);
+  }
+
+  /** A rubber stamp: pressed in vermilion at a slight angle when earned, a faint outline with its condition when not. */
+  _stamp(ctx, cx, cy, name, how, earned, i) {
+    const w = 168, h = 38;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (earned) ctx.rotate([-0.07, 0.04, -0.03][i % 3]);
+    const col = earned ? PALETTE.vermilion : 'rgba(20,20,20,0.28)';
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.lineWidth = earned ? 3 : 1.5;
+    if (!earned) ctx.setLineDash([5, 4]);
+    roundRect(ctx, -w / 2, -h / 2, w, h, 5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (earned) {
+      ctx.lineWidth = 1;
+      roundRect(ctx, -w / 2 + 4, -h / 2 + 4, w - 8, h - 8, 3);
+      ctx.stroke();
+    }
+    ctx.font = `900 17px ${SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, 0, 1);
+    ctx.restore();
+    ctx.fillStyle = earned ? PALETTE.ink : 'rgba(20,20,20,0.45)';
+    ctx.font = '600 11px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(how, cx, cy + 34);
   }
 
   _paused(ctx) {
@@ -746,9 +901,10 @@ export class Renderer {
     ctx.fillStyle = PALETTE.paper;
     ctx.font = `900 40px ${SANS}`;
     ctx.textAlign = 'center';
-    ctx.fillText('PAUSED', g.W / 2, g.H / 2);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(COPY.pause.head, g.W / 2, g.H / 2);
     ctx.font = MONO;
-    ctx.fillText('P or Esc to resume', g.W / 2, g.H / 2 + 40);
+    ctx.fillText(COPY.pause.resume, g.W / 2, g.H / 2 + 40);
   }
 }
 
@@ -772,18 +928,6 @@ function card(ctx, w, h, fill = PALETTE.paper) {
 // field around it on every side, so the cover can overlap by a pixel and leave no fringe when scaled).
 const FIND_CARET = { x: -31, y: 3, w: 2, h: 7 };
 const FIND_FIELD = '#FBF8F1';
-
-// One line under a UI object until the player has looped that kind once (exits always say it).
-const UI_HINT = {
-  scrollthumb: 'loop it: clears the page',
-  findbox: 'loop it to tear out',
-  tool_eraser: 'loop it: your line erases shots',
-  layer_eye: 'loop it: hides the shots',
-  layer_lock: 'loop it: freezes them',
-  new3d: 'loop it to tear out',
-  extrude: 'loop it: a pillar hits the boss',
-  gizmo: 'loop it: locks the boss',
-};
 
 function uiPulse(ctx, e, t) {
   const k = 0.5 + 0.5 * Math.sin(t * 4 + e.id);
@@ -838,15 +982,15 @@ export const SPRITES = {
     ctx.font = `700 10px ${SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Find', -60, -19);
+    ctx.fillText(COPY.sprite.findTitle, -60, -19);
     ctx.fillStyle = PALETTE.ink;
     ctx.font = '600 12px ui-monospace, monospace';
     ctx.strokeRect(-58, -6, 80, 20);
-    ctx.fillText(Math.floor(t * 2) % 2 ? 'exit|' : 'exit', -54, 4);
+    ctx.fillText(Math.floor(t * 2) % 2 ? `${COPY.sprite.findField}|` : COPY.sprite.findField, -54, 4);
     ctx.fillStyle = PALETTE.vermilion;
     ctx.fillRect(28, -6, 30, 20);
     ctx.fillStyle = PALETTE.paper;
-    ctx.fillText('GO', 34, 4);
+    ctx.fillText(COPY.sprite.findGo, 34, 4);
   },
   pixel(ctx, e) {
     ctx.fillStyle = e.color === 'ink' ? PALETTE.ink : PALETTE[e.color];
@@ -907,7 +1051,7 @@ export const SPRITES = {
     ctx.font = `800 13px ${SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('NEW 3D LAYER', 0, 1);
+    ctx.fillText(COPY.sprite.new3d, 0, 1);
   },
   cube(ctx, e) {
     const r = e.r;
@@ -932,7 +1076,7 @@ export const SPRITES = {
     ctx.font = `800 13px ${SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('⇑ Extrude', 0, 1);
+    ctx.fillText(COPY.sprite.extrude, 0, 1);
   },
   gizmo(ctx, e, t) {
     uiPulse(ctx, e, t);
@@ -964,7 +1108,7 @@ export const SPRITES = {
     ctx.save();
     ctx.translate(w / 2 - w * 0.19, 0);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText('ERASE', 0, 1);
+    ctx.fillText(COPY.sprite.bossBand, 0, 1);
     ctx.restore();
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 3;
@@ -978,7 +1122,7 @@ export const SPRITES = {
     if (e.stun > 0) {
       ctx.fillStyle = PALETTE.cobalt;
       ctx.font = `800 13px ${SANS}`;
-      ctx.fillText('LOCKED', 0, -h / 2 - 14);
+      ctx.fillText(COPY.sprite.bossStunned, 0, -h / 2 - 14);
     }
   },
 };

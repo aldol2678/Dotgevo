@@ -20,12 +20,14 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 | `core.js` | `CoreGame`: one fixed-step simulation for all three windows. Emits `events` for drawing and sound | no |
 | `windows.js` | Every kind of thing (`KINDS`) and the three windows (`WINDOWS`): spawns, UI weapons, exit, boss | no |
 | `bot.js` | Lasso bot for tests and QA | no |
+| `copy.js` | Every word on screen (`COPY`) and the keys it may name (`KEYS`). `render.js` and `windows.js` write no text of their own | no |
+| `summary.js` | What the result screen says about a run: best score (storage passed in), stamps, time per window, which tip | no |
 | `camera.js` | VIEWPORT camera: board point → screen. Tilt 0 = flat (identity) | no |
 | `sprites.js` | Pixel sprites by kind (`assets/v2/sprites/<key>.png`, listed in `index.json`); `spriteKey` picks a colour variant first | loader only |
 | `render.js` | Canvas2D: window chrome, entities (`SPRITES`, keyed by kind so pixel art can replace them), fx, HUD | yes |
 | `main.js` | Browser entry: input, 60 Hz loop, ElevenLabs sound (v1 `audio.js`), QA contract | yes |
 
-All numbers live in `balance.json` → `v2`.
+All numbers live in `balance.json` → `v2`. The design is `docs/gdd/gdd-v2.0.md`; its acceptance criteria 53–70 name the test that covers each.
 
 ## Decisions
 
@@ -109,6 +111,9 @@ harder or easier.
 
 ## Tests
 
-- `games/jeomjeom/tests/v2-lasso.test.mjs`, `v2-core.test.mjs` (run with the other unit tests).
-- `tests/v2_smoke.py`: first key, a square drawn with real keys, bot through all three windows at 4×.
+- `games/jeomjeom/tests/v2-lasso.test.mjs`, `v2-core.test.mjs`, `v2-sprites.test.mjs` (run with the other unit tests).
+- `v2-copy.test.mjs`: the wording rules (English, one verb, guide length, only real keys, no text written outside `copy.js`).
+- `v2-result.test.mjs`: best score with working, blocked and missing storage; stamps; window times; the fail tip.
+- `tests/v2_smoke.py`: first key, a square drawn with real keys, sprites, bot through all three windows at 4×,
+  a lost run's result screen with its best score and restart on R.
   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.

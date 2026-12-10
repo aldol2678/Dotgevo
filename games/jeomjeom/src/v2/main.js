@@ -6,6 +6,7 @@ import { AudioSystem } from '../audio.js';
 import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
+import { loadBest, recordBest } from './summary.js';
 
 const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
 const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
@@ -28,11 +29,18 @@ async function boot() {
   const audio = new AudioSystem();
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
   let paused = false;
+  // Best score (GDD v2.0 §9). A run that had QA help at any point is shown but never recorded.
+  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+  let best = loadBest(storage);
+  let newBest = false;
+  let assisted = opts.god || !!bot || opts.startWindow > 0;
   const held = new Set();
   let dashPressed = false;
 
   const restart = () => {
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
+    newBest = false;
+    assisted = game.opts.god || !!bot || opts.startWindow > 0;
     renderer.flashes = [];
     renderer.banners = [];
     renderer.rip = null;
@@ -98,17 +106,25 @@ async function boot() {
     }
   };
 
+  const keepBest = (events) => {
+    for (const e of events) {
+      if (e.type !== 'clear' && e.type !== 'fail') continue;
+      ({ best, isNew: newBest } = recordBest(storage, game.score, { assisted }));
+    }
+  };
+
   // QA contract (Instinct): same shape idea as v1's getDebugState, scoped to v2.
   window.__dotgevoV2 = {
     game,
     getDebugState: () => game.debugState(),
-    bot(on = true) { bot = on ? new LassoBot() : null; begin(); return !!bot; },
-    god(on = true) { game.opts.god = on; return on; },
-    setWindow(i) { game._enterWindow(i); game.mode = 'play'; return game.windowName; },
+    bot(on = true) { bot = on ? new LassoBot() : null; if (bot) assisted = true; begin(); return !!bot; },
+    god(on = true) { game.opts.god = on; if (on) assisted = true; return on; },
+    setWindow(i) { assisted = true; game._enterWindow(i); game.mode = 'play'; return game.windowName; },
     restart,
     speed(n = 1) { speed = Math.max(1, Math.min(8, n)); return speed; },
     sprites: () => renderer.sprites.keys(), // pixel sprites in use; every other kind is code-drawn
     spritesReady,
+    best: () => ({ best, newBest, assisted }),
     log: [],
   };
 
@@ -130,6 +146,7 @@ async function boot() {
       if (game.events.length) {
         renderer.consume(game.events);
         playSounds(game.events);
+        keepBest(game.events);
         const log = window.__dotgevoV2.log;
         for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack });
         if (log.length > 400) log.splice(0, log.length - 400);
@@ -137,7 +154,7 @@ async function boot() {
       }
       audio.update?.(elapsed);
     }
-    renderer.draw(paused ? 0 : elapsed, { paused, restartLock: game.restartLock });
+    renderer.draw(paused ? 0 : elapsed, { paused, restartLock: game.restartLock, best, newBest });
     canvas.dataset.mode = game.mode;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);

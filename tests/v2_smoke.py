@@ -136,6 +136,33 @@ class V2Smoke(TestCase):
         self.assertTrue(s["won"], s)
         self.assertEqual(seen, {"txt", "paint", "viewport"})
         self.assertEqual(len(s["stats"]["windowTimes"]), 3)
+        best = page.evaluate("window.__dotgevoV2.best()")
+        self.assertTrue(best["assisted"])
+        self.assertFalse(best["newBest"], "a bot run is never recorded as the best")
+        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_best')"))
+        self.assertEqual(errors, [])
+        page.close()
+
+    def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):
+        page, errors = self.open("?seed=5")
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function(f"{STATE}?.mode === 'play'")
+        # one ink left, a cursor on top of the player: the run ends on the next step
+        page.evaluate(
+            "(() => { const g = window.__dotgevoV2.game; g.player.ink = 1; g.player.invuln = 0; g.score = 4321;"
+            " g.spawn('caret', g.player.x, g.player.y); })()"
+        )
+        page.wait_for_function(f"{STATE}?.mode === 'result'")
+        s = page.evaluate(STATE)
+        self.assertFalse(s["won"])
+        self.assertEqual(page.evaluate("window.__dotgevoV2.best()"), {"best": 4321, "newBest": True, "assisted": False})
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_best')"), "4321")
+        page.wait_for_timeout(900)  # past the 0.6 s restart lock
+        self.shot(page, "5-result-fail")
+        page.keyboard.press("r")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.best()"), {"best": 4321, "newBest": False, "assisted": False})
+        self.shot(page, "6-title-with-best")
         self.assertEqual(errors, [])
         page.close()
 

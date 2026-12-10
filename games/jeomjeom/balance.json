@@ -625,6 +625,10 @@
     "RIP_INVULN_S": 1.0,
     "RESULT_DELAY_WIN_S": 2.0,
     "RESULT_DELAY_FAIL_S": 0.6,
+    "STAMPS": {
+      "BIG_LOOP_N": 20,
+      "CLOSE_SHAVE_N": 5
+    },
     "TXT": {
       "RIP_GOAL": 8,
       "SOFT_CAP_S": 70,
