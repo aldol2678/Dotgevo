@@ -4,7 +4,8 @@
 
 import { mulberry32 } from '../rng.js';
 import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
-import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
+import { KINDS, WINDOWS, WINDOW_ORDER, farSpot, nearSpot } from './windows.js';
+import { FoldCut } from './foldcut.js';
 
 export { WINDOW_ORDER };
 
@@ -134,6 +135,8 @@ export class CoreGame {
     this.boss = null;
     this.buffs = { eraser: 0, eye: 0, freeze: 0 };
     this.timers = {};
+    // Each program owns its temporary clipboard and structures; restart/tear clears both.
+    this.edit = this.opts.foldcut ? new FoldCut(this.T.FOLD_CUT) : null;
     this.window.enter(this);
     this.emit('window', { name: this.windowName, index });
   }
@@ -188,6 +191,7 @@ export class CoreGame {
       return;
     }
 
+    if (this.edit) { this.edit.tick(dt); this._ensurePasteTool(); }
     this._movePlayer(dt, input);
     const closed = this.trail.update(dt, this.player.x, this.player.y);
     this.window.update(this, dt);
@@ -235,7 +239,12 @@ export class CoreGame {
       e.t += dt;
       const K = KINDS[e.kind];
       if (frozen && (K.harm && !K.boss)) continue;
+      const x0 = e.x, y0 = e.y;
       K.update?.(e, this, dt);
+      if (this.edit && !e.dead && K.bullet && (e.kind === 'paint' || e.kind === 'crumb')) {
+        const wall = this.edit.block(e, x0, y0);
+        if (wall) { e.dead = true; this.emit('wallBlock', { x:e.x, y:e.y, wallId:wall.id, hp:wall.hp }); }
+      }
     }
   }
 
@@ -278,18 +287,39 @@ export class CoreGame {
     this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by });
   }
 
+  _ensurePasteTool() {
+    if (!this.edit?.canPaste() || this.windowName === 'txt' || this.count('paste')) return;
+    const s = nearSpot(this, 180, 90); // deterministic, does not consume the enemy RNG
+    this.spawn('paste', s.x, s.y);
+  }
+
+  _pasteTool(e) {
+    if (!e || !this.edit || this.mode !== 'play') return;
+    const wall = this.edit.paste(e.x, e.y, this.player, this.arena);
+    if (!wall) return;
+    e.dead = true;
+    this.usedUi.add('paste');
+    this.emit('paste', { x:wall.x, y:wall.y, wallId:wall.id });
+    this.emit('weapon', { name:KINDS.paste.label, x:wall.x, y:wall.y });
+  }
+
   /** The heart of the game: a loop closed. */
   _resolveLoop({ loop, area, centroid, closedBy }) {
     const T = this.T, p = this.player;
     this.stats.loops++;
     const caught = [];
+    let paste = null;
     for (const e of this.entities) {
       if (e.dead) continue;
       const K = KINDS[e.kind];
       if (!K.capture) continue;
-      if (captures(loop, e.x, e.y, e.r, K.capture)) caught.push(e);
+      if (captures(loop, e.x, e.y, e.r, K.capture)) {
+        if (e.kind === 'paste') { paste = e; continue; }
+        caught.push(e);
+      }
     }
     if (!caught.length) {
+      if (paste && this.edit?.canPaste()) { this._pasteTool(paste); return; }
       this.stats.emptyLoops++;
       this.emit('emptyLoop', { loop, area, closedBy });
       return;
@@ -330,6 +360,12 @@ export class CoreGame {
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
     if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
+    // Only directly looped material counts; never blast/dash/eraser kills, exits, or boss.
+    if (!exit && this.mode === 'play' && this.edit) {
+      if (this.edit.collect(caught, this.windowName)) this.emit('clipboard', { x:centroid.x, y:centroid.y });
+      if (paste) this._pasteTool(paste);
+      this._ensurePasteTool();
+    }
     if (exit) this._beginRip(exit);
   }
 
@@ -440,6 +476,7 @@ export class CoreGame {
       exitSpawned: this.exitSpawned, usedUi: [...this.usedUi].sort(), buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),
       boss: this.boss ? { hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,
       entities: this.entities.reduce((m, e) => { m[e.kind] = (m[e.kind] || 0) + 1; return m; }, {}),
+      ...(this.edit ? { foldcut: this.edit.snapshot() } : {}),
       won: this.won, stats: { ...this.stats, windowTimes: [...this.stats.windowTimes] }, seed: this.seed,
     };
   }
