@@ -46,7 +46,8 @@ All numbers live in `balance.json` → `v2`. The design is `docs/gdd/gdd-v2.0.md
   - Window exit: catching things fills the TEAR gauge; full, the exit appears (TXT: Find box, PAINT: New 3D
     Layer). Past the window's soft cap the gauge fills itself; an exit left alone for 15 s grows and comes to
     the player.
-  - VIEWPORT: the eraser boss arrives at once (HP 5). Looping `Extrude` raises an ink pillar under it (1 hit);
+  - VIEWPORT: `Extrude` is on the floor beside the player from the first frame and the eraser boss arrives a
+    second later (HP 5). Looping `Extrude` raises an ink pillar under it (1 hit);
     enclosing the whole boss also hits; looping the XYZ gizmo locks it for 2.5 s.
   - Feel: a cut stops 0.1 s + 0.008 s per extra catch (max 0.16 s); shake grows with the catch; 4+ hostile in
     one loop bursts an ink blast that takes everything hostile nearby; a close call (danger within 60 px when
@@ -105,9 +106,17 @@ Still code-drawn: text lines, carets, glyphs, pixels, paint, cubes, crumbs, the 
 
 ## Baseline (bot, not people)
 
-Node, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:25
-(TXT 29 s, PAINT 61 s, VIEWPORT 50 s; slowest PAINT 130 s). Without god mode the bot clears 9/30
-(deaths: VIEWPORT 12, PAINT 9). Human time and feel are not measured yet.
+Node, 30 seeds, `LassoBot` with simple dodging: in god mode all 30 clear, median 2:16
+(TXT 29 s, PAINT 57 s, VIEWPORT 46 s; slowest PAINT 95 s). Without god mode the bot clears 11/30
+(deaths: PAINT 10, VIEWPORT 9). Human time and feel are not measured yet.
+
+Up to `33e5c62` it was 2:25 (29 / 61 / 50 s, slowest PAINT 130 s) and 9/30. Two things changed at once after
+that. PAINT and VIEWPORT now open already populated (`PAINT.OPEN_*`, `VIEWPORT.OPEN_*`: swarms, a brush, two
+tools; EXTRUDE beside the player, three cubes). And the bot changed: with the fuller opening, one seed showed
+the old bot circling the PAINT exit for the whole 600 s, pushed off its circle by a swarm it never cut, so a
+UI target that has not closed after 8 s is now walked shut without dodging bodies (bullets are still dodged).
+The new bot on the old game gives 2:21 (29 / 55 / 49 s, slowest PAINT 105 s) and 9/30: most of the gap to
+the old numbers is the bot, and the opening itself moves VIEWPORT by about 3 s (EXTRUDE is there from the start).
 
 Up to `5fd0f60` the same run gave 2:27 (31 / 63 / 48 s, slowest PAINT 105 s) and 12/30. The gentler TXT
 opening moved the start of every run, and the rest follows from that: no PAINT or VIEWPORT rule changed.

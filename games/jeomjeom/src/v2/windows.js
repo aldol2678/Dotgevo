@@ -25,6 +25,21 @@ export function farSpot(g, minDist = 260, margin = 70) {
   return best;
 }
 
+/**
+ * A spot `dist` from the player on the way to the middle of the arena (to the right when the player stands
+ * in the middle), kept `margin` inside the edges: where a window puts the first thing to loop, in plain sight.
+ */
+export function nearSpot(g, dist = 200, margin = 90) {
+  const a = g.arena, p = g.player;
+  let dx = a.x + a.w / 2 - p.x, dy = a.y + a.h / 2 - p.y;
+  if (Math.hypot(dx, dy) < dist) { dx = p.x < a.x + a.w / 2 ? 1 : -1; dy = 0.35; }
+  const d = Math.hypot(dx, dy);
+  return {
+    x: Math.max(a.x + margin, Math.min(a.x + a.w - margin, p.x + dx / d * dist)),
+    y: Math.max(a.y + margin, Math.min(a.y + a.h - margin, p.y + dy / d * dist)),
+  };
+}
+
 function edgeSpot(g) {
   const a = g.arena;
   const side = Math.floor(g.rand() * 4);
@@ -278,6 +293,8 @@ function bossUpdate(e, g, dt) {
 }
 
 // ---------------------------------------------------------------- windows
+const PAINT_TOOLS = ['tool_eraser', 'layer_eye', 'layer_lock'];
+
 export const WINDOWS = {
   txt: {
     key: 'TXT', ...COPY.windows.txt, exitKind: 'findbox', view: 'flat',
@@ -318,7 +335,25 @@ export const WINDOWS = {
   paint: {
     key: 'PAINT', ...COPY.windows.paint, exitKind: 'new3d', view: 'flat',
     enter(g) {
-      g.timers = { pixel: 0.6, brush: 5, tool: g.WT.TOOL_FIRST_S, toolIx: 0 };
+      const W = g.WT;
+      g.timers = { pixel: W.PIXEL_EVERY_S, brush: W.BRUSH_EVERY_S, tool: W.TOOL_FIRST_S, toolIx: W.OPEN_TOOLS };
+      // The canvas is already in use when the player tears in: swarms standing about, a brush, and the
+      // first tools to loop. All of it starts well away from the player.
+      for (let i = 0; i < W.OPEN_SWARMS; i++) {
+        const p = farSpot(g, W.OPEN_KEEP, 60);
+        for (let k = 0; k < W.PIXEL_GROUP[0]; k++) g.spawn('pixel', p.x + (g.rand() - 0.5) * 60, p.y + (g.rand() - 0.5) * 60);
+      }
+      for (let i = 0; i < W.OPEN_BRUSHES; i++) {
+        const p = farSpot(g, 360);
+        g.spawn('brush', p.x, p.y).fireIn = W.BRUSH_FIRE_S; // not a fan in the face in the first second
+      }
+      const tools = [];
+      for (let i = 0; i < W.OPEN_TOOLS; i++) {
+        // Apart from each other: each tool has a line of help under it, and two lines must not overlap.
+        let p = farSpot(g, 240, 90);
+        for (let n = 0; n < 8 && tools.some(o => Math.abs(o.x - p.x) < 330 && Math.abs(o.y - p.y) < 60); n++) p = farSpot(g, 240, 90);
+        tools.push(g.spawn(PAINT_TOOLS[i % PAINT_TOOLS.length], p.x, p.y));
+      }
     },
     update(g, dt) {
       const W = g.WT, tm = g.timers;
@@ -340,16 +375,22 @@ export const WINDOWS = {
       tm.tool -= dt;
       if (tm.tool <= 0) {
         tm.tool = W.TOOL_EVERY_S;
-        const kinds = ['tool_eraser', 'layer_eye', 'layer_lock'];
         const p = farSpot(g, 220, 90);
-        g.spawn(kinds[tm.toolIx++ % kinds.length], p.x, p.y);
+        g.spawn(PAINT_TOOLS[tm.toolIx++ % PAINT_TOOLS.length], p.x, p.y);
       }
     },
   },
   viewport: {
     key: 'VIEWPORT', ...COPY.windows.viewport, exitKind: null, view: 'viewport',
     enter(g) {
-      g.timers = { cube: 3, extrudeAt: g.WT.EXTRUDE_AT_S, gizmoAt: g.WT.GIZMO_AT_S, bossAt: 1.0 };
+      const W = g.WT, a = g.arena;
+      g.timers = { cube: W.CUBE_EVERY_S, extrudeAt: Infinity, gizmoAt: W.GIZMO_AT_S, bossAt: 1.0 };
+      // The Extrude button is there before the Eraser is, a short walk from the player: the header says to
+      // loop it, so it has to be the first thing seen. Kept clear of where the boss comes in (top centre).
+      const p = nearSpot(g, W.OPEN_EXTRUDE_DIST);
+      if (Math.hypot(p.x - (a.x + a.w / 2), p.y - (a.y + 120)) < 240) p.y = Math.min(a.y + a.h - 90, a.y + 120 + 240);
+      g.spawn('extrude', p.x, p.y);
+      for (let i = 0; i < W.OPEN_CUBES; i++) { const c = farSpot(g, W.OPEN_KEEP, 60); g.spawn('cube', c.x, c.y); }
     },
     update(g, dt) {
       const W = g.WT, tm = g.timers;

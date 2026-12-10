@@ -80,7 +80,8 @@ test('a cleared run: three window times that add up, no tip', () => {
 test('a failed run: the window it ended in is marked and gets that window\'s tip', () => {
   const g = new CoreGame(T, { seed: 5, startWindow: 1 });
   g.start();
-  for (let i = 0; i < 5 / DT; i++) g.step(DT, {});
+  for (let i = 0; i < 2 / DT; i++) g.step(DT, {});
+  const stood = g.windowTime;
   g.player.ink = 1;
   g.player.invuln = 0;
   g.spawn('pixel', g.player.x, g.player.y);
@@ -89,7 +90,7 @@ test('a failed run: the window it ended in is marked and gets that window\'s tip
   assert.equal(g.won, false);
   const wt = windowTimes(g);
   assert.deepEqual(wt.map(w => w.state), ['unseen', 'ended', 'unseen']);
-  assert.ok(wt[1].time >= 5);
+  assert.ok(stood > 1.9 && wt[1].time >= stood);
   assert.equal(tipWindow(g), 'paint');
   assert.match(COPY.result.tips[tipWindow(g)], /^Tip: /);
 });

@@ -2,10 +2,11 @@
 // Used by node tests (tests/v2-core.test.mjs) and in the browser via `window.__dotgevoV2.bot(true)`.
 import { KINDS } from './windows.js';
 
+const STUCK_S = 8;
 const PRIORITY = ['findbox', 'new3d', 'extrude', 'gizmo', 'tool_eraser', 'layer_eye', 'layer_lock', 'scrollthumb'];
 
 export class LassoBot {
-  constructor({ dodge = true } = {}) { this.target = null; this.spin = 1; this.lockFor = 0; this.dodge = dodge; }
+  constructor({ dodge = true } = {}) { this.target = null; this.spin = 1; this.lockFor = 0; this.dodge = dodge; this.sameFor = 0; }
 
   _pick(g) {
     const alive = g.entities.filter(e => !e.dead);
@@ -29,9 +30,15 @@ export class LassoBot {
 
   input(g, dt = 1 / 60) {
     this.lockFor -= dt;
+    this.sameFor += dt;
     if (!this.target || this.target.dead || this.lockFor <= 0) {
-      this.target = this._pick(g);
+      const next = this._pick(g);
+      if (next !== this.target) this.sameFor = 0;
+      this.target = next;
       this.lockFor = 2.5;
+      // A UI object that will not close after STUCK_S, because a swarm on the bot's heels keeps pushing it
+      // off the circle: do what a player does and walk the loop shut anyway, dodging only bullets.
+      this.commit = !!next && KINDS[next.kind].ui && this.sameFor > STUCK_S;
     }
     const p = g.player;
     const e = this.target;
@@ -55,7 +62,7 @@ export class LassoBot {
     if (this.dodge) {
       for (const o of g.entities) {
         const K = KINDS[o.kind];
-        if (o.dead || !K.harm) continue;
+        if (o.dead || !K.harm || (this.commit && !K.bullet && !K.boss)) continue;
         const ox = p.x - o.x, oy = p.y - o.y;
         const od = Math.hypot(ox, oy) - o.r - p.r;
         if (od > 70) continue;

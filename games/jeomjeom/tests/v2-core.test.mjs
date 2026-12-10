@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CoreGame } from '../src/v2/core.js';
 import { LassoBot } from '../src/v2/bot.js';
+import { KINDS } from '../src/v2/windows.js';
 
 const T = JSON.parse(readFileSync(new URL('../balance.json', import.meta.url), 'utf8')).v2;
 const DT = 1 / 60;
@@ -294,4 +295,51 @@ test('an event keeps its own type and time whatever the payload holds', () => {
   assert.equal(e.type, 'probe');
   assert.equal(e.t, 12.5);
   assert.equal(e.x, 1);
+});
+
+// ---- how PAINT and VIEWPORT open (GDD v2.0 §4.2, §4.3): in use from the first frame, nothing on top of the player
+test('PAINT opens with swarms, a brush and two tools already on the canvas, all away from the player', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const g = new CoreGame(T, { seed, startWindow: 1 });
+    g.start();
+    const W = T.PAINT, p = g.player;
+    const of = kind => g.entities.filter(e => e.kind === kind);
+    assert.equal(of('pixel').length, W.OPEN_SWARMS * W.PIXEL_GROUP[0]);
+    assert.equal(of('brush').length, W.OPEN_BRUSHES);
+    assert.deepEqual(g.entities.filter(e => KINDS[e.kind].ui).map(e => e.kind), ['tool_eraser', 'layer_eye'].slice(0, W.OPEN_TOOLS));
+    for (const e of g.entities) {
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      assert.ok(d >= (KINDS[e.kind].ui ? 200 : W.OPEN_KEEP - 60), `seed ${seed}: ${e.kind} opens ${d.toFixed(0)} from the player`);
+    }
+    const [a, b] = g.entities.filter(e => KINDS[e.kind].ui);
+    assert.ok(Math.abs(a.x - b.x) >= 330 || Math.abs(a.y - b.y) >= 60, `seed ${seed}: the two tools' help lines would overlap`);
+    for (const e of of('brush')) assert.ok(e.fireIn >= W.BRUSH_FIRE_S - 0.01, 'the opening brush does not fire in the first second');
+    // the next timed tool carries on the cycle
+    assert.equal(g.timers.toolIx, W.OPEN_TOOLS);
+  }
+});
+
+test('VIEWPORT opens with EXTRUDE a short walk from the player, clear of where the boss comes in', () => {
+  const a = T.ARENA, W = T.VIEWPORT;
+  const spots = [[a.x + a.w / 2, a.y + a.h / 2], [a.x + 30, a.y + 30], [a.x + a.w - 30, a.y + a.h - 30], [a.x + a.w / 2, a.y + 100], [a.x + 40, a.y + a.h - 40]];
+  for (const [px, py] of spots) for (const seed of [1, 2, 3]) {
+    const g = new CoreGame(T, { seed, startWindow: 2 });
+    g.player.x = px; g.player.y = py;
+    g._enterWindow(2);
+    const ex = g.entities.filter(e => e.kind === 'extrude');
+    assert.equal(ex.length, 1, 'one EXTRUDE from the first frame');
+    const d = Math.hypot(ex[0].x - px, ex[0].y - py);
+    assert.ok(d >= 120 && d <= 420, `player at ${px | 0},${py | 0}: EXTRUDE is ${d.toFixed(0)} away`);
+    assert.ok(ex[0].x >= a.x + 90 && ex[0].x <= a.x + a.w - 90 && ex[0].y >= a.y + 90 && ex[0].y <= a.y + a.h - 90, 'inside the edges');
+    assert.ok(Math.hypot(ex[0].x - (a.x + a.w / 2), ex[0].y - (a.y + 120)) >= 239, 'not under the boss as it comes in');
+    assert.equal(g.count('cube'), W.OPEN_CUBES);
+    assert.equal(g.count('boss'), 0, 'the Eraser comes a second later');
+  }
+  // looping the first EXTRUDE brings the next one back after EXTRUDE_RESPAWN_S, as before
+  const g = new CoreGame(T, { seed: 4, startWindow: 2, god: true });
+  g.start();
+  for (let i = 0; i < 2 / DT; i++) g.step(DT, {});
+  const e = g.entities.find(o => o.kind === 'extrude');
+  KINDS.extrude.onCapture(e, g); e.dead = true;
+  assert.equal(g.timers.extrudeAt, g.windowTime + W.EXTRUDE_RESPAWN_S);
 });

@@ -610,11 +610,13 @@ export class Renderer {
       say(hint, s.x, s.y + (e.r + 24) * s.s, K.exit ? PALETTE.vermilion : (dark ? '#8FB4F0' : PALETTE.cobalt));
     }
 
-    // The way out, when it is not next to the player: a chevron on the player's side pointing at it.
-    if (exit) {
-      const from = this.cam.project(p.x, p.y), to = this.cam.project(exit.x, exit.y);
+    // The way out, when it is not next to the player: a chevron on the player's side pointing at it. In
+    // VIEWPORT there is no exit: until the first pillar the chevron points at the Extrude button instead.
+    const goal = exit || (g.usedUi.has('extrude') ? null : g.entities.find(e => e.kind === 'extrude' && !e.dead));
+    if (goal) {
+      const from = this.cam.project(p.x, p.y), to = this.cam.project(goal.x, goal.y);
       const dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
-      if (d > 220) {
+      if (d > (exit ? 220 : 120)) {
         const beat = 0.5 + 0.5 * Math.sin(t * 6);
         ctx.save();
         ctx.translate(from.x + dx / d * (40 + beat * 8), from.y + dy / d * (40 + beat * 8));
