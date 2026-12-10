@@ -6,8 +6,8 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 
 ## Run it
 
-- `games/jeomjeom/v2.html`, next to the v1 game at `index.html`. v1 and its CI stay untouched until v2 runs
-  end to end; then `index.html` switches to v2 (target 12-14).
+- `games/jeomjeom/index.html` loads v2. The previous `v2.html` link forwards here with its query and fragment.
+  The v1 game and its browser regression checks use `v1.html`.
 - QA URL flags: `?seed=N`, `?window=0|1|2` (start in TXT/PAINT/VIEWPORT), `?god=1` (no ink loss), `?bot=1`
   (lasso bot plays), `?speed=1..8` (simulation N× real time).
 - `window.__dotgevoV2`: `getDebugState()`, `bot(on)`, `god(on)`, `setWindow(i)`, `speed(n)`, `restart()`, `log`, `best()`;

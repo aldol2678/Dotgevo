@@ -136,7 +136,10 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=111000)
     parser.add_argument("--profile", choices=sorted(PROFILES), action="append")
     options = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(options.game.resolve())))
+    game = options.game.resolve()
+    entry = "v1.html" if (game / "v1.html").is_file() else ""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(game)))
+    url = f"http://127.0.0.1:{server.server_port}/{entry}"
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
@@ -147,7 +150,7 @@ if __name__ == "__main__":
                 for name in options.profile or sorted(PROFILES):
                     page = browser.new_page(viewport={"width": 640, "height": 400})
                     try:
-                        play(page, f"http://127.0.0.1:{server.server_port}/v1.html", name, PROFILES[name], options.seed)
+                        play(page, url, name, PROFILES[name], options.seed)
                     finally:
                         page.close()
             finally:

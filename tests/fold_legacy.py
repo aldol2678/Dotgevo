@@ -17,7 +17,8 @@ class QuietHandler(SimpleHTTPRequestHandler):
 class FoldLegacy(TestCase):
     def test_fold_landing_and_archive(self):
         default = Path(__file__).resolve().parents[1] / "games" / "jeomjeom"
-        game = os.environ.get("FOLD_GAME_DIR", str(default))
+        game = Path(os.environ.get("FOLD_GAME_DIR", str(default)))
+        entry = "v1.html" if (game / "v1.html").is_file() else ""
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=game))
         self.addCleanup(server.server_close)
         Thread(target=server.serve_forever, daemon=True).start()
@@ -30,7 +31,7 @@ class FoldLegacy(TestCase):
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             try:
-                page.goto(f"http://127.0.0.1:{server.server_port}/v1.html?qa")
+                page.goto(f"http://127.0.0.1:{server.server_port}/{entry}?qa")
                 page.wait_for_function("window.JeomJeom?.getDebugState().webgl3d")
                 page.keyboard.press("d")
                 # Only the incoming 2D artifact is a fixture. The fold and landing use the normal runtime.
