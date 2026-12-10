@@ -11,6 +11,7 @@ import { COPY } from './copy.js';
 import { stampsFor, tipWindow, windowTimes } from './summary.js';
 import { BgSet } from './bg.js';
 import { ModelSet } from './models.js';
+import { ModelLayer } from './layer3d.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -45,6 +46,7 @@ export class Renderer {
     this.sprites = new SpriteSet(); // pixel art by kind; empty until main.js loads the list
     this.bg = new BgSet(); // window background photos; empty until main.js loads the list
     this.models = new ModelSet(); // GLB models by kind; empty until main.js loads the list
+    this.layer3d = new ModelLayer(canvas.width, canvas.height); // draws them in VIEWPORT; off until main.js starts it
     this.flashes = []; // cut loops filling with ink
     this.banners = []; // big centre words (CUT ×5, SCROLL, …)
     this.ring = []; // telegraph rings etc.
@@ -156,6 +158,7 @@ export class Renderer {
     if (w.view === 'viewport') this.tiltT = Math.min(1, this.tiltT + dt / 1.2);
     const ease = this.tiltT * this.tiltT * (3 - 2 * this.tiltT);
     this.cam.setTilt(w.view === 'viewport' ? ease : 0);
+    if (w.view === 'viewport') this.layer3d.frame(this.cam);
     for (const f of this.flashes) f.t += dt;
     this.flashes = this.flashes.filter(f => f.t < 0.6);
     for (const b of this.banners) b.t += dt;
@@ -478,6 +481,7 @@ export class Renderer {
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.beginPath(); ctx.ellipse(sh.x, sh.y, e.r * sh.s, e.r * sh.s * 0.45, 0, 0, Math.PI * 2); ctx.fill();
       }
+      if (vp && this._model(ctx, e)) continue; // drawn in 3D; otherwise the 2D sprite below
       const s = this.cam.project(e.x, e.y, h + (vp ? e.r * 0.6 : 0));
       ctx.save();
       ctx.translate(s.x, s.y);
@@ -487,6 +491,47 @@ export class Renderer {
       else fn(ctx, e, this.clock, g);
       ctx.restore();
     }
+  }
+
+  /**
+   * VIEWPORT only: the entity's GLB through the 3D layer, with the 2D marks that belong to it (the pulse ring
+   * of a UI object, the boss's LOCKED label). False when the layer cannot draw this kind right now.
+   */
+  _model(ctx, e) {
+    const L = this.layer3d, K = KINDS[e.kind], g = this.g, t = this.clock;
+    if (!L.ready(e.kind)) return false;
+    const floor = this.cam.project(e.x, e.y, 0);
+    if (K.ui) {
+      ctx.save();
+      ctx.translate(floor.x, floor.y);
+      ctx.scale(floor.s, floor.s);
+      uiPulse(ctx, e, t);
+      ctx.restore();
+    }
+    const pose = { r: e.r };
+    if (K.boss) {
+      // It turns a little toward the side the player is on; the hit circle does not turn with it.
+      const dx = g.player.x - e.x, d = Math.hypot(dx, g.player.y - e.y) || 1;
+      pose.yaw = -0.32 * dx / d;
+      pose.wobble = e.stun > 0 ? Math.sin(t * 40) * 3 : 0;
+      pose.flash = e.hitCd > 0 && Math.floor(t * 20) % 2 === 1;
+    } else {
+      pose.yaw = this.reducedMotion ? 0.6 : t * 0.9; // a floating gizmo turns slowly
+    }
+    if (!L.draw(ctx, e, pose)) return false;
+    if (K.boss && e.stun > 0) {
+      const top = this.cam.project(e.x, e.y, e.r * 1.9);
+      ctx.font = `800 ${Math.round(15 * top.s)}px ${SANS}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#2A2A2E';
+      ctx.strokeText(COPY.sprite.bossStunned, top.x, top.y);
+      ctx.fillStyle = '#8FB4F0';
+      ctx.fillText(COPY.sprite.bossStunned, top.x, top.y);
+    }
+    return true;
   }
 
   /** A pixel sprite at its natural size, centred on the entity, keeping the motion of the code-drawn one. */

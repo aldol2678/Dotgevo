@@ -28,6 +28,7 @@ async function boot() {
   const spritesReady = renderer.sprites.load();
   const bgReady = renderer.bg.load();
   const modelsReady = renderer.models.load();
+  const layerReady = modelsReady.then(() => renderer.layer3d.init(renderer.models)); // false: code-drawn art stays
   const audio = new AudioSystem();
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
   let paused = false;
@@ -131,6 +132,8 @@ async function boot() {
     bgReady,
     models: () => renderer.models.keys(), // GLB models in use; every other kind is code-drawn
     modelsReady,
+    layer3d: () => renderer.layer3d.state(), // the three.js layer: on or off, and frames drawn per kind
+    layerReady,
     log: [],
   };
 
