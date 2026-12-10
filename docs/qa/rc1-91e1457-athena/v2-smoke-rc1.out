@@ -1,0 +1,24 @@
+test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r (__main__.V2Smoke.test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r) ... ok
+test_bot_tears_through_all_windows (__main__.V2Smoke.test_bot_tears_through_all_windows) ... ok
+test_default_build_loads_every_listed_sprite_without_errors (__main__.V2Smoke.test_default_build_loads_every_listed_sprite_without_errors) ... ok
+test_first_key_starts_and_moves (__main__.V2Smoke.test_first_key_starts_and_moves) ... ok
+test_foldcut_combo_and_rub (__main__.V2Smoke.test_foldcut_combo_and_rub) ... ok
+test_foldcut_viewport_with_and_without_webgl (__main__.V2Smoke.test_foldcut_viewport_with_and_without_webgl) ... ok
+test_keyboard_loop_cuts (__main__.V2Smoke.test_keyboard_loop_cuts) ... ok
+test_listed_assets_load_and_the_game_runs_without_them (__main__.V2Smoke.test_listed_assets_load_and_the_game_runs_without_them) ... ok
+test_listed_pixel_sprites_replace_code_drawn_ones (__main__.V2Smoke.test_listed_pixel_sprites_replace_code_drawn_ones) ... ok
+test_m5_frame_samples (__main__.V2Smoke.test_m5_frame_samples) ... M5 frame sample foldcut=False: {'frames': 60, 'p50': 16.699999999999932, 'p95': 16.799999999999955, 'max': 16.799999999999955}
+M5 frame sample foldcut=True: {'frames': 60, 'p50': 16.69999999999999, 'p95': 16.700000000000045, 'max': 16.80000000000001}
+ok
+test_m5_keyboard_edit_flow (__main__.V2Smoke.test_m5_keyboard_edit_flow) ... ok
+test_m6_free_fold_lab_pointer_and_angle (__main__.V2Smoke.test_m6_free_fold_lab_pointer_and_angle) ... ok
+test_previous_v2_entry_preserves_shared_link_parameters (__main__.V2Smoke.test_previous_v2_entry_preserves_shared_link_parameters) ... ok
+test_rc1_mobile_touch_and_cancel (__main__.V2Smoke.test_rc1_mobile_touch_and_cancel) ... ok
+test_without_webgl_the_viewport_plays_in_code_drawn_art_and_logs_no_error (__main__.V2Smoke.test_without_webgl_the_viewport_plays_in_code_drawn_art_and_logs_no_error) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 75.294s
+
+OK
+<sys>:0: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 35369)>
+exit 0

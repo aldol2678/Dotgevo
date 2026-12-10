@@ -1,0 +1,15 @@
+trainBase rows equal (flag off): false
+holdout.base rows equal (flag off): false
+base   rerun: full 11/30 vp 27/30 combo 0 hits 2.5 blocks 0/0 | committed: full 10/30 vp 27/30 combo 0 hits 2.53 blocks 0/0
+M4        rerun: full 9/30 vp 26/30 combo 6 hits 2.63 blocks 48/15 | committed: full 8/30 vp 26/30 combo 3 hits 2.57 blocks 45/15 ROWS DIFFER
+LIFE      rerun: full 11/30 vp 25/30 combo 8 hits 2.5 blocks 56/15 | committed: full 10/30 vp 26/30 combo 6 hits 2.43 blocks 54/16 ROWS DIFFER
+COOLDOWN  rerun: full 8/30 vp 26/30 combo 6 hits 2.7 blocks 47/15 | committed: full 10/30 vp 26/30 combo 8 hits 2.5 blocks 40/15 ROWS DIFFER
+NEAR      rerun: full 7/30 vp 28/30 combo 3 hits 2.67 blocks 51/6 | committed: full 6/30 vp 28/30 combo 6 hits 2.73 blocks 41/6 ROWS DIFFER
+COMBINED  rerun: full 7/30 vp 28/30 combo 3 hits 2.7 blocks 78/6 | committed: full 6/30 vp 28/30 combo 7 hits 2.7 blocks 74/6 ROWS DIFFER
+MODERATE  rerun: full 8/30 vp 26/30 combo 5 hits 2.57 blocks 54/12 | committed: full 8/30 vp 25/30 combo 4 hits 2.5 blocks 46/12 ROWS DIFFER
+LONG      rerun: full 9/30 vp 27/30 combo 5 hits 2.53 blocks 72/16 | committed: full 10/30 vp 26/30 combo 6 hits 2.4 blocks 70/16 ROWS DIFFER
+selected rerun [ 'LIFE', 12, 4, 180 ] committed [ 'COOLDOWN', 8, 2.5, 180 ]
+holdout base     rerun: full 5/30 vp 27/30 combo 0 hits 2.7 blocks 0/0 | committed: full 11/30 vp 27/30 combo 0 hits 2.4 blocks 0/0
+holdout m4       rerun: full 10/30 vp 29/30 combo 6 hits 2.5 blocks 55/7 | committed: full 11/30 vp 29/30 combo 1 hits 2.4 blocks 66/7
+holdout selected rerun: full 12/30 vp 29/30 combo 7 hits 2.43 blocks 73/7 | committed: full 11/30 vp 29/30 combo 1 hits 2.37 blocks 61/7
+differing edit-arm training rows: 182 of 420

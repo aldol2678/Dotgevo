@@ -1,0 +1,1438 @@
+TAP version 13
+# Subtest: every bundled sound the game preloads is in the repository
+ok 1 - every bundled sound the game preloads is in the repository
+  ---
+  duration_ms: 2.97325
+  type: 'test'
+  ...
+# Subtest: an ink blast plays the recorded clip
+ok 2 - an ink blast plays the recorded clip
+  ---
+  duration_ms: 0.727776
+  type: 'test'
+  ...
+# Subtest: a window tear plays the recorded clip
+ok 3 - a window tear plays the recorded clip
+  ---
+  duration_ms: 0.586741
+  type: 'test'
+  ...
+# Subtest: a blast and a tear fall back to synth tones when the clips failed to load
+ok 4 - a blast and a tear fall back to synth tones when the clips failed to load
+  ---
+  duration_ms: 0.580707
+  type: 'test'
+  ...
+# Subtest: a landing plays the recorded clip, quieter than the other effects
+ok 5 - a landing plays the recorded clip, quieter than the other effects
+  ---
+  duration_ms: 0.94248
+  type: 'test'
+  ...
+# Subtest: a landing falls back to the tone when the clip failed to load
+ok 6 - a landing falls back to the tone when the clip failed to load
+  ---
+  duration_ms: 0.693276
+  type: 'test'
+  ...
+# Subtest: a landing falls back to the tone when the clip cannot start
+ok 7 - a landing falls back to the tone when the clip cannot start
+  ---
+  duration_ms: 11.730548
+  type: 'test'
+  ...
+# Subtest: a muted landing is silent
+ok 8 - a muted landing is silent
+  ---
+  duration_ms: 0.588556
+  type: 'test'
+  ...
+# Subtest: a pause holds the line being spoken and resume lets it finish
+ok 9 - a pause holds the line being spoken and resume lets it finish
+  ---
+  duration_ms: 1.097016
+  type: 'test'
+  ...
+# Subtest: a restart from the pause menu drops the old run's sounds
+ok 10 - a restart from the pause menu drops the old run's sounds
+  ---
+  duration_ms: 0.61361
+  type: 'test'
+  ...
+# Subtest: resume does not restart a line that mute had already stopped
+ok 11 - resume does not restart a line that mute had already stopped
+  ---
+  duration_ms: 0.425161
+  type: 'test'
+  ...
+# Subtest: sounds held by a pause stay silent if the game is muted before resuming
+ok 12 - sounds held by a pause stay silent if the game is muted before resuming
+  ---
+  duration_ms: 0.322324
+  type: 'test'
+  ...
+# Subtest: seed 42 returns the fixed three offers without drawing from gameplay randomness
+ok 13 - seed 42 returns the fixed three offers without drawing from gameplay randomness
+  ---
+  duration_ms: 2.837732
+  type: 'test'
+  ...
+# Subtest: all 64 valid combinations survive the handoff and own independent 3D charges
+ok 14 - all 64 valid combinations survive the handoff and own independent 3D charges
+  ---
+  duration_ms: 3.346696
+  type: 'test'
+  ...
+# Subtest: old, malformed and cross-stage handoffs can only enable known picks with valid charges
+ok 15 - old, malformed and cross-stage handoffs can only enable known picks with valid charges
+  ---
+  duration_ms: 0.840965
+  type: 'test'
+  ...
+# Subtest: damage checks invulnerability, Margin, Fortress, then ink; Restore cannot revive
+ok 16 - damage checks invulnerability, Margin, Fortress, then ink; Restore cannot revive
+  ---
+  duration_ms: 0.948126
+  type: 'test'
+  ...
+# Subtest: discovery records once, preserves three recent runs and survives blocked storage
+ok 17 - discovery records once, preserves three recent runs and survives blocked storage
+  ---
+  duration_ms: 0.647359
+  type: 'test'
+  ...
+# Subtest: any part of the body touches a terminal: tip, middle, and a second segment
+ok 18 - any part of the body touches a terminal: tip, middle, and a second segment
+  ---
+  duration_ms: 2.237233
+  type: 'test'
+  ...
+# Subtest: nothing happens before the terminals are on stage
+ok 19 - nothing happens before the terminals are on stage
+  ---
+  duration_ms: 2.153937
+  type: 'test'
+  ...
+# Subtest: plus then minus inside the window closes the circuit
+ok 20 - plus then minus inside the window closes the circuit
+  ---
+  duration_ms: 0.887318
+  type: 'test'
+  ...
+# Subtest: minus first does nothing
+ok 21 - minus first does nothing
+  ---
+  duration_ms: 0.192791
+  type: 'test'
+  ...
+# Subtest: the window runs out without penalty and can be retried
+ok 22 - the window runs out without penalty and can be retried
+  ---
+  duration_ms: 0.548788
+  type: 'test'
+  ...
+# Subtest: staying on plus starts one window and still gets the assist at 12s
+ok 23 - staying on plus starts one window and still gets the assist at 12s
+  ---
+  duration_ms: 2.445095
+  type: 'test'
+  ...
+# Subtest: the window does not run down while an anchor holds the line
+ok 24 - the window does not run down while an anchor holds the line
+  ---
+  duration_ms: 0.786921
+  type: 'test'
+  ...
+# Subtest: holdPause off: a held line still runs out of time
+ok 25 - holdPause off: a held line still runs out of time
+  ---
+  duration_ms: 0.34029
+  type: 'test'
+  ...
+# Subtest: the guide shows from 8s to 11s and the circuit closes itself at 12s
+ok 26 - the guide shows from 8s to 11s and the circuit closes itself at 12s
+  ---
+  duration_ms: 1.249182
+  type: 'test'
+  ...
+# Subtest: a manual attempt or an anchor does not move the assist deadline
+ok 27 - a manual attempt or an anchor does not move the assist deadline
+  ---
+  duration_ms: 1.538216
+  type: 'test'
+  ...
+# Subtest: a valid minus contact wins on the deadline, but not after the manual window
+ok 28 - a valid minus contact wins on the deadline, but not after the manual window
+  ---
+  duration_ms: 5.967488
+  type: 'test'
+  ...
+# Subtest: a body that bridges both terminals closes at once
+ok 29 - a body that bridges both terminals closes at once
+  ---
+  duration_ms: 1.936998
+  type: 'test'
+  ...
+# Subtest: every lineage earns one title; an unhit run is Unerased
+ok 30 - every lineage earns one title; an unhit run is Unerased
+  ---
+  duration_ms: 1.222002
+  type: 'test'
+  ...
+# Subtest: a lineage title splits into the three dimensions that decided it
+ok 31 - a lineage title splits into the three dimensions that decided it
+  ---
+  duration_ms: 0.741527
+  type: 'test'
+  ...
+# Subtest: stage and ERASER.EXE copy is short, English and complete
+ok 32 - stage and ERASER.EXE copy is short, English and complete
+  ---
+  duration_ms: 0.418505
+  type: 'test'
+  ...
+# Subtest: the first Stage 1 clear unlocks Stage 2 once and is remembered
+ok 33 - the first Stage 1 clear unlocks Stage 2 once and is remembered
+  ---
+  duration_ms: 0.421851
+  type: 'test'
+  ...
+# Subtest: damaged or missing progress reads as a fresh save and never throws
+ok 34 - damaged or missing progress reads as a fresh save and never throws
+  ---
+  duration_ms: 0.211437
+  type: 'test'
+  ...
+# Subtest: the timelapse redraws the layers in order and skips quickly past missing ones
+ok 35 - the timelapse redraws the layers in order and skips quickly past missing ones
+  ---
+  duration_ms: 0.433506
+  type: 'test'
+  ...
+# Subtest: ERASER.EXE shows a line, holds it, and stays open while docked
+ok 36 - ERASER.EXE shows a line, holds it, and stays open while docked
+  ---
+  duration_ms: 0.44531
+  type: 'test'
+  ...
+# Subtest: a hit crumples the page where it landed and ERASER.EXE reports what it took
+ok 37 - a hit crumples the page where it landed and ERASER.EXE reports what it took
+  ---
+  duration_ms: 0.389667
+  type: 'test'
+  ...
+# Subtest: the crumple draws only inside its lifetime and never with an opaque fill
+ok 38 - the crumple draws only inside its lifetime and never with an opaque fill
+  ---
+  duration_ms: 1.372198
+  type: 'test'
+  ...
+# Subtest: reduced motion keeps the sheet flat
+ok 39 - reduced motion keeps the sheet flat
+  ---
+  duration_ms: 1.609138
+  type: 'test'
+  ...
+# Subtest: the first-face bounds and perimeter come from the accepted contour, including the closing edge
+ok 40 - the first-face bounds and perimeter come from the accepted contour, including the closing edge
+  ---
+  duration_ms: 1.33892
+  type: 'test'
+  ...
+# Subtest: the closing pen follows measured edge lengths and returns to the seam
+ok 41 - the closing pen follows measured edge lengths and returns to the seam
+  ---
+  duration_ms: 0.474807
+  type: 'test'
+  ...
+# Subtest: an unpainted face stays pencil-only and the stroke expires
+ok 42 - an unpainted face stays pencil-only and the stroke expires
+  ---
+  duration_ms: 1.071606
+  type: 'test'
+  ...
+# Subtest: finishRun: second call in the same tick is ignored (M2 X1)
+ok 43 - finishRun: second call in the same tick is ignored (M2 X1)
+  ---
+  duration_ms: 4.619311
+  type: 'test'
+  ...
+# Subtest: finishRun: a single normal call still settles the run
+ok 44 - finishRun: a single normal call still settles the run
+  ---
+  duration_ms: 0.604631
+  type: 'test'
+  ...
+# Subtest: on2DComplete: ignored once the run already ended (GL branch, M2 X1)
+ok 45 - on2DComplete: ignored once the run already ended (GL branch, M2 X1)
+  ---
+  duration_ms: 0.395528
+  type: 'test'
+  ...
+# Subtest: on2DComplete: ignored once the run already ended (non-GL branch, M2 X1)
+ok 46 - on2DComplete: ignored once the run already ended (non-GL branch, M2 X1)
+  ---
+  duration_ms: 0.164016
+  type: 'test'
+  ...
+# Subtest: on2DComplete: live 2D run still completes normally
+ok 47 - on2DComplete: live 2D run still completes normally
+  ---
+  duration_ms: 0.458114
+  type: 'test'
+  ...
+# Subtest: a delayed public handoff cannot reopen a result or credit the 3D bonus twice
+ok 48 - a delayed public handoff cannot reopen a result or credit the 3D bonus twice
+  ---
+  duration_ms: 2.183278
+  type: 'test'
+  ...
+# Subtest: colour keys: 1–4 pick only a loaded colour, Scroll/E steps over empty bottles, and only on the line and plane
+ok 49 - colour keys: 1–4 pick only a loaded colour, Scroll/E steps over empty bottles, and only on the line and plane
+  ---
+  duration_ms: 0.61312
+  type: 'test'
+  ...
+# Subtest: the normal exit stays closed at 60%; an exact 85 or the total run clock starts the eraser once
+ok 50 - the normal exit stays closed at 60%; an exact 85 or the total run clock starts the eraser once
+  ---
+  duration_ms: 6.675262
+  type: 'test'
+  ...
+# Subtest: three valid loops on three different openings break the eraser; its pieces open the dot, and touching it is a separate action
+ok 51 - three valid loops on three different openings break the eraser; its pieces open the dot, and touching it is a separate action
+  ---
+  duration_ms: 14.864005
+  type: 'test'
+  ...
+# Subtest: loops outside the heart or with too little area cannot damage it; each miss lengthens the next opening and the third stays open
+ok 52 - loops outside the heart or with too little area cannot damage it; each miss lengthens the next opening and the third stays open
+  ---
+  duration_ms: 9.178415
+  type: 'test'
+  ...
+# Subtest: a boss stage opens with a breather: the page is cleared, one ink returns, and nothing attacks during the name card
+ok 53 - a boss stage opens with a breather: the page is cleared, one ink returns, and nothing attacks during the name card
+  ---
+  duration_ms: 3.867539
+  type: 'test'
+  ...
+# Subtest: a struck heart gives one ink back, up to the cap
+ok 54 - a struck heart gives one ink back, up to the cap
+  ---
+  duration_ms: 6.215854
+  type: 'test'
+  ...
+# Subtest: the eraser cannot take the last ink: it rubs out the line being drawn; a stray shot is still fatal
+ok 55 - the eraser cannot take the last ink: it rubs out the line being drawn; a stray shot is still fatal
+  ---
+  duration_ms: 4.373189
+  type: 'test'
+  ...
+# Subtest: a loop closed while the heart is opening lands as it opens; one closed long before only moves the heart
+ok 56 - a loop closed while the heart is opening lands as it opens; one closed long before only moves the heart
+  ---
+  duration_ms: 2.62142
+  type: 'test'
+  ...
+# Subtest: boss stages run in order: each ends in a break-up and a breather, and only the last opens the dot
+ok 57 - boss stages run in order: each ends in a break-up and a breather, and only the last opens the dot
+  ---
+  duration_ms: 8.995238
+  type: 'test'
+  ...
+# Subtest: each selected pigment pays for one valid boss face; a 3,999-pixel loop spends and registers nothing
+ok 58 - each selected pigment pays for one valid boss face; a 3,999-pixel loop spends and registers nothing
+  ---
+  duration_ms: 10.346622
+  type: 'test'
+  ...
+# Subtest: one attack per turn, each announced: the sweep trims trail and ward only, the charge locks its aim, the crumbs are six and slow
+ok 59 - one attack per turn, each announced: the sweep trims trail and ward only, the charge locks its aim, the crumbs are six and slow
+  ---
+  duration_ms: 10.862542
+  type: 'test'
+  ...
+# Subtest: a filled sheet still allows timed heart tracings without duplicating an archived face or its rewards
+ok 60 - a filled sheet still allows timed heart tracings without duplicating an archived face or its rewards
+  ---
+  duration_ms: 9.804775
+  type: 'test'
+  ...
+# Subtest: a fatal hit on the threshold takes precedence, and a fresh 2D run has no stale boss or gate
+ok 61 - a fatal hit on the threshold takes precedence, and a fresh 2D run has no stale boss or gate
+  ---
+  duration_ms: 0.693074
+  type: 'test'
+  ...
+# Subtest: purifying a pin and a smudge in one uncolored face grants one multiplier and consumes each mark once
+ok 62 - purifying a pin and a smudge in one uncolored face grants one multiplier and consumes each mark once
+  ---
+  duration_ms: 1.04755
+  type: 'test'
+  ...
+# Subtest: legacy records only real 0D/1D hits and the first three 1D pins
+ok 63 - legacy records only real 0D/1D hits and the first three 1D pins
+  ---
+  duration_ms: 0.394767
+  type: 'test'
+  ...
+# Subtest: a closed ink edge sends approaching gray dots back; an uncolored face has no rebound
+ok 64 - a closed ink edge sends approaching gray dots back; an uncolored face has no rebound
+  ---
+  duration_ms: 2.599393
+  type: 'test'
+  ...
+# Subtest: a hostile shot crosses a cobalt trail and physically reverses without damaging the eye
+ok 65 - a hostile shot crosses a cobalt trail and physically reverses without damaging the eye
+  ---
+  duration_ms: 1.356594
+  type: 'test'
+  ...
+# Subtest: vermilion burns beyond a closed edge, ochre collects drops up to 120 px from the edge
+ok 66 - vermilion burns beyond a closed edge, ochre collects drops up to 120 px from the edge
+  ---
+  duration_ms: 8.138497
+  type: 'test'
+  ...
+# Subtest: after eight seconds the first-face assist joins only a real 3,000-pixel trail; cleanup and rewards occur once
+ok 67 - after eight seconds the first-face assist joins only a real 3,000-pixel trail; cleanup and rewards occur once
+  ---
+  duration_ms: 1.295524
+  type: 'test'
+  ...
+# Subtest: a manual close wins at the deadline; an assisted array can never strike a boss
+ok 68 - a manual close wins at the deadline; an assisted array can never strike a boss
+  ---
+  duration_ms: 1.883019
+  type: 'test'
+  ...
+# Subtest: even a single transition pin earned at the 1D travel limit fits inside a reachable 2D loop
+ok 69 - even a single transition pin earned at the 1D travel limit fits inside a reachable 2D loop
+  ---
+  duration_ms: 0.759536
+  type: 'test'
+  ...
+# Subtest: triangle gives a warning before three neutral planes hit without spending parts
+ok 70 - triangle gives a warning before three neutral planes hit without spending parts
+  ---
+  duration_ms: 3.250689
+  type: 'test'
+  ...
+# Subtest: square pushes a contacted enemy, intercepts exactly three crossing wads, and expires
+ok 71 - square pushes a contacted enemy, intercepts exactly three crossing wads, and expires
+  ---
+  duration_ms: 0.77002
+  type: 'test'
+  ...
+# Subtest: a poly crane homes to one enemy after 15s; empty fields consume no resources
+ok 72 - a poly crane homes to one enemy after 15s; empty fields consume no resources
+  ---
+  duration_ms: 1.652262
+  type: 'test'
+  ...
+# Subtest: triangle stays ready on an empty field and restarts its period when a target returns
+ok 73 - triangle stays ready on an empty field and restarts its period when a target returns
+  ---
+  duration_ms: 2.843882
+  type: 'test'
+  ...
+# Subtest: poly stays ready on an empty field and restarts its period when a target returns
+ok 74 - poly stays ready on an empty field and restarts its period when a target returns
+  ---
+  duration_ms: 0.756706
+  type: 'test'
+  ...
+# Subtest: a square still raises its wall every 20 seconds on an empty field
+ok 75 - a square still raises its wall every 20 seconds on an empty field
+  ---
+  duration_ms: 0.438458
+  type: 'test'
+  ...
+# Subtest: shape ratios count every face; the four largest cleansed faces survive the part-inventory cutoff
+ok 76 - shape ratios count every face; the four largest cleansed faces survive the part-inventory cutoff
+  ---
+  duration_ms: 3.67311
+  type: 'test'
+  ...
+# Subtest: 24 compact lineage titles use the same text in the handoff and result
+ok 77 - 24 compact lineage titles use the same text in the handoff and result
+  ---
+  duration_ms: 0.967962
+  type: 'test'
+  ...
+# Subtest: old, incomplete, or disabled legacy stays outside the terrain and archive path
+ok 78 - old, incomplete, or disabled legacy stays outside the terrain and archive path
+  ---
+  duration_ms: 0.360993
+  type: 'test'
+  ...
+# Subtest: creases keep the source stamp/depth while their landing stays on flat paper
+ok 79 - creases keep the source stamp/depth while their landing stays on flat paper
+  ---
+  duration_ms: 0.467913
+  type: 'test'
+  ...
+# Subtest: ink spreads out from the closing point and is dry when it has reached the far corner
+ok 80 - ink spreads out from the closing point and is dry when it has reached the far corner
+  ---
+  duration_ms: 1.794536
+  type: 'test'
+  ...
+# Subtest: the start point beats twice and rests, once every period
+ok 81 - the start point beats twice and rests, once every period
+  ---
+  duration_ms: 0.410105
+  type: 'test'
+  ...
+# Subtest: the guide loop starts where the plane opened and keeps off the walls, the edges and the HUD
+ok 82 - the guide loop starts where the plane opened and keeps off the walls, the edges and the HUD
+  ---
+  duration_ms: 29.656996
+  type: 'test'
+  ...
+# Subtest: the guide draws itself half way and stops; with reduced motion it is simply half drawn
+ok 83 - the guide draws itself half way and stops; with reduced motion it is simply half drawn
+  ---
+  duration_ms: 0.519678
+  type: 'test'
+  ...
+# Subtest: guide dots are evenly spaced and end at an arrow tip that points along the loop
+ok 84 - guide dots are evenly spaced and end at an arrow tip that points along the loop
+  ---
+  duration_ms: 0.60386
+  type: 'test'
+  ...
+# Subtest: the half-drawn loop replaces the sentence over the triangle, and leaves when it would mislead
+ok 85 - the half-drawn loop replaces the sentence over the triangle, and leaves when it would mislead
+  ---
+  duration_ms: 9.906902
+  type: 'test'
+  ...
+# Subtest: the start point pulses only while rolling back onto it would close a face that counts
+ok 86 - the start point pulses only while rolling back onto it would close a face that counts
+  ---
+  duration_ms: 7.927272
+  type: 'test'
+  ...
+# Subtest: closing a loop holds the page for a beat and the ink spreads from where it was shut
+ok 87 - closing a loop holds the page for a beat and the ink spreads from where it was shut
+  ---
+  duration_ms: 3.129822
+  type: 'test'
+  ...
+# Subtest: a beat the player earned keeps the keys pressed during it; a hit still swallows them
+ok 88 - a beat the player earned keeps the keys pressed during it; a hit still swallows them
+  ---
+  duration_ms: 0.580791
+  type: 'test'
+  ...
+# Subtest: a lost run can be retried in under a second; a cleared run keeps its lock
+ok 89 - a lost run can be retried in under a second; a cleared run keeps its lock
+  ---
+  duration_ms: 2.740781
+  type: 'test'
+  ...
+# Subtest: standing at the first point of a stroke does not use up the trail before the loop begins
+ok 90 - standing at the first point of a stroke does not use up the trail before the loop begins
+  ---
+  duration_ms: 3.034188
+  type: 'test'
+  ...
+# Subtest: roadmap cases: 36-point triangle is 3, 48-point square is 4, pentagon is 5
+ok 91 - roadmap cases: 36-point triangle is 3, 48-point square is 4, pentagon is 5
+  ---
+  duration_ms: 10.506135
+  type: 'test'
+  ...
+# Subtest: same loop from another start point, the other way round, at another density
+ok 92 - same loop from another start point, the other way round, at another density
+  ---
+  duration_ms: 87.591885
+  type: 'test'
+  ...
+# Subtest: hand wobble of a few pixels does not add corners
+ok 93 - hand wobble of a few pixels does not add corners
+  ---
+  duration_ms: 58.729301
+  type: 'test'
+  ...
+# Subtest: bare corner lists (QA loops, quill closes) count as given
+ok 94 - bare corner lists (QA loops, quill closes) count as given
+  ---
+  duration_ms: 0.237401
+  type: 'test'
+  ...
+# Subtest: the smallest faces that can close (4,000px²) still classify
+ok 95 - the smallest faces that can close (4,000px²) still classify
+  ---
+  duration_ms: 0.568838
+  type: 'test'
+  ...
+# Subtest: concave outlines keep their inner corners
+ok 96 - concave outlines keep their inner corners
+  ---
+  duration_ms: 0.793818
+  type: 'test'
+  ...
+# Subtest: a round loop is a polygon of at most 8 and a degenerate one is floored at 3
+ok 97 - a round loop is a polygon of at most 8 and a degenerate one is floored at 3
+  ---
+  duration_ms: 0.782132
+  type: 'test'
+  ...
+# Subtest: snap close: the gap between the last and first point is not an edge
+ok 98 - snap close: the gap between the last and first point is not an edge
+  ---
+  duration_ms: 0.962675
+  type: 'test'
+  ...
+# Subtest: snap close onto the side of the first stroke (recorded keyboard run)
+ok 99 - snap close onto the side of the first stroke (recorded keyboard run)
+  ---
+  duration_ms: 0.667967
+  type: 'test'
+  ...
+# Subtest: snap close preserves both shoulders of an 80px house pentagon when the start moves
+ok 100 - snap close preserves both shoulders of an 80px house pentagon when the start moves
+  ---
+  duration_ms: 39.204622
+  type: 'test'
+  ...
+# Subtest: simulated trails: any start point, snap-closed like the game does it
+ok 101 - simulated trails: any start point, snap-closed like the game does it
+  ---
+  duration_ms: 345.668107
+  type: 'test'
+  ...
+# Subtest: a slight bend in a long side is not a corner; a real 45° turn is
+ok 102 - a slight bend in a long side is not a corner; a real 45° turn is
+  ---
+  duration_ms: 1.763627
+  type: 'test'
+  ...
+# Subtest: hand-habit classes
+ok 103 - hand-habit classes
+  ---
+  duration_ms: 1.05879
+  type: 'test'
+  ...
+# Subtest: dominant shape: 40% of the faces, ties and empty runs are poly
+ok 104 - dominant shape: 40% of the faces, ties and empty runs are poly
+  ---
+  duration_ms: 0.72283
+  type: 'test'
+  ...
+# Subtest: a zero stain cap skips the spawn on an empty field and preserves other enemies
+ok 105 - a zero stain cap skips the spawn on an empty field and preserves other enemies
+  ---
+  duration_ms: 1.82264
+  type: 'test'
+  ...
+# Subtest: both paths into 1D carry only the drops actually collected
+ok 106 - both paths into 1D carry only the drops actually collected
+  ---
+  duration_ms: 0.32528
+  type: 'test'
+  ...
+# Subtest: 0D: Space dashes and never charges the magnet; holding click or F charges the magnet and never dashes
+ok 107 - 0D: Space dashes and never charges the magnet; holding click or F charges the magnet and never dashes
+  ---
+  duration_ms: 4.923605
+  type: 'test'
+  ...
+# Subtest: 0D: the legend starts with movement only and adds one key per evolution
+ok 108 - 0D: the legend starts with movement only and adds one key per evolution
+  ---
+  duration_ms: 3.33148
+  type: 'test'
+  ...
+# Subtest: the 1D gauge: a cut adds 4, a returned drop adds 1, and it unlocks at 4 and 10
+ok 109 - the 1D gauge: a cut adds 4, a returned drop adds 1, and it unlocks at 4 and 10
+  ---
+  duration_ms: 7.492729
+  type: 'test'
+  ...
+# Subtest: the gauge decays but never below an unlock
+ok 110 - the gauge decays but never below an unlock
+  ---
+  duration_ms: 2.919613
+  type: 'test'
+  ...
+# Subtest: a shot kill adds nothing by itself
+ok 111 - a shot kill adds nothing by itself
+  ---
+  duration_ms: 0.281687
+  type: 'test'
+  ...
+# Subtest: a vertex is pinned on every second cut, two at most
+ok 112 - a vertex is pinned on every second cut, two at most
+  ---
+  duration_ms: 0.608882
+  type: 'test'
+  ...
+# Subtest: plus then minus opens 2D with 5 line pieces and one transition vertex
+ok 113 - plus then minus opens 2D with 5 line pieces and one transition vertex
+  ---
+  duration_ms: 1.053792
+  type: 'test'
+  ...
+# Subtest: left alone, the circuit closes itself after 12s for 3 line pieces and says so
+ok 114 - left alone, the circuit closes itself after 12s for 3 line pieces and says so
+  ---
+  duration_ms: 5.877951
+  type: 'test'
+  ...
+# Subtest: the time cap opens 2D without circuit line pieces
+ok 115 - the time cap opens 2D without circuit line pieces
+  ---
+  duration_ms: 0.294907
+  type: 'test'
+  ...
+# Subtest: Space does nothing before the elastic line and launches after it
+ok 116 - Space does nothing before the elastic line and launches after it
+  ---
+  duration_ms: 0.910171
+  type: 'test'
+  ...
+# Subtest: an anchor holds the line and the circuit window; a twist or 1.2s frees it as a cut
+ok 117 - an anchor holds the line and the circuit window; a twist or 1.2s frees it as a cut
+  ---
+  duration_ms: 1.69189
+  type: 'test'
+  ...
+# Subtest: a fatal eye hit ends the stage before a direct, automatic or capped transition
+ok 118 - a fatal eye hit ends the stage before a direct, automatic or capped transition
+  ---
+  duration_ms: 0.892575
+  type: 'test'
+  ...
+# Subtest: the last flight step cuts and stops at the charged distance
+ok 119 - the last flight step cuts and stops at the charged distance
+  ---
+  duration_ms: 0.776654
+  type: 'test'
+  ...
+# Subtest: mouse aim preserves the anchored grip and one press of Space snaps the line free
+ok 120 - mouse aim preserves the anchored grip and one press of Space snaps the line free
+  ---
+  duration_ms: 1.150298
+  type: 'test'
+  ...
+# Subtest: the line aims itself: along the way it moves on the keyboard, at the pointer once the mouse is used
+ok 121 - the line aims itself: along the way it moves on the keyboard, at the pointer once the mouse is used
+  ---
+  duration_ms: 1.411895
+  type: 'test'
+  ...
+# Subtest: an empty colour hands over to the next loaded one; the muzzle warns only when every bottle is dry
+ok 122 - an empty colour hands over to the next loaded one; the muzzle warns only when every bottle is dry
+  ---
+  duration_ms: 0.379851
+  type: 'test'
+  ...
+# Subtest: the 1D legend grows with the unlocks and never names a key that does nothing
+ok 123 - the 1D legend grows with the unlocks and never names a key that does nothing
+  ---
+  duration_ms: 0.507516
+  type: 'test'
+  ...
+# Subtest: two cuts then any live transition grants exactly one extra vertex
+ok 124 - two cuts then any live transition grants exactly one extra vertex
+  ---
+  duration_ms: 11.40318
+  type: 'test'
+  ...
+# Subtest: the inherited body sets length, contact radius and direct reward without changing assistance
+ok 125 - the inherited body sets length, contact radius and direct reward without changing assistance
+  ---
+  duration_ms: 0.325923
+  type: 'test'
+  ...
+# Subtest: the whip tail bends in motion and only its two drawn segments count for a terminal
+ok 126 - the whip tail bends in motion and only its two drawn segments count for a terminal
+  ---
+  duration_ms: 0.517736
+  type: 'test'
+  ...
+# Subtest: only six recent dash positions become pads and a missing legacy keeps the base circuit
+ok 127 - only six recent dash positions become pads and a missing legacy keeps the base circuit
+  ---
+  duration_ms: 0.488057
+  type: 'test'
+  ...
+# Subtest: 1D augments change walking and direct pickup while the echo cannot earn a second cut
+ok 128 - 1D augments change walking and direct pickup while the echo cannot earn a second cut
+  ---
+  duration_ms: 1.362518
+  type: 'test'
+  ...
+# Subtest: Echo Line modifies the style-specific lunge; Velocity boosts rolling without speeding the lunge or its cooldown
+ok 129 - Echo Line modifies the style-specific lunge; Velocity boosts rolling without speeding the lunge or its cooldown
+  ---
+  duration_ms: 8.377336
+  type: 'test'
+  ...
+# Subtest: Spike blocks the ward; defensive legacy extends it and mitigates hits; legacy-off retains base values
+ok 130 - Spike blocks the ward; defensive legacy extends it and mitigates hits; legacy-off retains base values
+  ---
+  duration_ms: 1.603848
+  type: 'test'
+  ...
+# Subtest: 2D moves unlock one at a time: roll, then the lunge, then the slash on click or F
+ok 131 - 2D moves unlock one at a time: roll, then the lunge, then the slash on click or F
+  ---
+  duration_ms: 1.38171
+  type: 'test'
+  ...
+# Subtest: Long Memory keeps points between 7 and 8 seconds but still trims to the same 2400 px cap
+ok 132 - Long Memory keeps points between 7 and 8 seconds but still trims to the same 2400 px cap
+  ---
+  duration_ms: 0.510682
+  type: 'test'
+  ...
+# Subtest: Precision closes a real 46 px endpoint gap and leaves minimum area and overlap rejections in force
+ok 133 - Precision closes a real 46 px endpoint gap and leaves minimum area and overlap rejections in force
+  ---
+  duration_ms: 5.570873
+  type: 'test'
+  ...
+# Subtest: Magnetism collects at most two outside drops by outline distance after normal and ochre absorption
+ok 134 - Magnetism collects at most two outside drops by outline distance after normal and ochre absorption
+  ---
+  duration_ms: 6.438167
+  type: 'test'
+  ...
+# Subtest: Cleanse grants stock only once, matching the face color; on an empty sheet only a drawn face qualifies
+ok 135 - Cleanse grants stock only once, matching the face color; on an empty sheet only a drawn face qualifies
+  ---
+  duration_ms: 2.11034
+  type: 'test'
+  ...
+# Subtest: Reverberate stuns up to two ordinary enemies, preserves longer stuns, and observes the three-second cooldown
+ok 136 - Reverberate stuns up to two ordinary enemies, preserves longer stuns, and observes the three-second cooldown
+  ---
+  duration_ms: 1.419655
+  type: 'test'
+  ...
+# Subtest: 2D entry on an unhit run: ERASER.EXE notices the clean page
+ok 137 - 2D entry on an unhit run: ERASER.EXE notices the clean page
+  ---
+  duration_ms: 3.345623
+  type: 'test'
+  ...
+# Subtest: a rubbed-out line stays as a mark, and rolling over most of it restores it once
+ok 138 - a rubbed-out line stays as a mark, and rolling over most of it restores it once
+  ---
+  duration_ms: 1.312239
+  type: 'test'
+  ...
+# Subtest: rubbed-out marks fade away when left alone; a speck cannot be restored
+ok 139 - rubbed-out marks fade away when left alone; a speck cannot be restored
+  ---
+  duration_ms: 0.464677
+  type: 'test'
+  ...
+# Subtest: a sweep rubbed out frame by frame leaves one continuous mark; old marks give way
+ok 140 - a sweep rubbed out frame by frame leaves one continuous mark; old marks give way
+  ---
+  duration_ms: 1.797997
+  type: 'test'
+  ...
+# Subtest: the eraser's sweep hands what it rubs out to the page
+ok 141 - the eraser's sweep hands what it rubs out to the page
+  ---
+  duration_ms: 1.156623
+  type: 'test'
+  ...
+# Subtest: the boss that spares the last ink rubs the line into a mark instead
+ok 142 - the boss that spares the last ink rubs the line into a mark instead
+  ---
+  duration_ms: 0.740576
+  type: 'test'
+  ...
+# Subtest: faces drawn in quick succession chain: each adds completeness and climbs the scale
+ok 143 - faces drawn in quick succession chain: each adds completeness and climbs the scale
+  ---
+  duration_ms: 6.016197
+  type: 'test'
+  ...
+# Subtest: a chain breaks on a pause, on a hit, and never counts QA or assisted faces
+ok 144 - a chain breaks on a pause, on a hit, and never counts QA or assisted faces
+  ---
+  duration_ms: 2.614603
+  type: 'test'
+  ...
+# Subtest: ERASER.EXE: a held heart says it is stuck open; a charge that misses says so
+ok 145 - ERASER.EXE: a held heart says it is stuck open; a charge that misses says so
+  ---
+  duration_ms: 2.634924
+  type: 'test'
+  ...
+# Subtest: ERASER.EXE: a loop closed during the warning is buffered; one closed far too early is eager
+ok 146 - ERASER.EXE: a loop closed during the warning is buffered; one closed far too early is eager
+  ---
+  duration_ms: 1.079248
+  type: 'test'
+  ...
+# Subtest: every v1.6 ERASER.EXE line fits the window and gives no order
+ok 147 - every v1.6 ERASER.EXE line fits the window and gives no order
+  ---
+  duration_ms: 0.683156
+  type: 'test'
+  ...
+# Subtest: challenge stamps: four conditions, cleared runs only
+ok 148 - challenge stamps: four conditions, cleared runs only
+  ---
+  duration_ms: 0.637668
+  type: 'test'
+  ...
+# Subtest: the title codex holds 24 titles and remembers each one once
+ok 149 - the title codex holds 24 titles and remembers each one once
+  ---
+  duration_ms: 0.795611
+  type: 'test'
+  ...
+# Subtest: every string is there, and English
+ok 150 - every string is there, and English
+  ---
+  duration_ms: 1.622093
+  type: 'test'
+  ...
+# Subtest: one verb for the action: loop
+ok 151 - one verb for the action: loop
+  ---
+  duration_ms: 1.379479
+  type: 'test'
+  ...
+# Subtest: what is said on the canvas while moving fits in 34 characters
+ok 152 - what is said on the canvas while moving fits in 34 characters
+  ---
+  duration_ms: 0.196373
+  type: 'test'
+  ...
+# Subtest: only keys the game listens to are named, and it listens to no others
+ok 153 - only keys the game listens to are named, and it listens to no others
+  ---
+  duration_ms: 2.307962
+  type: 'test'
+  ...
+# Subtest: the renderer writes nothing of its own: every word comes from copy.js
+ok 154 - the renderer writes nothing of its own: every word comes from copy.js
+  ---
+  duration_ms: 2.035686
+  type: 'test'
+  ...
+# Subtest: every window and every UI object has its words
+ok 155 - every window and every UI object has its words
+  ---
+  duration_ms: 0.629667
+  type: 'test'
+  ...
+# Subtest: balance v2 block has every number the core reads
+ok 156 - balance v2 block has every number the core reads
+  ---
+  duration_ms: 1.303636
+  type: 'test'
+  ...
+# Subtest: a loop round an enemy cuts it out: score, combo, hitstop, rip gauge
+ok 157 - a loop round an enemy cuts it out: score, combo, hitstop, rip gauge
+  ---
+  duration_ms: 5.373234
+  type: 'test'
+  ...
+# Subtest: catching more at once stops longer, shakes harder and bursts the ink
+ok 158 - catching more at once stops longer, shakes harder and bursts the ink
+  ---
+  duration_ms: 2.381587
+  type: 'test'
+  ...
+# Subtest: an empty loop is not a cut and keeps no combo
+ok 159 - an empty loop is not a cut and keeps no combo
+  ---
+  duration_ms: 1.067777
+  type: 'test'
+  ...
+# Subtest: a bullet touching the trail cuts it; with the eraser tool it is erased instead
+ok 160 - a bullet touching the trail cuts it; with the eraser tool it is erased instead
+  ---
+  duration_ms: 1.692296
+  type: 'test'
+  ...
+# Subtest: swarmers hurt but do not cut the line
+ok 161 - swarmers hurt but do not cut the line
+  ---
+  duration_ms: 0.550189
+  type: 'test'
+  ...
+# Subtest: a hit costs one ink, drops the loop, gives invulnerability; no ink ends the run
+ok 162 - a hit costs one ink, drops the loop, gives invulnerability; no ink ends the run
+  ---
+  duration_ms: 0.501561
+  type: 'test'
+  ...
+# Subtest: a dash cuts small things it passes through and is not hurt by them
+ok 163 - a dash cuts small things it passes through and is not hurt by them
+  ---
+  duration_ms: 0.421476
+  type: 'test'
+  ...
+# Subtest: Space pressed during a hitstop still dashes afterwards
+ok 164 - Space pressed during a hitstop still dashes afterwards
+  ---
+  duration_ms: 0.557737
+  type: 'test'
+  ...
+# Subtest: a graze scores once per thing
+ok 165 - a graze scores once per thing
+  ---
+  duration_ms: 0.609966
+  type: 'test'
+  ...
+# Subtest: the rip gauge brings the way out; looping it tears into the next window
+ok 166 - the rip gauge brings the way out; looping it tears into the next window
+  ---
+  duration_ms: 1.607547
+  type: 'test'
+  ...
+# Subtest: TXT opens gently: a line to loop beside the player, and no caret before the first cut
+ok 167 - TXT opens gently: a line to loop beside the player, and no caret before the first cut
+  ---
+  duration_ms: 11.855836
+  type: 'test'
+  ...
+# Subtest: a window never walls the player: past the soft cap the exit comes anyway
+ok 168 - a window never walls the player: past the soft cap the exit comes anyway
+  ---
+  duration_ms: 0.211059
+  type: 'test'
+  ...
+# Subtest: PAINT tools: lock freezes, eye clears bullets
+ok 169 - PAINT tools: lock freezes, eye clears bullets
+  ---
+  duration_ms: 5.941905
+  type: 'test'
+  ...
+# Subtest: VIEWPORT: the Extrude button raises a pillar under the boss; enclosing the whole boss also hits
+ok 170 - VIEWPORT: the Extrude button raises a pillar under the boss; enclosing the whole boss also hits
+  ---
+  duration_ms: 8.824974
+  type: 'test'
+  ...
+# Subtest: half a boss in the loop does not count
+ok 171 - half a boss in the loop does not count
+  ---
+  duration_ms: 0.368079
+  type: 'test'
+  ...
+# Subtest: a god-mode bot finishes all three windows on five seeds (QA baseline, not human time)
+ok 172 - a god-mode bot finishes all three windows on five seeds (QA baseline, not human time)
+  ---
+  duration_ms: 937.979198
+  type: 'test'
+  ...
+# Subtest: same seed, same inputs, same run
+ok 173 - same seed, same inputs, same run
+  ---
+  duration_ms: 44.618576
+  type: 'test'
+  ...
+# Subtest: boss attacks announce themselves: a telegraph event, then the attack 0.9s later
+ok 174 - boss attacks announce themselves: a telegraph event, then the attack 0.9s later
+  ---
+  duration_ms: 4.595821
+  type: 'test'
+  ...
+# Subtest: an event keeps its own type and time whatever the payload holds
+ok 175 - an event keeps its own type and time whatever the payload holds
+  ---
+  duration_ms: 0.214939
+  type: 'test'
+  ...
+# Subtest: PAINT opens with swarms, a brush and two tools already on the canvas, all away from the player
+ok 176 - PAINT opens with swarms, a brush and two tools already on the canvas, all away from the player
+  ---
+  duration_ms: 1.776891
+  type: 'test'
+  ...
+# Subtest: VIEWPORT opens with EXTRUDE a short walk from the player, clear of where the boss comes in
+ok 177 - VIEWPORT opens with EXTRUDE a short walk from the player, clear of where the boss comes in
+  ---
+  duration_ms: 1.366557
+  type: 'test'
+  ...
+# Subtest: geometry helpers
+ok 178 - geometry helpers
+  ---
+  duration_ms: 2.580521
+  type: 'test'
+  ...
+# Subtest: captures: centre rule vs whole rule
+ok 179 - captures: centre rule vs whole rule
+  ---
+  duration_ms: 0.291157
+  type: 'test'
+  ...
+# Subtest: a square walked past its start closes by crossing
+ok 180 - a square walked past its start closes by crossing
+  ---
+  duration_ms: 2.573511
+  type: 'test'
+  ...
+# Subtest: coming back near the start snaps the loop shut
+ok 181 - coming back near the start snaps the loop shut
+  ---
+  duration_ms: 1.068325
+  type: 'test'
+  ...
+# Subtest: tiny loops are ignored and a straight line never closes
+ok 182 - tiny loops are ignored and a straight line never closes
+  ---
+  duration_ms: 5.757654
+  type: 'test'
+  ...
+# Subtest: old trail ages out, so a slow loop does not close
+ok 183 - old trail ages out, so a slow loop does not close
+  ---
+  duration_ms: 2.388581
+  type: 'test'
+  ...
+# Subtest: standing still does not age the first point
+ok 184 - standing still does not age the first point
+  ---
+  duration_ms: 0.654699
+  type: 'test'
+  ...
+# Subtest: cutBy removes everything older than the touched segment
+ok 185 - cutBy removes everything older than the touched segment
+  ---
+  duration_ms: 0.528215
+  type: 'test'
+  ...
+# Subtest: closable start only when the loop would count
+ok 186 - closable start only when the loop would count
+  ---
+  duration_ms: 0.804114
+  type: 'test'
+  ...
+# Subtest: graze band
+ok 187 - graze band
+  ---
+  duration_ms: 0.523182
+  type: 'test'
+  ...
+# Subtest: the 3D camera matches the board camera at every tilt, on the floor and above it
+ok 188 - the 3D camera matches the board camera at every tilt, on the floor and above it
+  ---
+  duration_ms: 8.654394
+  type: 'test'
+  ...
+# Subtest: a model is as big on screen as the board camera says a thing that size is
+ok 189 - a model is as big on screen as the board camera says a thing that size is
+  ---
+  duration_ms: 0.300862
+  type: 'test'
+  ...
+# Subtest: every model placement is for a real kind, and the boss keeps the code-drawn footprint
+ok 190 - every model placement is for a real kind, and the boss keeps the code-drawn footprint
+  ---
+  duration_ms: 0.367153
+  type: 'test'
+  ...
+# Subtest: a tile rendered round a model lands every pixel where the full-screen render would
+ok 191 - a tile rendered round a model lands every pixel where the full-screen render would
+  ---
+  duration_ms: 1.388935
+  type: 'test'
+  ...
+# Subtest: best score: kept when beaten, left alone when not
+ok 192 - best score: kept when beaten, left alone when not
+  ---
+  duration_ms: 1.872859
+  type: 'test'
+  ...
+# Subtest: best score: a run with QA help is never recorded
+ok 193 - best score: a run with QA help is never recorded
+  ---
+  duration_ms: 0.257109
+  type: 'test'
+  ...
+# Subtest: best score: blocked or broken storage never throws and the screen still has a number
+ok 194 - best score: blocked or broken storage never throws and the screen still has a number
+  ---
+  duration_ms: 0.191423
+  type: 'test'
+  ...
+# Subtest: stamps: earned by the run, and only by a cleared run
+ok 195 - stamps: earned by the run, and only by a cleared run
+  ---
+  duration_ms: 0.331385
+  type: 'test'
+  ...
+# Subtest: a cleared run: three window times that add up, no tip
+ok 196 - a cleared run: three window times that add up, no tip
+  ---
+  duration_ms: 337.516199
+  type: 'test'
+  ...
+# Subtest: a failed run: the window it ended in is marked and gets that window's tip
+ok 197 - a failed run: the window it ended in is marked and gets that window's tip
+  ---
+  duration_ms: 5.21901
+  type: 'test'
+  ...
+# Subtest: a run that fails in the second window keeps the first window's time
+ok 198 - a run that fails in the second window keeps the first window's time
+  ---
+  duration_ms: 0.307373
+  type: 'test'
+  ...
+# Subtest: sprite key: colour variant first, then the kind, else the code-drawn sprite
+ok 199 - sprite key: colour variant first, then the kind, else the code-drawn sprite
+  ---
+  duration_ms: 1.183045
+  type: 'test'
+  ...
+# Subtest: every listed sprite is a real kind (or a colour variant of one) and its file is in the repo
+ok 200 - every listed sprite is a real kind (or a colour variant of one) and its file is in the repo
+  ---
+  duration_ms: 1.692937
+  type: 'test'
+  ...
+# Subtest: paint and crumb crossing a wall before same-tick arena culling still damage wall
+ok 201 - paint and crumb crossing a wall before same-tick arena culling still damage wall
+  ---
+  duration_ms: 1.983165
+  type: 'test'
+  ...
+# Subtest: both axes preserve hinge, leaf size and rise at 0/45/90 degrees
+ok 202 - both axes preserve hinge, leaf size and rise at 0/45/90 degrees
+  ---
+  duration_ms: 2.117928
+  type: 'test'
+  ...
+# Subtest: fold leaf preview points inward at edges and preserves finite vertices
+ok 203 - fold leaf preview points inward at edges and preserves finite vertices
+  ---
+  duration_ms: 1.542049
+  type: 'test'
+  ...
+# Subtest: fold progress deterministic, one reinforcement, no heal or lifetime reset
+ok 204 - fold progress deterministic, one reinforcement, no heal or lifetime reset
+  ---
+  duration_ms: 0.383718
+  type: 'test'
+  ...
+# Subtest: PAINT cannot fold, expiring walls cannot start, destroyed walls cannot revive
+ok 205 - PAINT cannot fold, expiring walls cannot start, destroyed walls cannot revive
+  ---
+  duration_ms: 0.295689
+  type: 'test'
+  ...
+# Subtest: M2 fix: a shot hits nearest wall even when farther wall was created first
+ok 206 - M2 fix: a shot hits nearest wall even when farther wall was created first
+  ---
+  duration_ms: 0.139282
+  type: 'test'
+  ...
+# Subtest: VIEWPORT loop invokes one FOLD without score, combo, rip or ink farming
+ok 207 - VIEWPORT loop invokes one FOLD without score, combo, rip or ink farming
+  ---
+  duration_ms: 1.651464
+  type: 'test'
+  ...
+# Subtest: stale tools removed when wall expires; reset clears all fold state
+ok 208 - stale tools removed when wall expires; reset clears all fold state
+  ---
+  duration_ms: 0.393489
+  type: 'test'
+  ...
+# Subtest: folded ground strip still blocks exactly eight shots if undamaged
+ok 209 - folded ground strip still blocks exactly eight shots if undamaged
+  ---
+  duration_ms: 0.270971
+  type: 'test'
+  ...
+# Subtest: slot requires three matching pieces; never overwrites or double consumes
+ok 210 - slot requires three matching pieces; never overwrites or double consumes
+  ---
+  duration_ms: 2.401381
+  type: 'test'
+  ...
+# Subtest: paste clamps wall to arena and consumes only on success
+ok 211 - paste clamps wall to arena and consumes only on success
+  ---
+  duration_ms: 0.37262
+  type: 'test'
+  ...
+# Subtest: swept shot blocks, misses outside and stationary shots handled
+ok 212 - swept shot blocks, misses outside and stationary shots handled
+  ---
+  duration_ms: 0.183569
+  type: 'test'
+  ...
+# Subtest: durability, cooldown, cap, expiry
+ok 213 - durability, cooldown, cap, expiry
+  ---
+  duration_ms: 0.444066
+  type: 'test'
+  ...
+# Subtest: direct loop collects and spawns PASTE; placement does not score or TEAR
+ok 214 - direct loop collects and spawns PASTE; placement does not score or TEAR
+  ---
+  duration_ms: 1.597979
+  type: 'test'
+  ...
+# Subtest: blast or dash cannot fill clipboard and only matching window material qualifies
+ok 215 - blast or dash cannot fill clipboard and only matching window material qualifies
+  ---
+  duration_ms: 0.517797
+  type: 'test'
+  ...
+# Subtest: wall stops bullet before contacts, with no score or rip; other shots untouched
+ok 216 - wall stops bullet before contacts, with no score or rip; other shots untouched
+  ---
+  duration_ms: 0.363209
+  type: 'test'
+  ...
+# Subtest: feature off leaves default debug state; reset and window transition clear state
+ok 217 - feature off leaves default debug state; reset and window transition clear state
+  ---
+  duration_ms: 0.48264
+  type: 'test'
+  ...
+# Subtest: same seed and same inputs produce identical opt-in state
+ok 218 - same seed and same inputs produce identical opt-in state
+  ---
+  duration_ms: 6.899755
+  type: 'test'
+  ...
+# Subtest: preset faces are convex and either winding is valid
+ok 219 - preset faces are convex and either winding is valid
+  ---
+  duration_ms: 1.040985
+  type: 'test'
+  ...
+# Subtest: rejects concave, crossing, duplicate and nonfinite faces
+ok 220 - rejects concave, crossing, duplicate and nonfinite faces
+  ---
+  duration_ms: 1.066561
+  type: 'test'
+  ...
+# Subtest: axis splits all presets with area conserved in either direction
+ok 221 - axis splits all presets with area conserved in either direction
+  ---
+  duration_ms: 1.175847
+  type: 'test'
+  ...
+# Subtest: short, tangent, edge, tiny sliver and incomplete strokes rejected
+ok 222 - short, tangent, edge, tiny sliver and incomplete strokes rejected
+  ---
+  duration_ms: 1.00688
+  type: 'test'
+  ...
+# Subtest: both fold sides preserve every edge length and hinge at 0 to 180 degrees
+ok 223 - both fold sides preserve every edge length and hinge at 0 to 180 degrees
+  ---
+  duration_ms: 0.825406
+  type: 'test'
+  ...
+# Subtest: 180 degree fold reflects the moving face, invalid angles reject
+ok 224 - 180 degree fold reflects the moving face, invalid angles reject
+  ---
+  duration_ms: 0.201781
+  type: 'test'
+  ...
+# Subtest: seeded crease sweep conserves area and geometry without modifying source
+ok 225 - seeded crease sweep conserves area and geometry without modifying source
+  ---
+  duration_ms: 6.274996
+  type: 'test'
+  ...
+# Subtest: extreme coordinates, nonfinite axes, and faces over the vertex cap reject
+ok 226 - extreme coordinates, nonfinite axes, and faces over the vertex cap reject
+  ---
+  duration_ms: 0.218384
+  type: 'test'
+  ...
+# Subtest: 32 vertex face, offset crease, reverse axis and stable preview fit at all angles
+ok 227 - 32 vertex face, offset crease, reverse axis and stable preview fit at all angles
+  ---
+  duration_ms: 23.986835
+  type: 'test'
+  ...
+# Subtest: translation of small valid face does not lose area through cancellation
+ok 228 - translation of small valid face does not lose area through cancellation
+  ---
+  duration_ms: 0.561842
+  type: 'test'
+  ...
+# Subtest: rub deletes only overlapping structures, irrespective of reinforcement
+ok 229 - rub deletes only overlapping structures, irrespective of reinforcement
+  ---
+  duration_ms: 1.328371
+  type: 'test'
+  ...
+# Subtest: rub rounded corner does not erase on bounding-box false positive
+ok 230 - rub rounded corner does not erase on bounding-box false positive
+  ---
+  duration_ms: 0.238016
+  type: 'test'
+  ...
+# Subtest: rub active ticks erase once and stale fold tool is removed
+ok 231 - rub active ticks erase once and stale fold tool is removed
+  ---
+  duration_ms: 1.18474
+  type: 'test'
+  ...
+# Subtest: fold + extrude consumes one nearest completed wall and delivers two damage
+ok 232 - fold + extrude consumes one nearest completed wall and delivers two damage
+  ---
+  duration_ms: 1.181277
+  type: 'test'
+  ...
+# Subtest: unfolded or in-progress wall never pays for extrude; ordinary hit remains one
+ok 233 - unfolded or in-progress wall never pays for extrude; ordinary hit remains one
+  ---
+  duration_ms: 0.245723
+  type: 'test'
+  ...
+# Subtest: no live boss means no wall consumption; combo obeys boss immunity and caps HP
+ok 234 - no live boss means no wall consumption; combo obeys boss immunity and caps HP
+  ---
+  duration_ms: 0.423685
+  type: 'test'
+  ...
+# Subtest: flag off keeps original extrude and no edit state
+ok 235 - flag off keeps original extrude and no edit state
+  ---
+  duration_ms: 0.256012
+  type: 'test'
+  ...
+# Subtest: selected cooldown is 2.5 seconds; life and distance preserved
+ok 236 - selected cooldown is 2.5 seconds; life and distance preserved
+  ---
+  duration_ms: 1.474899
+  type: 'test'
+  ...
+# Subtest: clipboard distinguishes window, ready, cooldown and wall cap without mutation
+ok 237 - clipboard distinguishes window, ready, cooldown and wall cap without mutation
+  ---
+  duration_ms: 3.607893
+  type: 'test'
+  ...
+# Subtest: combo guidance needs live boss and completed surviving folded wall
+ok 238 - combo guidance needs live boss and completed surviving folded wall
+  ---
+  duration_ms: 0.489297
+  type: 'test'
+  ...
+1..238
+# tests 238
+# suites 0
+# pass 238
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1805.394614

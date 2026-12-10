@@ -1,0 +1,237 @@
+{
+ "checks": 46,
+ "passed": 46,
+ "failed": [],
+ "all": [
+  {
+   "name": "P1 fast bullets never pass through a wall (up to 60000 px/s)",
+   "ok": true,
+   "detail": "40000 shots, missed 0"
+  },
+  {
+   "name": "P1 extra hits are corner-only, within 0.42 radius",
+   "ok": true,
+   "detail": "false hits 125/40000, worst overshoot 0.413 radius"
+  },
+  {
+   "name": "P1 a shot crossing two walls hits the first on its way, not the oldest",
+   "ok": true,
+   "detail": "hit wall 2"
+  },
+  {
+   "name": "P1 a wall at 1 HP is removed by the hit and cannot block again",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P3 fewer than MIN_PIECES is not material",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P3 the wrong kind for the window is not material",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P3 material is taken once; a second catch does not replace or stack it",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P3 the fragment is frozen",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P4 non-finite position: no wall and the material is kept",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P4 a wall asked for outside the arena is placed fully inside it",
+   "ok": true,
+   "detail": "{\"id\":1,\"kind\":\"pixel\",\"x\":47,\"y\":618,\"w\":14,\"h\":124,\"life\":8,\"hp\":5}"
+  },
+  {
+   "name": "P4 pasting uses the material up and starts the cooldown",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P4 no paste during the cooldown, and the material survives the attempt",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P4 cooldown ends on time",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P4 wall cap 2 holds",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P4 wall ids are unique",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P4 the wall stands across the way the player faces",
+   "ok": true,
+   "detail": "124x14 / 14x124"
+  },
+  {
+   "name": "P5 an untouched wall expires at WALL_LIFE_S",
+   "ok": true,
+   "detail": "8.000 s"
+  },
+  {
+   "name": "P5 only cube walls fold",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P5 a second fold of the same wall is refused",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P5 the fold takes FOLD_S and ends at FOLD_ANGLE_DEG",
+   "ok": true,
+   "detail": "0.350 s, 90 deg"
+  },
+  {
+   "name": "P5 reinforcement adds the bonus once, without healing earlier damage",
+   "ok": true,
+   "detail": "hp 7"
+  },
+  {
+   "name": "P5 the bonus is not added again on later ticks",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P5 folding does not refresh the wall's life",
+   "ok": true,
+   "detail": "life went down by 1.350 s"
+  },
+  {
+   "name": "P5 a wall with FOLD_S or less left cannot start a fold",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P5 a wall destroyed mid-fold is removed and never reinforced",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 an unfolded wall is not a combo wall",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 a wall still folding is not a combo wall",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 a folded wall is consumed once; the second attempt gets nothing",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P9 the rub band erases exactly the walls it overlaps",
+   "ok": true,
+   "detail": "19937 bands, 0 wrong"
+  },
+  {
+   "name": "G1 looping 4 pixels in PAINT gives material and a PASTE tool",
+   "ok": true,
+   "detail": "window,start,scrap,score,cut,blast,clipboard"
+  },
+  {
+   "name": "G2 looping the PASTE tool places a wall",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "G2 ...and adds no score, tear, combo, capture or empty-loop count",
+   "ok": true,
+   "detail": "{\"score\":770,\"rip\":4,\"combo\":1,\"captures\":4,\"weapons\":0,\"empty\":0,\"biggest\":4} -> {\"score\":770,\"rip\":4,\"combo\":1,\"captures\":4,\"weapons\":0,\"empty\":0,\"biggest\":4}"
+  },
+  {
+   "name": "G2 no score event came from the tool",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "G3 tearing into the next window clears walls, material and cooldown",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "G3 restart clears walls and material",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "G4 flag off: no edit object, no paste or fold tools can exist",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "V1 a cube wall in VIEWPORT gets a FOLD tool on it",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "V1 the fold completes, reinforces, and its tool is gone",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "V2 EXTRUDE with a folded wall uses the wall up at once",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "V2 a second EXTRUDE has no wall to use: a plain pillar",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "V2 the combo pillar takes 2 HP and the plain one in the same second is absorbed by hit-invulnerability",
+   "ok": true,
+   "detail": "boss 5 -> 3"
+  },
+  {
+   "name": "V3 (design note) a combo fired while the boss is hit-invulnerable is spent for nothing",
+   "ok": true,
+   "detail": "wall used, boss 5 -> 5"
+  },
+  {
+   "name": "V4 a 2-damage combo on a 1-HP boss ends the run at exactly 0 HP, one hit counted",
+   "ok": true,
+   "detail": "score +1000"
+  },
+  {
+   "name": "V5 EXTRUDE before the boss is in: no pillar, and the folded wall is kept",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "V6 the Eraser's rub removes a wall it crosses and says so",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "V7 a crumb moving 100 px in one tick across a 14 px wall is stopped",
+   "ok": true,
+   "detail": "crumb at 660"
+  }
+ ]
+}
