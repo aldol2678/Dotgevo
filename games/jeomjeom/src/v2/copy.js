@@ -80,6 +80,7 @@ export const COPY = {
       new3d: 'loop it: tears this window open',
       extrude: 'loop it: a pillar hits the Eraser',
       gizmo: 'loop it: holds the Eraser still',
+      paste: 'loop it: place a wall',
     },
   },
 
@@ -101,6 +102,7 @@ export const COPY = {
     layer_lock: 'LOCK',
     extrude: 'EXTRUDE',
     gizmo: 'XYZ LOCK',
+    paste: 'PASTE',
   },
 
   // Lettering on the code-drawn icons (used where no pixel sprite is listed).
@@ -112,6 +114,9 @@ export const COPY = {
     extrude: '⇑ Extrude',
     bossBand: 'ERASE',
     bossStunned: 'LOCKED',
+    paste: 'PASTE',
+    clipboardReady: 'CLIPBOARD FULL',
+    clipboardEmpty: 'CUT 3 PIXELS OR CUBES',
   },
 
   rip: (w) => `${w.dimension} · ${w.hint}`,
