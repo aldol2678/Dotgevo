@@ -42,6 +42,29 @@ export function lineageEpithet(legacy, { unerased = false } = {}) {
   return `${unerased ? 'Unerased ' : ''}${grip} ${form}`;
 }
 
+/** Every title a clear can earn, in codex order: the twelve plain ones, then their Unerased forms. */
+export function allEpithets() {
+  const plain = [];
+  for (const grip of Object.values(EPITHET_GRIP)) {
+    for (const form of Object.values(EPITHET_FORM)) plain.push(`${grip} ${form}`);
+  }
+  return [...plain, ...plain.map(title => `Unerased ${title}`)];
+}
+
+/** Challenge stamps a cleared run can carry on its artwork (v1.6). `rule` is the one-line condition. */
+export const CHALLENGE_STAMPS = [
+  { id: 'one_stroke', name: 'ONE STROKE', rule: 'Close 3 faces in one chain.' },
+  { id: 'clean_sheet', name: 'CLEAN SHEET', rule: 'The eraser never takes a line.' },
+  { id: 'monochrome', name: 'MONOCHROME', rule: 'Paint 3 or more faces in one colour.' },
+  { id: 'speed_fold', name: 'SPEED FOLD', rule: 'Call the eraser before 2:30.' },
+];
+
+export const CODEX_COPY = {
+  summary: (have, of) => `Titles ${have} / ${of}`,
+  locked: '???? ????',
+  fresh: 'NEW',
+};
+
 /** The three names of a lineage title, each with the dimension that decided it. */
 export function lineageSteps(lineageTitle) {
   const names = String(lineageTitle || '').split(' → ');
@@ -71,6 +94,14 @@ export const ERASER_EXE = {
     rub: 'Rubbing out a step.',
     crumbs3d: 'Dropping crumbs.',
     closed: 'Closed. Nothing was lost.',
+    // v1.6: it reacts to what the player does. None of these gives an order.
+    clean: 'No mistakes found. Yet.',
+    eager: 'Too eager. Heart relocated.',
+    buffered: 'Loop buffered. Heart pending…',
+    stuck: 'Low battery. Heart stuck open.',
+    dodged: 'Target not found.',
+    restored: 'Undo detected. Line restored.',
+    chain: 'Too many edits per second.',
   },
 };
 

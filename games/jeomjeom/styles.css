@@ -1275,9 +1275,46 @@ html, body {
   font-weight: 800;
   color: var(--ui-muted);
 }
+/* v1.6: challenge stamps under the title, pressed with it, and the codex of titles earned so far. */
+#result-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  opacity: 0;
+  transform: scale(1.12);
+}
+#result-stamps[hidden] { display: none; }
+#result-stamps.stamped { opacity: 1; transform: none; transition: opacity .25s ease-out .1s, transform .25s ease-out .1s; }
+.stamp-chip {
+  padding: 2px 7px;
+  border: 2px solid var(--ui-red);
+  color: var(--ui-red);
+  font: 800 10px/1.3 var(--mono, ui-monospace, monospace);
+  letter-spacing: .08em;
+  transform: rotate(-2deg);
+}
+#title-codex { max-width: 100%; font: 400 12px/1.4 var(--sans); }
+#title-codex summary { cursor: pointer; text-align: center; }
+#title-codex[hidden] { display: none; }
+#title-codex-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 3px 10px;
+  max-height: 7rem;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font: 600 11px/1.4 var(--mono, ui-monospace, monospace);
+}
+#title-codex-list .locked { color: var(--ui-muted); opacity: .6; }
+#title-codex-list .fresh { color: var(--ui-red); font-weight: 800; }
+#title-codex-list .fresh::after { content: ' ' attr(data-fresh); font-size: .8em; }
 @media (prefers-reduced-motion: reduce) {
   #result-unlock.fresh { animation: none; }
   #result-title.stamped { transition: none; }
+  #result-stamps.stamped { transition: none; }
 }
 @media (max-width: 420px) {
   #timelapse-steps { font-size: 8px; gap: 2px; left: 6px; bottom: 6px; }

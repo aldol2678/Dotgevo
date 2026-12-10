@@ -130,6 +130,7 @@ export class Eraser {
     this._setTurn('attack');
     this.caught = false;
     this.volleyed = false;
+    this.connected = false;
     this.pattern = PATTERNS[this.attacks % PATTERNS.length];
     this.attacks += 1;
     stage.game.eraserExe?.say(this.pattern);
@@ -158,6 +159,8 @@ export class Eraser {
       if (distanceToSegment(p.x, p.y, previous, this.body) < SWEEP_REACH) cut = i;
     }
     if (cut >= 0) {
+      // What it rubs out stays on the page as a faint mark the player can restore.
+      stage.rubOut?.(stage.trail.slice(0, cut + 1));
       stage.trail.splice(0, cut + 1);
       if (!stage.trail.length) stage.trail.push({ x: stage.x, y: stage.y, age: 0 });
       stage.trailLen = 0;
@@ -187,7 +190,7 @@ export class Eraser {
       }
       this._moveBody((t - r.CHARGE_WARN_S) / r.CHARGE_S);
       if (distanceToSegment(stage.x, stage.y, previous, this.body) <= stage.b.P2_EYE_R + CHARGE_REACH) {
-        stage._damageEye(true);
+        if (stage._damageEye(true)) this.connected = true;
       }
     } else if (!this.volleyed && t >= r.CRUMB_WARN_S) {
       this.volleyed = true;
@@ -198,7 +201,11 @@ export class Eraser {
           speed: r.CRUMB_SPEED, homingBelow: r.CRUMB_LIFE_S - 0.4 });
       }
     }
-    if (t >= this._attackSeconds(this.pattern)) this._setTurn('telegraph');
+    if (t >= this._attackSeconds(this.pattern)) {
+      // A charge that found no one is reported before the heart starts to glow.
+      if (this.pattern === 'charge' && !this.connected) stage.game.eraserExe?.say('dodged');
+      this._setTurn('telegraph');
+    }
   }
 
   /** The player's turn starts with a clean page: crumbs still in the air drop where they are. */
@@ -221,7 +228,8 @@ export class Eraser {
         this._setTurn('open');
         this._settleCrumbs(stage);
         stage.game.audio.playToast?.();
-        stage.game.eraserExe?.say('heart');
+        // A heart that will stay open is said differently; both lines agree with the bottom hint.
+        stage.game.eraserExe?.say(this.held ? 'stuck' : 'heart');
       }
     } else if (this.turn === 'open') {
       if (!this.held && this.turnAge >= this.window) {

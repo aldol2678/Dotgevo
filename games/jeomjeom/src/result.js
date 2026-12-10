@@ -2,8 +2,9 @@ import { AUGMENT } from './augments.js';
 import { PALETTE, getElementHex, formatTime, mulberry32 } from './rng.js';
 
 import { readResultLegacy, drawPurifiedStamp, terrainFaces } from './legacy.js';
-import { STAGE_COPY, TIMELAPSE_STEPS, lineageEpithet, lineageSteps } from './copy.js';
-import { recordStageClear } from './progress.js';
+import { CHALLENGE_STAMPS, CODEX_COPY, STAGE_COPY, TIMELAPSE_STEPS, allEpithets, lineageEpithet, lineageSteps } from './copy.js';
+import { readTitles, recordStageClear, recordTitle } from './progress.js';
+import { stampName } from './stamps.js';
 
 const STORAGE_BEST_KEY = 'jeomjeom_best_v110';
 const STORAGE_RECENT_KEY = 'jeomjeom_recent_v110';
@@ -292,6 +293,26 @@ export function renderArtworkCanvas(game, targetCanvas, reveal = FULL) {
     ctx.restore();
   }
 
+  // Challenge stamps: small red seals stacked in the top-right corner, pressed with the signature.
+  (game.stamps || []).forEach((id, index) => {
+    const name = stampName(id);
+    if (!name) return;
+    ctx.save();
+    ctx.globalAlpha = reveal.sign * 0.9;
+    ctx.translate(w - 30 * sx, (36 + 30 * index) * sy);
+    ctx.rotate(-0.06);
+    ctx.font = `800 ${Math.max(9, Math.round(12 * sx))}px ui-monospace, monospace`;
+    const tw = ctx.measureText(name).width + 14 * sx;
+    ctx.strokeStyle = PALETTE.vermilion;
+    ctx.fillStyle = PALETTE.vermilion;
+    ctx.lineWidth = Math.max(1, 2 * sx);
+    ctx.strokeRect(-tw, -10 * sy, tw, 20 * sy);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, -7 * sx, 0.5 * sy);
+    ctx.restore();
+  });
+
   // Collected seals live on the margin, clear of the drawing and signature.
   const selected = game.selectedAugments || [];
   selected.forEach((id, index) => {
@@ -336,6 +357,7 @@ export function endTimelapse() {
   document.getElementById('timelapse-canvas')?.setAttribute('hidden', '');
   document.getElementById('timelapse-steps')?.setAttribute('hidden', '');
   document.getElementById('result-title')?.classList.add('stamped');
+  document.getElementById('result-stamps')?.classList.add('stamped');
   lapse = null;
 }
 
@@ -365,6 +387,7 @@ function playTimelapse(game) {
     return item;
   }));
   document.getElementById('result-title')?.classList.remove('stamped');
+  document.getElementById('result-stamps')?.classList.remove('stamped');
   wrap.onclick = () => { if (lapse === mine) endTimelapse(); };
 
   const frame = () => {
@@ -414,6 +437,22 @@ function showClearHonours(game, won, legacy) {
   }
   lineage.hidden = !legacy;
 
+  const stamps = document.getElementById('result-stamps');
+  if (stamps) {
+    const earned = cleared ? game.stamps || [] : [];
+    stamps.replaceChildren(...earned.map((id) => {
+      const stamp = CHALLENGE_STAMPS.find(s => s.id === id);
+      const chip = document.createElement('span');
+      chip.className = 'stamp-chip';
+      chip.textContent = stamp.name;
+      chip.title = stamp.rule;
+      return chip;
+    }));
+    stamps.hidden = !earned.length;
+  }
+
+  showTitleCodex(cleared ? epithet : '');
+
   const unlock = document.getElementById('result-unlock');
   if (unlock) {
     unlock.hidden = !cleared;
@@ -426,6 +465,28 @@ function showClearHonours(game, won, legacy) {
     }
   }
   return cleared;
+}
+
+/** The codex of titles earned in this browser. `earned` is this run's title, recorded first. */
+function showTitleCodex(earned) {
+  const codex = document.getElementById('title-codex');
+  if (!codex) return;
+  const known = allEpithets();
+  const { titles, fresh } = earned ? recordTitle(earned, known) : { titles: readTitles(known), fresh: false };
+  document.getElementById('title-codex-count').textContent = CODEX_COPY.summary(titles.length, known.length);
+  document.getElementById('title-codex-list').replaceChildren(...known.map((title) => {
+    const item = document.createElement('li');
+    const have = titles.includes(title);
+    item.className = have ? 'have' : 'locked';
+    item.textContent = have ? title : CODEX_COPY.locked;
+    if (have && fresh && title === earned) {
+      item.classList.add('fresh');
+      item.dataset.fresh = CODEX_COPY.fresh;
+    }
+    return item;
+  }));
+  codex.hidden = titles.length === 0;
+  codex.open = false;
 }
 
 export function showResultScreen(game, won) {

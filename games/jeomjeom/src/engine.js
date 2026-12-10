@@ -16,6 +16,7 @@ import { Stage0D } from './stage0d.js';
 import { makeFaceHistory, readLegacy, recordFace } from './legacy.js';
 import { OPENING_SECONDS, CRUMPLE_SECONDS, drawOpening, drawFirstLine, drawFirstTriangle, drawCrumple } from './paper-motion.js';
 import { EraserExe } from './eraser-exe.js';
+import { earnedStamps } from './stamps.js';
 
 const COLOR_NAME = { ink: 'Ink', vermilion: 'Vermilion', cobalt: 'Cobalt', ochre: 'Ochre' };
 
@@ -180,6 +181,14 @@ export class GameEngine {
     this.ink = this.balance.common.INK_MAX;
     this.invulnTimer = 0;
     this.hitCount = 0;
+
+    // v1.6 run counters: the face chain, what the eraser rubbed out and what came back, how the
+    // boss was called, and the challenge stamps the finished run earned.
+    this.faceChainMax = 0;
+    this.linesErased = 0;
+    this.residuesRestored = 0;
+    this.bossEnteredBy = null;
+    this.stamps = [];
 
     // Inherited resources (§3.9)
     this.dropsByColor = { ink: 0, vermilion: 0, cobalt: 0, ochre: 0 };
@@ -963,9 +972,12 @@ export class GameEngine {
     this.score += bonusSum;
     this.scoreBreakdown.bonuses += bonusSum;
 
+    this.stamps = earnedStamps(this, { cleared: won && this.reachedDimension === '3D' });
+    if (this.stamps.length) this.track('stamps', { stamps: [...this.stamps] });
+
     // A lost run can be retried almost at once; a cleared one keeps its lock so the honours are not skipped by accident.
     const common = this.balance.common;
-    const lockS = won ? common.RESTART_DELAY_S : common.RESTART_DELAY_FAIL_S ?? common.RESTART_DELAY_S;
+    const lockS = won ? common.RESTART_DELAY_S : (common.RESTART_DELAY_FAIL_S ?? common.RESTART_DELAY_S);
     this.restartReadyAt = performance.now() + lockS * 1000;
     this.restartButtonTimeout = setTimeout(() => this.updateRestartButton(), lockS * 1000);
     if (this.stageFactories.showResult) {
@@ -1276,6 +1288,10 @@ export class GameEngine {
         },
         glLost: this.glLost,
         eraserExe: this.eraserExe.state(),
+        honours: {
+          faceChainMax: this.faceChainMax, linesErased: this.linesErased,
+          residuesRestored: this.residuesRestored, bossEnteredBy: this.bossEnteredBy, stamps: [...this.stamps],
+        },
         crumple: this.crumple ? { x: Math.round(this.crumple.x), y: Math.round(this.crumple.y) } : null,
         timeMs: Math.round(this.timeMs),
         time0dEndMs: this.time0dEndMs ? Math.round(this.time0dEndMs) : null,
