@@ -10,7 +10,8 @@ the canvas and everything inside is cut out at once. This note is the engineerin
   end to end; then `index.html` switches to v2 (target 12-14).
 - QA URL flags: `?seed=N`, `?window=0|1|2` (start in TXT/PAINT/VIEWPORT), `?god=1` (no ink loss), `?bot=1`
   (lasso bot plays), `?speed=1..8` (simulation N× real time).
-- `window.__dotgevoV2`: `getDebugState()`, `bot(on)`, `god(on)`, `setWindow(i)`, `speed(n)`, `sprites()`, `restart()`, `log`.
+- `window.__dotgevoV2`: `getDebugState()`, `bot(on)`, `god(on)`, `setWindow(i)`, `speed(n)`, `restart()`, `log`, `best()`;
+  what loaded: `sprites()` / `spritesReady`, `bg()` / `bgReady`, `models()` / `modelsReady`.
 
 ## Files (`games/jeomjeom/src/v2/`)
 
@@ -22,6 +23,8 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 | `bot.js` | Lasso bot for tests and QA | no |
 | `copy.js` | Every word on screen (`COPY`) and the keys it may name (`KEYS`). `render.js` and `windows.js` write no text of their own | no |
 | `summary.js` | What the result screen says about a run: best score (storage passed in), stamps, time per window, which tip | no |
+| `bg.js` | Window background photos (`assets/v2/bg/<window>.jpg`, listed in `index.json`); a missing one leaves the solid page colour | loader only |
+| `models.js` | GLB models by kind (`assets/v2/models/<kind>.glb`, listed in `index.json`); three.js and its loaders are imported only when the list is not empty. Loaded, not drawn yet | loader only |
 | `camera.js` | VIEWPORT camera: board point → screen. Tilt 0 = flat (identity) | no |
 | `sprites.js` | Pixel sprites by kind (`assets/v2/sprites/<key>.png`, listed in `index.json`); `spriteKey` picks a colour variant first | loader only |
 | `render.js` | Canvas2D: window chrome, entities (`SPRITES`, keyed by kind so pixel art can replace them), fx, HUD | yes |
@@ -33,7 +36,8 @@ All numbers live in `balance.json` → `v2`. The design is `docs/gdd/gdd-v2.0.md
 
 - **Everything runs on a flat board.** The VIEWPORT window tilts the camera only; capture, cut and hit rules
   are the same 2D code in every window. A three.js layer (Meshy boss/gizmo GLBs) can be added on top later
-  with the same camera; `vendor/three` still needs `GLTFLoader` for that.
+  with the same camera; `GLTFLoader` + `DRACOLoader` are vendored under `vendor/three/0.187.0/examples/jsm/`
+  and `src/v2/models.js` loads the GLBs listed in `assets/v2/models/index.json` (boss, gizmo). Drawing them is the next step.
 - **Rules filled in where the GDD v2.0 post was silent** (proposals; the GDD owner can change them):
   - Hurt: an enemy body or bullet touching the player dot costs 1 ink (3 total; 0 ends the run) and drops the
     loop being drawn. Touching the *line* does not hurt: bullets, carets, the boss and its rub cut the line

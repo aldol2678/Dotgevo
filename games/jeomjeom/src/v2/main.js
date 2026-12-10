@@ -26,6 +26,8 @@ async function boot() {
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const renderer = new Renderer(canvas, game, { reducedMotion: reduced });
   const spritesReady = renderer.sprites.load();
+  const bgReady = renderer.bg.load();
+  const modelsReady = renderer.models.load();
   const audio = new AudioSystem();
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
   let paused = false;
@@ -91,9 +93,9 @@ async function boot() {
         case 'dash': audio.playDash(); break;
         case 'dashKill': audio.playLunge(); break;
         case 'weapon': audio.playMagnet(); break;
-        case 'blast': audio.playFaceClose(true, 12); break;
+        case 'blast': audio.playBlast(); break;
         case 'exitSpawn': audio.playToast(); break;
-        case 'ripStart': audio.playEvolve('G4'); break;
+        case 'ripStart': audio.playTear(); break;
         case 'window': if (NARRATION_ON_ENTER[e.name]) audio.playNarration(NARRATION_ON_ENTER[e.name]); break;
         case 'bossIn': audio.playVoiceWave(); break;
         case 'telegraph': audio.playShot('vermilion'); break;
@@ -125,6 +127,10 @@ async function boot() {
     sprites: () => renderer.sprites.keys(), // pixel sprites in use; every other kind is code-drawn
     spritesReady,
     best: () => ({ best, newBest, assisted }),
+    bg: () => renderer.bg.keys(), // window background photos in use; the rest is the solid page colour
+    bgReady,
+    models: () => renderer.models.keys(), // GLB models in use; every other kind is code-drawn
+    modelsReady,
     log: [],
   };
 

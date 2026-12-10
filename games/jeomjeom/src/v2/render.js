@@ -9,6 +9,8 @@ import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
 import { COPY } from './copy.js';
 import { stampsFor, tipWindow, windowTimes } from './summary.js';
+import { BgSet } from './bg.js';
+import { ModelSet } from './models.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -41,6 +43,8 @@ export class Renderer {
     this.particles = new ParticlePool(400);
     this.cam = new BoardCamera(game.arena);
     this.sprites = new SpriteSet(); // pixel art by kind; empty until main.js loads the list
+    this.bg = new BgSet(); // window background photos; empty until main.js loads the list
+    this.models = new ModelSet(); // GLB models by kind; empty until main.js loads the list
     this.flashes = []; // cut loops filling with ink
     this.banners = []; // big centre words (CUT ×5, SCROLL, …)
     this.ring = []; // telegraph rings etc.
@@ -253,8 +257,12 @@ export class Renderer {
 
   _page(ctx) {
     const g = this.g, a = g.arena, th = THEME[g.windowName];
-    ctx.fillStyle = th.page;
-    ctx.fillRect(a.x, a.y, a.w, a.h);
+    const bg = this.bg.get(g.windowName);
+    if (bg) ctx.drawImage(bg, a.x, a.y, a.w, a.h); // photo first, code overlays on top
+    else {
+      ctx.fillStyle = th.page; // bg not loaded (or missing): solid colour, game never stalls
+      ctx.fillRect(a.x, a.y, a.w, a.h);
+    }
     if (g.windowName === 'txt') {
       ctx.fillStyle = 'rgba(42,93,176,0.06)';
       ctx.fillRect(a.x, a.y, 44, a.h);

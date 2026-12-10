@@ -143,6 +143,36 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_listed_assets_load_and_the_game_runs_without_them(self):
+        page, errors = self.open("?seed=3&window=2&god=1")
+        page.evaluate("window.__dotgevoV2.bgReady")
+        page.evaluate("window.__dotgevoV2.modelsReady")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.bg()"), ["paint", "txt", "viewport"])
+        self.assertEqual(page.evaluate("window.__dotgevoV2.models()"), ["boss", "gizmo"])
+        self.assertEqual(errors, [])
+        page.close()
+
+        # Every background and model request fails: solid page colours and code-drawn art, and the run still plays.
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("**/assets/v2/bg/*.jpg", lambda route: route.abort())
+        page.route("**/assets/v2/models/*.glb", lambda route: route.abort())
+        page.goto(self.url + "?seed=3&window=2&god=1")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.evaluate("window.__dotgevoV2.bgReady")
+        page.evaluate("window.__dotgevoV2.modelsReady")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.bg()"), [])
+        self.assertEqual(page.evaluate("window.__dotgevoV2.models()"), [])
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function(f"{STATE}?.windowTime > 1.5")
+        s = page.evaluate(STATE)
+        self.assertEqual(s["mode"], "play")
+        self.assertEqual(s["entities"].get("boss"), 1, s["entities"])
+        self.shot(page, "7-viewport-no-assets")
+        self.assertEqual(errors, [], "a missing asset is a warning, never an exception")
+        page.close()
+
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):
         page, errors = self.open("?seed=5")
         page.keyboard.press("ArrowLeft")
