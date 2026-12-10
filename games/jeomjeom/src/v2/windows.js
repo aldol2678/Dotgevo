@@ -202,7 +202,8 @@ export const KINDS = {
     r: 26, ui: true, capture: 'centre', value: 3, rip: 0,
     onCapture(e, g) {
       g.weapon(COPY.weapon.extrude, e.x, e.y);
-      if (g.boss) g.pillars.push({ x: g.boss.x, y: g.boss.y, t: 0, delay: g.WT.PILLAR_DELAY_S, r: g.WT.PILLAR_R, track: true });
+      if (g.edit) g.queueExtrude(e);
+      else if (g.boss) g.pillars.push({ x: g.boss.x, y: g.boss.y, t: 0, delay: g.WT.PILLAR_DELAY_S, r: g.WT.PILLAR_R, track: true });
       g.timers.extrudeAt = g.windowTime + g.WT.EXTRUDE_RESPAWN_S;
     },
   },

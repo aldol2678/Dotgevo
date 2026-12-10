@@ -117,6 +117,23 @@ export class Renderer {
           this.particles.ring(c.x, c.y, 90, 'cobalt', 0.5);
           break;
         }
+        case 'clipboard':
+        case 'foldStart':
+        case 'foldDone':
+        case 'wallErase':
+        case 'foldExtrude':
+        case 'comboHit': {
+          const c=P(e.x,e.y);
+          const color=e.type==='wallErase'?'vermilion':'cobalt';
+          this.banners.push({text:COPY.banner[e.type],x:c.x,y:c.y-42,t:0,big:e.type==='foldExtrude'});
+          if(!this.reducedMotion) this.particles.burst(c.x,c.y,12,color,170,'scrap',0.45);
+          break;
+        }
+        case 'wallBlock': {
+          const c=P(e.x,e.y);
+          if(!this.reducedMotion) this.particles.burst(c.x,c.y,5,'cobalt',100,'dot',0.25);
+          break;
+        }
         case 'exitSpawn': {
           const c = P(e.x, e.y);
           this.particles.ring(c.x, c.y, 120, 'vermilion', 0.8);
@@ -608,6 +625,7 @@ export class Renderer {
       ctx.strokeStyle = dark ? '#2A2A2E' : PALETTE.paper;
       const half = ctx.measureText(text).width / 2 + 6;
       x = Math.max(a.x + half, Math.min(a.x + a.w - half, x)); // a hint at the edge stays readable
+      y = Math.max(a.y + 12, Math.min(a.y + a.h - 12, y));
       ctx.strokeText(text, x, y);
       ctx.fillStyle = color;
       ctx.fillText(text, x, y);
@@ -645,15 +663,21 @@ export class Renderer {
       const K = KINDS[e.kind];
       if (e.dead || !K.ui) continue;
       if (K.exit) exit = e;
-      const hint = COPY.guide.ui[e.kind];
-      if (g.usedUi.has(e.kind) || !hint) continue;
+      const combo = e.kind==='extrude' && !!g.edit?.comboWall(e.x,e.y);
+      const hint = combo ? COPY.guide.comboReady : COPY.guide.ui[e.kind];
+      if ((!combo && g.usedUi.has(e.kind) && e.kind!=='paste' && e.kind!=='fold') || !hint) continue;
       const s = this.cam.project(e.x, e.y);
       say(hint, s.x, s.y + (e.r + 24) * s.s, K.exit ? PALETTE.vermilion : (dark ? '#8FB4F0' : PALETTE.cobalt));
     }
 
     // The way out, when it is not next to the player: a chevron on the player's side pointing at it. In
     // VIEWPORT there is no exit: until the first pillar the chevron points at the Extrude button instead.
-    const goal = exit || (g.usedUi.has('extrude') ? null : g.entities.find(e => e.kind === 'extrude' && !e.dead));
+    const firstExtrude = g.usedUi.has('extrude') ? null : g.entities.find(e=>e.kind==='extrude'&&!e.dead);
+    const editGoal = g.edit && (g.entities.find(e=>e.kind==='fold'&&!e.dead) || g.entities.find(e=>e.kind==='paste'&&!e.dead));
+    const comboGoal = g.edit && g.entities.find(e=>e.kind==='extrude'&&!e.dead&&g.edit.comboWall(e.x,e.y));
+    const goal = exit || firstExtrude || comboGoal || editGoal;
+    if (g.edit && g.windowName!=='txt' && !g.edit.clipboard.fragment && !editGoal && !comboGoal &&
+        !g.usedUi.has('paste')) say(g.windowName==='paint'?COPY.guide.editPaint:COPY.guide.editViewport,a.x+a.w/2,a.y+38,dark?'#8FB4F0':PALETTE.cobalt);
     if (goal) {
       const from = this.cam.project(p.x, p.y), to = this.cam.project(goal.x, goal.y);
       const dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);

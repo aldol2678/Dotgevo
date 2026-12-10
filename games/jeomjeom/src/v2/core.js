@@ -98,7 +98,7 @@ export class CoreGame {
   damageBoss(n, by) {
     const b = this.boss;
     if (!b || b.dead || b.hitCd > 0) return false;
-    b.hp -= n;
+    b.hp = Math.max(0,b.hp - n);
     b.hitCd = this.WT.BOSS_HIT_INVULN_S;
     b.stun = Math.max(b.stun, 0.8);
     b.tele = null;
@@ -259,6 +259,9 @@ export class CoreGame {
     for (const h of this.hazards) {
       h.t += dt;
       if (h.type !== 'band') continue;
+      if (this.edit && this.windowName==='viewport') for (const w of this.edit.eraseBand(h)) {
+        this.emit('wallErase',{x:w.x,y:w.y,wallId:w.id});
+      }
       const inBand = (x, y) => distToSegment(x, y, h.x1, h.y1, h.x2, h.y2) <= h.w / 2;
       if (inBand(p.x, p.y)) this._hurt(p.x, p.y, 'rub');
       const cut = this.trail.cutWhere(pt => inBand(pt.x, pt.y));
@@ -273,9 +276,11 @@ export class CoreGame {
       if (pl.track && this.boss && pl.t < pl.delay) { pl.x = this.boss.x; pl.y = this.boss.y; }
       if (!pl.struck && pl.t >= pl.delay) {
         pl.struck = true;
-        this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r });
+        this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r, ...(pl.combo?{combo:true}:{}) });
         this.shake = Math.max(this.shake, 14);
-        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) this.damageBoss(1, 'extrude');
+        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) {
+          if (this.damageBoss(pl.damage || 1, pl.combo ? 'foldExtrude' : 'extrude') && pl.combo) this.emit('comboHit',{x:pl.x,y:pl.y});
+        }
         for (const e of this.entities) {
           if (e.dead || KINDS[e.kind].ui || KINDS[e.kind].boss) continue;
           if (Math.hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
@@ -293,10 +298,28 @@ export class CoreGame {
     this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by });
   }
 
+  queueExtrude(e) {
+    if (!this.boss || this.boss.dead || this.mode!=='play') return;
+    const w=this.edit?.consumeCombo(e.x,e.y);
+    if (w) this.emit('foldExtrude',{x:w.x,y:w.y,wallId:w.id});
+    this.pillars.push({ x:this.boss.x,y:this.boss.y,t:0,delay:this.WT.PILLAR_DELAY_S,
+      r:this.WT.PILLAR_R*(w?this.edit.T.EXTRUDE_COMBO_RADIUS_MULT:1),track:true,
+      ...(w?{combo:true,damage:this.edit.T.EXTRUDE_COMBO_DAMAGE}:{}) });
+  }
+
   _ensurePasteTool() {
     if (!this.edit?.canPaste() || this.windowName === 'txt' || this.count('paste')) return;
-    const s = nearSpot(this, 180, 90); // deterministic, does not consume the enemy RNG
-    this.spawn('paste', s.x, s.y);
+    const s = nearSpot(this,180,90); // deterministic, no enemy RNG consumption
+    const a=this.arena,p=this.player;
+    // Prefer a readable unoccupied tool position, without making material unusable if the board is crowded.
+    const candidates=[s,...Array.from({length:8},(_,i)=>{
+      const t=i*Math.PI/4;
+      return {x:Math.max(a.x+90,Math.min(a.x+a.w-90,p.x+180*Math.cos(t))),
+        y:Math.max(a.y+90,Math.min(a.y+a.h-90,p.y+180*Math.sin(t)))};
+    })];
+    const pos=candidates.find(q=>Math.hypot(q.x-p.x,q.y-p.y)>95 &&
+      !this.entities.some(e=>!e.dead&&KINDS[e.kind].ui&&Math.hypot(q.x-e.x,q.y-e.y)<115)) || s;
+    this.spawn('paste',pos.x,pos.y);
   }
 
   _pasteTool(e) {

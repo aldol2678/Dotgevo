@@ -289,6 +289,26 @@ class V2Smoke(TestCase):
                 self.assertEqual(errors, [])
                 page.close()
 
+    def test_foldcut_combo_and_rub(self):
+        page, errors = self.open("?seed=7&window=2&god=1&foldcut=1")
+        self.addCleanup(page.close)
+        result = page.evaluate("""() => {
+          const g=window.__dotgevoV2.game;g.start();g.entities=[];g.timers.bossAt=Infinity;
+          const mat=Array.from({length:3},()=>({kind:'cube'}));
+          const make=(x,y,fold)=>{g.edit.collect(mat,'viewport');const w=g.edit.paste(x,y,g.player,g.arena);
+            if(fold){g.edit.startFold(w.id,g.arena);g.edit.tick(g.edit.T.FOLD_S);}return w;};
+          const b=g.spawn('boss',850,300,{hp:5,maxHp:5,hitCd:0,stun:0});g.boss=b;
+          make(450,300,true);g.queueExtrude({x:450,y:300});g._updatePillars(g.WT.PILLAR_DELAY_S);
+          const hp=b.hp;g.edit.tick(g.edit.T.PASTE_CD_S);make(500,300,false);
+          g.hazards=[{type:'band',x1:400,y1:300,x2:600,y2:300,w:70,t:0,life:1}];
+          g._updateHazards(1/60);
+          return {hp,walls:g.edit.walls.length,combo:g.events.some(e=>e.type==='comboHit'),erase:g.events.some(e=>e.type==='wallErase')};
+        }""")
+        self.assertEqual(result, {"hp":3,"walls":0,"combo":True,"erase":True})
+        page.wait_for_timeout(300)
+        self.assertEqual(errors, [])
+        page.close()
+
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):
         page, errors = self.open("?seed=5")
         page.keyboard.press("ArrowLeft")

@@ -95,6 +95,32 @@ export class FoldCut {
     this.walls = this.walls.filter(w => w.hp > 0);
     return wall;
   }
+  // Rub is a ground-plane capsule. Expanded strips plus round corners avoid square-corner false hits.
+  eraseBand(h) {
+    const r=h.w/2, removed=[];
+    for (const w of this.walls) {
+      const dx=h.x2-h.x1,dy=h.y2-h.y1,len2=dx*dx+dy*dy;
+      const corners=[-1,1].flatMap(i=>[-1,1].map(j=>[w.x+i*w.w/2,w.y+j*w.h/2]));
+      const hit=sweptHit(h.x1,h.y1,h.x2,h.y2,{...w,w:w.w+2*r},0) ||
+        sweptHit(h.x1,h.y1,h.x2,h.y2,{...w,h:w.h+2*r},0) ||
+        corners.some(([x,y])=>{
+          const u=len2?Math.max(0,Math.min(1,((x-h.x1)*dx+(y-h.y1)*dy)/len2)):0;
+          return Math.hypot(x-h.x1-u*dx,y-h.y1-u*dy)<=r;
+        });
+      if(hit) removed.push(w);
+    }
+    this.walls=this.walls.filter(w=>!removed.includes(w));
+    return removed;
+  }
+  comboWall(x,y) {
+    return this.walls.filter(w=>w.fold?.done&&w.hp>0&&w.life>1e-9)
+      .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y)||a.id-b.id)[0]||null;
+  }
+  consumeCombo(x,y) {
+    const w=this.comboWall(x,y);
+    if(w) this.walls=this.walls.filter(v=>v!==w);
+    return w;
+  }
   snapshot() {
     return { fragment: this.clipboard.fragment, cooldown: this.cooldown, walls: this.walls.map(w=>({...w, ...(w.fold?{fold:{...w.fold,axis:{...w.fold.axis}}}:{})})) };
   }

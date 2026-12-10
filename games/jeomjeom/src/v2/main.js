@@ -103,6 +103,9 @@ async function boot() {
         case 'telegraph': audio.playShot('vermilion'); break;
         case 'pillar': audio.playFold(3); break;
         case 'foldDone': audio.playFold(3); break;
+        case 'clipboard': audio.playPickup(2); break;
+        case 'wallErase': audio.playCut(); break;
+        case 'foldExtrude': audio.playMagnet(); break;
         case 'bossHit': audio.playHit(); break;
         case 'bossDown': audio.playEvolve('A5'); break;
         case 'fail': audio.playHit(); break;
