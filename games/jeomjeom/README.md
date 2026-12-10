@@ -51,6 +51,17 @@ The whole 0D→3D run is **Stage 1 · THE ERASER**. Clearing it unlocks **Stage 
 - **Unlock**: the first clear writes `dotgevo_progress_v1 = {"unlocked":2,"clears":{"1":1}}` to `localStorage` (`src/progress.js`) and the result shows `STAGE 2 : THE SCISSORS UNLOCKED`. Later clears show the banner without the emphasis. Blocked or corrupt storage is ignored. The title-screen stage slots are not built; their copy is in `STAGE_COPY`.
 - All of this copy lives in `src/copy.js`. `getDebugState()` reports `eraserExe` (`visible`, `docked`, `key`, `line`) and `crumple`. Checks: `tests/clear-honours.test.mjs` and `python tests/clear_honours.py`.
 
+## v1.6 gameplay (GDD v1.6 · `docs/gdd/gdd-v1.6.md`)
+
+Five additions that add no new input. Every number is in `balance.json` → `d2` (`P2_CHAIN_*`, `P2_RESIDUE_*`).
+
+- **Rubbed-out marks**: what the eraser's sweep (or the last-ink spare) rubs out stays on the page as a faint dashed mark for 14s. Roll over 70% of a mark (within 18px) to restore it: +150 score, +1 line fragment, +2 completeness, once per mark. Marks under 60px cannot be restored. They are drawn under every telegraph, enemy, shot and the heart and have no hitbox (`Stage2D.rubOut`).
+- **Face chain**: a face you draw (`cross` or `snap`) within 4s of the previous one extends the chain. Face *n* of a chain adds `min(3, n − 1)` completeness on top of the usual gain, shows `Chain ×n`, and its close sound climbs a major scale. A hit or a 4s pause breaks it; assisted and QA faces never count. This is separate from the score combo.
+- **ERASER.EXE reacts**: `No mistakes found. Yet.` (2D entry, unhit), `Too many edits per second.` (chain 3, outside the boss), `Too eager. Heart relocated.`, `Loop buffered. Heart pending…`, `Low battery. Heart stuck open.` (instead of the heart line when it is held), `Target not found.` (a charge that hit no one), `Undo detected. Line restored.` None of them gives an order.
+- **Challenge stamps** (cleared runs only, `src/stamps.js`): `ONE STROKE` (a chain of 3), `CLEAN SHEET` (the eraser never took a line), `MONOCHROME` (3+ painted faces, one colour), `SPEED FOLD` (eraser called by completeness, not at 2:30). They appear as chips under the title and as small red seals in the artwork's top-right corner, PNG included.
+- **Title codex**: every title earned is kept in `localStorage` under `dotgevo_titles_v1` (apart from `dotgevo_progress_v1`). The result screen has a `Titles n / 24` box; a title earned for the first time is marked `NEW`. The title-screen count is not built yet (it belongs with the stage slots).
+- `?qa`: `getDebugState().honours` gives `faceChainMax`, `linesErased`, `residuesRestored`, `bossEnteredBy` and `stamps`; `stage2d.chain` and `stage2d.residues` show the live state. Checks: `tests/v16-gameplay.test.mjs` and `python tests/v16_gameplay.py`.
+
 ## 3D stage (GDD v1.2.2 §3.8.1 · §3.9.3 · §7)
 
 The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Three.js 0.187.0 vendored in `vendor/three/`, no CDN).
@@ -245,6 +256,7 @@ python tests/first_face_wall_clock.py --method auto
 python tests/first_face_artwork.py
 python tests/gameplay_zero_part_clear.py
 python tests/goal_catch_tie.py
+python tests/v16_gameplay.py
 python tests/fold_legacy.py
 python tests/legacy_support_view.py
 python tests/responsive_layout.py

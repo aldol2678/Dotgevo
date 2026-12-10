@@ -52,3 +52,37 @@ export function recordStageClear(stage, storage = store()) {
   }
   return { progress, unlockedNow };
 }
+
+/**
+ * The title codex: every title a clear has earned in this browser, kept apart from the stage
+ * record so neither can break the other.
+ *
+ *   dotgevo_titles_v1 = ["Razor Glider", "Unerased Woven Crane"]
+ */
+export const TITLES_KEY = 'dotgevo_titles_v1';
+
+export function readTitles(known, storage = store()) {
+  try {
+    const saved = JSON.parse(storage?.getItem(TITLES_KEY) || '[]');
+    if (!Array.isArray(saved)) return [];
+    return known.filter(title => saved.includes(title));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A clear earned `title`. Returns `{ titles, fresh }`; `fresh` is true the first time it is earned.
+ * Unknown titles are not stored.
+ */
+export function recordTitle(title, known, storage = store()) {
+  const titles = readTitles(known, storage);
+  if (!known.includes(title) || titles.includes(title)) return { titles, fresh: false };
+  const next = known.filter(t => t === title || titles.includes(t));
+  try {
+    storage?.setItem(TITLES_KEY, JSON.stringify(next));
+  } catch {
+    // Storage is full or blocked: the codex shows this run's title and forgets it.
+  }
+  return { titles: next, fresh: true };
+}
