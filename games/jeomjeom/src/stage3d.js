@@ -436,6 +436,10 @@ export class Stage3D {
       this.scene.add(mesh);
       this.steps.push({ mesh, ...box, h, up: 0, target: 0 });
     }
+    // The highest floor stair that ends at the crease below the cliff top: the jump onto the shelf starts there.
+    this.shelfStair = this.steps
+      .filter((s) => s.base === 0 && Math.abs(s.x1 - this.Xc) < 0.05 && s.top < this.cliffH)
+      .reduce((best, s) => (!best || s.top > best.top ? s : best), null);
     // Stairs unfold in order. Draw all settled ones from a single geometry; the rising step keeps its own scale.
     const settledBoxes = this.steps.map((s) => {
       const geometry = s.mesh.geometry.clone();
@@ -731,27 +735,41 @@ export class Stage3D {
     this.goalGuide.frustumCulled = false;
     this.scene.add(this.goalGuide);
 
-    // Folded arrow: the shaft lies on the floor west of the first stair, the head lies on its tread.
+    // Folded arrow: the shaft lies on the low side of an edge (x = edge), the head lies on the higher tread past it.
+    const lift = 0.014;
+    const foldedArrow = (tail, low, edge, high, zc) => {
+      const a = [];
+      const ly = low + lift;
+      a.push(tail, ly, zc - 0.09, edge - 0.03, ly, zc - 0.09, edge - 0.03, ly, zc + 0.09);
+      a.push(tail, ly, zc - 0.09, edge - 0.03, ly, zc + 0.09, tail, ly, zc + 0.09);
+      const hy = high + lift;
+      a.push(edge + 0.03, hy, zc - 0.09, edge + 0.2, hy, zc - 0.09, edge + 0.2, hy, zc + 0.09);
+      a.push(edge + 0.03, hy, zc - 0.09, edge + 0.2, hy, zc + 0.09, edge + 0.03, hy, zc + 0.09);
+      a.push(edge + 0.2, hy, zc - 0.27, edge + 0.56, hy, zc, edge + 0.2, hy, zc + 0.27);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
+      const mesh = new THREE.Mesh(geo, mat());
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      return mesh;
+    };
+
+    // First stair: from the floor west of it onto its tread.
     const s0 = this.steps[0];
     this.jumpArrow = null;
+    this.shelfArrow = null;
     if (!s0) return;
     const zc = (s0.z0 + s0.z1) / 2;
-    const lift = 0.014;
-    const tail = s0.x0 - 0.95;
-    const a = [];
-    a.push(tail, lift, zc - 0.09, s0.x0 - 0.03, lift, zc - 0.09, s0.x0 - 0.03, lift, zc + 0.09);
-    a.push(tail, lift, zc - 0.09, s0.x0 - 0.03, lift, zc + 0.09, tail, lift, zc + 0.09);
-    const hy = s0.top + lift;
-    a.push(s0.x0 + 0.03, hy, zc - 0.09, s0.x0 + 0.2, hy, zc - 0.09, s0.x0 + 0.2, hy, zc + 0.09);
-    a.push(s0.x0 + 0.03, hy, zc - 0.09, s0.x0 + 0.2, hy, zc + 0.09, s0.x0 + 0.03, hy, zc + 0.09);
-    a.push(s0.x0 + 0.2, hy, zc - 0.27, s0.x0 + 0.56, hy, zc, s0.x0 + 0.2, hy, zc + 0.27);
-    const arrowGeo = new THREE.BufferGeometry();
-    arrowGeo.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
-    this.jumpArrow = new THREE.Mesh(arrowGeo, mat());
-    this.jumpArrow.visible = false;
-    this.jumpArrow.frustumCulled = false;
-    this.scene.add(this.jumpArrow);
+    this.jumpArrow = foldedArrow(s0.x0 - 0.95, 0, s0.x0, s0.top, zc);
     this.jumpTagAt = { x: s0.x0 - 0.5, y: 1.25, z: zc };
+
+    // The shelf (3/9): from the top floor stair, which ends at the crease, up onto the cliff.
+    const top = this.shelfStair;
+    if (!top) return;
+    const tz = (top.z0 + top.z1) / 2;
+    this.shelfArrow = foldedArrow(top.x0 + 0.08, top.top, this.Xc, this.cliffH, tz);
+    this.shelfTagAt = { x: top.x1 - 0.3, y: this.cliffH + 0.6, z: tz };
   }
 
   _resetState() {
@@ -765,8 +783,10 @@ export class Stage3D {
     this.camBlend = 0;
     this.foldStepFired = 0;
     this.kills = 0;
-    // First-use guides start over every run: F waits for a real glider, the jump arrow for the first landing.
-    this.cue = { f: 'wait', fT: 0, firstThrowMs: null, jump: 'wait', jumpK: 0 };
+    // First-use guides start over every run: F waits for a real glider, the jump arrow for the first landing,
+    // the shelf route for the first landing on the cliff.
+    this.cue = { f: 'wait', fT: 0, firstThrowMs: null, jump: 'wait', jumpK: 0, shelf: 'wait', climb: false, shelfK: 0 };
+    this.guards = 0;
     this.hits = 0;
     this.stepsUp = 0;
     this.diamondsTaken = 0;
@@ -1552,6 +1572,21 @@ export class Stage3D {
     if (this.game.invulnTimer > 0 || this.phase !== 'play') return;
     const p = this.player;
     const s = this.toScreen(p.x, p.y + 0.36, p.z);
+    // Unfolding asks you to stand still for P3_DIAMOND_UNFOLD_S, so nothing lands while it opens (GDD v1.5 §9.1-46).
+    // The touch is still spent (the wad is gone, the star bounces off) and no invulnerability is granted:
+    // the moment the diamond opens or you step off, the usual rule is back.
+    if (this._standingOnUnfolding()) {
+      this.guards += 1;
+      this.game.track('3d_guard', {
+        cause,
+        sourceId,
+        stageMs: Math.round(this.playT * 1000),
+        diamondsTaken: this.diamondsTaken,
+        unfold: Number(this._unfoldProgress(this.diamonds[this.diamondsTaken]).toFixed(2)),
+      });
+      this.game.particles.ring(s.x, s.y, 40, 'pencil', 0.3);
+      return;
+    }
     const shielded = this.shields.length > 0;
     const ink = this.game.ink;
     const defense = shielded ? 'shield' : this.game.nextAugmentDefense?.();
@@ -1713,7 +1748,6 @@ export class Stage3D {
   }
 
   _updateDiamonds(dt) {
-    const p = this.player;
     // One diamond at a time: the next one folds out of the paper after the previous is taken.
     const d = this.diamonds[this.diamondsTaken];
     if (!d) return;
@@ -1724,12 +1758,11 @@ export class Stage3D {
     }
     this.unfoldK = -1;
     {
-      const need = this.b.P3_DIAMOND_UNFOLD_S || 0;
-      if (Math.abs(p.y - d.y) < 0.9 && Math.hypot(p.x - d.x, p.z - d.z) <= this.b.P3_DIAMOND_R) {
+      if (this._standingOnUnfolding()) {
         // Stand on it and it unfolds; stepping off keeps what is already unfolded.
-        const before = need > 0 ? d.unfold / need : 1;
+        const before = this._unfoldProgress(d);
         d.unfold += dt;
-        const now = need > 0 ? d.unfold / need : 1;
+        const now = this._unfoldProgress(d);
         this.unfoldK = clamp(now, 0, 1);
         if (Math.floor(before * 3) !== Math.floor(now * 3) && now < 1) this.game.audio.playPickup(Math.floor(now * 3) * 2);
         if (now < 1) return;
@@ -1757,6 +1790,19 @@ export class Stage3D {
     }
   }
 
+  /** Standing on the current diamond while it opens (taking it ends this the same step). */
+  _standingOnUnfolding() {
+    const d = this.diamonds[this.diamondsTaken];
+    if (!d || d.taken || d.pop < 0.6) return false;
+    const p = this.player;
+    return Math.abs(p.y - d.y) < 0.9 && Math.hypot(p.x - d.x, p.z - d.z) <= this.b.P3_DIAMOND_R;
+  }
+
+  _unfoldProgress(d) {
+    const need = this.b.P3_DIAMOND_UNFOLD_S || 0;
+    return need > 0 ? d.unfold / need : 1;
+  }
+
   // ---------------------------------------------------------------- first-use guides
 
   /** Runs only while playing, so the timers do not drain during the fold, a pause or hitstop. */
@@ -1776,7 +1822,17 @@ export class Stage3D {
       const inZ = p.z >= s0.z0 && p.z <= s0.z1;
       show = s0.up > 0.9 && inZ && p.x <= s0.x0 && p.x >= s0.x0 - this.b.P3_CUE_JUMP_RANGE && p.y < s0.top + 0.2;
     }
+    // Shelf (3/9): the next diamond waits up on the cliff. Until the first landing up there, the floor shows
+    // the way into the stairs from anywhere, and the stairs show the jump from the top stair onto the shelf.
+    const top = this.shelfStair;
+    if (c.shelf !== 'done' && p.onGround && p.x > this.Xc && p.y >= this.cliffH - 0.01) c.shelf = 'done';
+    const next = this.diamonds[this.diamondsTaken];
+    c.climb = c.shelf !== 'done' && !!top && top.up > 0.9 && !!next && next.y >= this.cliffH - 0.01 &&
+      p.y < this.cliffH - 0.05;
+    const onFloor = !s0 || p.y < s0.top - 0.05;
+    if (c.climb && onFloor && s0?.up > 0.9) show = true;
     c.jumpK = approach(c.jumpK, show ? 1 : 0, dt * 6);
+    c.shelfK = approach(c.shelfK, c.climb && !onFloor ? 1 : 0, dt * 6);
   }
 
   get fCueOn() {
@@ -1860,6 +1916,11 @@ export class Stage3D {
       const j = this.jumpTagAt;
       const s = this.toScreen(j.x, j.y, j.z);
       this._drawTag(ctx, s.x, s.y, KEY.burst, 'Jump', this.cue.jumpK);
+    }
+    if (this.cue.shelfK > 0.01 && this.shelfTagAt) {
+      const j = this.shelfTagAt;
+      const s = this.toScreen(j.x, j.y, j.z);
+      this._drawTag(ctx, s.x, s.y, KEY.burst, 'Jump', this.cue.shelfK);
     }
 
     // Midair with a block in hand: the outline of where it would unfold, under the cube.
@@ -2114,6 +2175,8 @@ export class Stage3D {
       promptProgress = this.unfoldK;
     } else if (this.promptHold > 0) {
       promptText = this.promptNote;
+    } else if (this.phase === 'play' && this.cue.climb) {
+      promptText = 'Climb the steps to the shelf';
     } else if (this.phase === 'intro') {
       promptText = 'The paper folds…';
     }
@@ -2174,8 +2237,11 @@ export class Stage3D {
         stand: this.phase === 'play' && this.diamondsTaken === 0,
         f: this.fCueOn,
         jump: this.cue.jumpK > 0.5,
+        climb: this.phase === 'play' && this.cue.climb,
+        shelf: this.cue.shelfK > 0.5,
         firstThrowMs: this.cue.firstThrowMs,
       },
+      guards: this.guards,
       toolCd: this.toolCd.map((v) => Number(v.toFixed(2))),
       stageS: Number(this.playT.toFixed(2)),
       geometries: this.renderer.info.memory.geometries,
@@ -2359,6 +2425,11 @@ export class Stage3D {
       const k = this.phase === 'play' ? this.cue.jumpK : 0;
       this.jumpArrow.visible = k > 0.01;
       this.jumpArrow.material.opacity = k * (0.78 + 0.18 * Math.sin(t * 6));
+    }
+    if (this.shelfArrow) {
+      const k = this.phase === 'play' ? this.cue.shelfK : 0;
+      this.shelfArrow.visible = k > 0.01;
+      this.shelfArrow.material.opacity = k * (0.78 + 0.18 * Math.sin(t * 6));
     }
 
     this.goalMesh.rotation.y = t * this.b.P3_GOAL_SPIN;
