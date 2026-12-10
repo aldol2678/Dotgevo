@@ -25,7 +25,7 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 | `summary.js` | What the result screen says about a run: best score (storage passed in), stamps, time per window, which tip | no |
 | `bg.js` | Window background photos (`assets/v2/bg/<window>.jpg`, listed in `index.json`); a missing one leaves the solid page colour | loader only |
 | `models.js` | GLB models by kind (`assets/v2/models/<kind>.glb`, listed in `index.json`); three.js and its loaders are imported only when the list is not empty | loader only |
-| `layer3d.js` | VIEWPORT's three.js layer: draws those GLBs through a camera matched to `camera.js` (`matchBoardCamera`), one model at a time onto the 2D canvas in painter's order. Off → the 2D sprite is drawn | pure maths + WebGL |
+| `layer3d.js` | VIEWPORT's three.js layer: draws those GLBs through a camera matched to `camera.js` (`matchBoardCamera`), one model at a time, rendered into a small tile round it (`tileAround`) and stamped onto the 2D canvas in painter's order. Off (no WebGL2, lost context, no model) → the 2D sprite is drawn | pure maths + WebGL |
 | `camera.js` | VIEWPORT camera: board point → screen. Tilt 0 = flat (identity) | no |
 | `sprites.js` | Pixel sprites by kind (`assets/v2/sprites/<key>.png`, listed in `index.json`); `spriteKey` picks a colour variant first | loader only |
 | `render.js` | Canvas2D: window chrome, entities (`SPRITES`, keyed by kind so pixel art can replace them), fx, HUD | yes |
@@ -118,8 +118,9 @@ harder or easier.
 
 - `games/jeomjeom/tests/v2-lasso.test.mjs`, `v2-core.test.mjs`, `v2-sprites.test.mjs` (run with the other unit tests).
 - `v2-copy.test.mjs`: the wording rules (English, one verb, guide length, only real keys, no text written outside `copy.js`).
-- `v2-layer3d.test.mjs`: the 3D camera lands board points on the same pixel as the board camera, at every tilt.
+- `v2-layer3d.test.mjs`: the 3D camera lands board points on the same pixel as the board camera, at every tilt; a tile lands where the full view would.
 - `v2-result.test.mjs`: best score with working, blocked and missing storage; stamps; window times; the fail tip.
 - `tests/v2_smoke.py`: first key, a square drawn with real keys, sprites, bot through all three windows at 4×,
-  a lost run's result screen with its best score and restart on R.
+  a lost run's result screen with its best score and restart on R; listed assets load and the 3D layer draws (models fit the tile);
+  the run plays with every asset missing, and with no WebGL (one warning, no console error).
   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.

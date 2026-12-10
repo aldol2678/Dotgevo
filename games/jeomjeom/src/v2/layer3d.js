@@ -3,8 +3,10 @@
 // as BoardCamera.project(). Rules never look at this file: when WebGL is missing, the context is lost, or
 // a model did not load, the renderer draws the code-drawn sprite instead and the run is the same.
 //
-// One small WebGL canvas, never added to the page: each model is rendered alone and stamped onto the 2D
-// canvas at its turn in the painter's order, so 2D sprites in front of and behind it keep their place.
+// One small WebGL canvas (a TILE, not the whole screen), never added to the page: each model is rendered
+// alone into the tile around where it stands and stamped onto the 2D canvas at its turn in the painter's
+// order, so 2D sprites in front of and behind it keep their place. The tile is small because copying a
+// WebGL canvas into a 2D canvas can be a synchronous read-back: its cost follows the pixels copied.
 
 const DEG = Math.PI / 180;
 
@@ -24,6 +26,19 @@ export function matchBoardCamera(cam, W, H) {
     shift: { x: cam.ox - W / 2, y: cam.oy - H / 2 },
     dist,
   };
+}
+
+/** The tile every model is rendered into, in canvas pixels. A boss at the front of the board is ~190 px wide. */
+export const TILE = { w: 448, h: 352 };
+
+/**
+ * Which part of the full W×H view to render so that the tile is centred on screen point (sx, sy), and where
+ * to stamp it. `view` is in the 3D camera's own full-canvas pixels (for PerspectiveCamera.setViewOffset);
+ * `at` is on the 2D canvas, on whole pixels so the stamp is not blurred.
+ */
+export function tileAround(sx, sy, shift, tile = TILE) {
+  const at = { x: Math.round(sx - tile.w / 2), y: Math.round(sy - tile.h / 2) };
+  return { at, view: { x: at.x - shift.x, y: at.y - shift.y, w: tile.w, h: tile.h } };
 }
 
 /** Board point (x, y) at height h → world, the same axes BoardCamera uses: X right, Y up, Z toward the viewer. */
@@ -56,13 +71,23 @@ export class ModelLayer {
       if (!keys.length) { this.reason = 'no models loaded'; return false; }
       const THREE = await import('three');
       const canvas = document.createElement('canvas');
-      canvas.width = this.W;
-      canvas.height = this.H;
+      canvas.width = TILE.w;
+      canvas.height = TILE.h;
+      // Ask for the context ourselves: three.js logs a console error before it throws when there is none,
+      // and a machine without WebGL is a normal case here, not an error.
+      const attrs = { alpha: true, antialias: true, premultipliedAlpha: true, depth: true, stencil: false };
+      let context = null;
+      try { context = canvas.getContext('webgl2', attrs); } catch { /* no WebGL */ }
+      if (!context) {
+        this.reason = 'WebGL2 is not available';
+        console.warn('[DOTGEVO v2] 3D layer is off (no WebGL2), keeping code-drawn art');
+        return false;
+      }
       canvas.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); this.ok = false; this.reason = 'context lost'; });
       canvas.addEventListener('webglcontextrestored', () => { this.ok = true; this.reason = ''; });
-      const gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      const gl = new THREE.WebGLRenderer({ canvas, context, ...attrs });
       gl.setPixelRatio(1);
-      gl.setSize(this.W, this.H, false);
+      gl.setSize(TILE.w, TILE.h, false);
       gl.setClearColor(0x000000, 0);
       const scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xffffff, 0x55514a, 1.6));
@@ -94,7 +119,7 @@ export class ModelLayer {
         root.add(model);
         root.visible = false;
         scene.add(root);
-        this.items.set(kind, { root, fit, mats, longest: Math.max(size.x, size.z) });
+        this.items.set(kind, { root, fit, mats, longest: Math.max(size.x, size.z), tall: size.y });
         this.frames[kind] = 0;
       }
       Object.assign(this, { THREE, gl, scene, camera, canvas });
@@ -121,7 +146,6 @@ export class ModelLayer {
     c.position.set(...m.eye);
     c.up.set(...m.up);
     c.lookAt(0, 0, 0);
-    c.updateProjectionMatrix();
     this.shift = m.shift;
     this.cam = cam;
   }
@@ -143,8 +167,12 @@ export class ModelLayer {
       it.root.scale.setScalar(s);
       it.root.rotation.y = it.fit.turn + (pose.yaw || 0);
       for (const m of it.mats) m.emissive.setScalar(pose.flash ? 0.55 : 0);
+      // Render only the tile round the model's middle (half its height above where it stands).
+      const mid = this.cam.project(e.x, e.y, (e.z || 0) + it.fit.lift + it.tall * s / 2);
+      const { at, view } = tileAround(mid.x, mid.y, this.shift);
+      this.camera.setViewOffset(this.W, this.H, view.x, view.y, view.w, view.h); // also updates the projection
       this.gl.render(this.scene, this.camera);
-      ctx.drawImage(this.canvas, this.shift.x, this.shift.y);
+      ctx.drawImage(this.canvas, at.x, at.y);
       this.frames[e.kind]++;
       return true;
     } catch (err) {
@@ -155,6 +183,10 @@ export class ModelLayer {
     }
   }
 
-  /** QA: is the layer drawing, which kinds, and how many frames of each so far. */
-  state() { return { ok: this.ok, reason: this.reason, kinds: [...this.items.keys()].sort(), frames: { ...this.frames } }; }
+  /** QA: is the layer drawing, which kinds, how many frames of each so far, and each model's height per unit of width. */
+  state() {
+    const tallPerWide = {};
+    for (const [kind, it] of this.items) tallPerWide[kind] = it.tall / it.longest;
+    return { ok: this.ok, reason: this.reason, kinds: [...this.items.keys()].sort(), frames: { ...this.frames }, tallPerWide };
+  }
 }

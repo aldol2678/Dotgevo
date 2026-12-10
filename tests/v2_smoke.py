@@ -16,6 +16,37 @@ from playwright.sync_api import sync_playwright
 GAME = Path(__file__).resolve().parents[1] / "games" / "jeomjeom"
 STATE = "window.__dotgevoV2?.getDebugState()"
 
+# A browser with no WebGL: every webgl context request answers null (what a blocklisted GPU does).
+NO_WEBGL = """const real = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+  return /webgl/.test(type) ? null : real.call(this, type, ...rest);
+};"""
+
+# Which models would poke out of the 3D tile: a cylinder as wide as the model's diagonal and as tall as the
+# model, stood at the corners, edges and middle of the board with the camera fully tilted.
+FITS_TILE = """async () => {
+  const [{ BoardCamera }, { MODEL_FIT, TILE }, { KINDS }, balance] = await Promise.all([
+    import('./src/v2/camera.js'), import('./src/v2/layer3d.js'), import('./src/v2/windows.js'),
+    fetch('./balance.json').then(r => r.json()),
+  ]);
+  const a = balance.v2.ARENA, cam = new BoardCamera(a);
+  cam.setTilt(1);
+  const shape = window.__dotgevoV2.layer3d().tallPerWide, spill = [];
+  for (const [kind, fit] of Object.entries(MODEL_FIT)) {
+    const wide = fit.perR ? fit.width * KINDS[kind].r : fit.width, tall = wide * shape[kind], rad = wide * Math.SQRT2 / 2;
+    for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) {
+      const x = a.x + a.w * fx, y = a.y + a.h * fy, mid = cam.project(x, y, fit.lift + tall / 2);
+      for (let i = 0; i < 16; i++) for (const h of [fit.lift, fit.lift + tall]) {
+        const p = cam.project(x + Math.cos(i * Math.PI / 8) * rad, y + Math.sin(i * Math.PI / 8) * rad, h);
+        if (Math.abs(p.x - mid.x) > TILE.w / 2 - 2 || Math.abs(p.y - mid.y) > TILE.h / 2 - 2) {
+          spill.push(`${kind} at ${fx},${fy}: ${(p.x - mid.x).toFixed(0)}, ${(p.y - mid.y).toFixed(0)}`);
+        }
+      }
+    }
+  }
+  return spill;
+}"""
+
 
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
@@ -160,6 +191,9 @@ class V2Smoke(TestCase):
         self.assertEqual(layer["kinds"], ["boss", "gizmo"])
         self.assertGreater(layer["frames"]["boss"], 5)
         self.shot(page, "7-viewport-3d")
+        # Each model is rendered into a small tile: at any turn, anywhere on the board, it has to fit inside it.
+        spill = page.evaluate(FITS_TILE)
+        self.assertEqual(spill, [], "a model would be cut off by the 3D tile")
         self.assertEqual(errors, [])
         page.close()
 
@@ -184,6 +218,30 @@ class V2Smoke(TestCase):
         self.assertEqual(s["entities"].get("boss"), 1, s["entities"])
         self.shot(page, "8-viewport-no-assets")
         self.assertEqual(errors, [], "a missing asset is a warning, never an exception")
+        page.close()
+
+    def test_without_webgl_the_viewport_plays_in_code_drawn_art_and_logs_no_error(self):
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        errors, warnings = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: (errors if m.type == "error" else warnings).append(m.text)
+                if m.type in ("error", "warning") else None)
+        page.add_init_script(NO_WEBGL)
+        page.goto(self.url + "?seed=3&window=2&god=1")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertFalse(page.evaluate("window.__dotgevoV2.layerReady"))
+        self.assertEqual(page.evaluate("window.__dotgevoV2.models()"), ["boss", "gizmo"], "the models did load")
+        layer = page.evaluate("window.__dotgevoV2.layer3d()")
+        self.assertFalse(layer["ok"])
+        self.assertEqual(layer["reason"], "WebGL2 is not available")
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function(f"{STATE}?.windowTime > 1.5")
+        s = page.evaluate(STATE)
+        self.assertEqual(s["mode"], "play")
+        self.assertEqual(s["entities"].get("boss"), 1, s["entities"])
+        self.shot(page, "9-viewport-no-webgl")
+        self.assertEqual(errors, [], "a machine without WebGL is a normal case: one warning, no error")
+        self.assertEqual(len([w for w in warnings if "3D layer is off" in w]), 1, warnings)
         page.close()
 
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):

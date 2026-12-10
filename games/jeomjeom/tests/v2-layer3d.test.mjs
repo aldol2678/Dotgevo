@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { BoardCamera } from '../src/v2/camera.js';
-import { MODEL_FIT, boardToWorld, matchBoardCamera } from '../src/v2/layer3d.js';
+import { MODEL_FIT, TILE, boardToWorld, matchBoardCamera, tileAround } from '../src/v2/layer3d.js';
 import { KINDS } from '../src/v2/windows.js';
 
 const T = JSON.parse(readFileSync(new URL('../balance.json', import.meta.url), 'utf8')).v2;
@@ -56,4 +56,23 @@ test('every model placement is for a real kind, and the boss keeps the code-draw
   assert.equal(MODEL_FIT.boss.width, 2.2, 'the code-drawn eraser is r·2.2 wide');
   const listed = JSON.parse(readFileSync(new URL('../assets/v2/models/index.json', import.meta.url), 'utf8')).models;
   for (const key of listed) assert.ok(MODEL_FIT[key], `${key}.glb is listed but has no placement`);
+});
+
+test('a tile rendered round a model lands every pixel where the full-screen render would', () => {
+  const cam = new BoardCamera(T.ARENA);
+  cam.setTilt(1);
+  const m = matchBoardCamera(cam, W, H);
+  for (const [x, y, h] of [[T.ARENA.x + 37.3, T.ARENA.y + 12.9, 20], [T.ARENA.x + T.ARENA.w - 5, T.ARENA.y + T.ARENA.h, 0], [640.5, 360.25, 77]]) {
+    const p = cam.project(x, y, h);
+    const { at, view } = tileAround(p.x, p.y, m.shift);
+    assert.ok(Number.isInteger(at.x) && Number.isInteger(at.y), 'stamped on whole pixels, so the copy is not blurred');
+    assert.ok(Math.abs(at.x + TILE.w / 2 - p.x) <= 0.5 && Math.abs(at.y + TILE.h / 2 - p.y) <= 0.5, 'the tile is centred on the point');
+    // setViewOffset(view) renders full-view pixel q at q − view; stamping at `at` puts it at q − view + at.
+    // The full view is itself drawn shifted by `shift`, so the two must cancel exactly.
+    assert.equal(at.x - view.x, m.shift.x);
+    assert.equal(at.y - view.y, m.shift.y);
+    assert.deepEqual([view.w, view.h], [TILE.w, TILE.h]);
+    const got = perspective(m, boardToWorld(cam, x, y, h));
+    assert.ok(Math.abs((got.x - m.shift.x - view.x) + at.x - p.x) < 0.01 && Math.abs((got.y - m.shift.y - view.y) + at.y - p.y) < 0.01);
+  }
 });
