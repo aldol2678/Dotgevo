@@ -124,6 +124,7 @@ export const KINDS = {
 
   // V2.1 experiment: handled separately in core to avoid farming points/TEAR/combos.
   paste: { r: 28, ui: true, capture: 'centre', label: COPY.weapon.paste },
+  fold: { r: 26, ui: true, capture: 'centre', label: COPY.weapon.fold },
   // ---- PAINT.EXE
   // Swarmers follow the player, so they would walk along the trail all the time: their bodies hurt but do
   // not cut. Cutting is for bullets, carets, the boss and its rub.

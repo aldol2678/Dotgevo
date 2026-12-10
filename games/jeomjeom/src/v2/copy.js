@@ -81,6 +81,7 @@ export const COPY = {
       extrude: 'loop it: a pillar hits the Eraser',
       gizmo: 'loop it: holds the Eraser still',
       paste: 'loop it: place a wall',
+      fold: 'loop it: fold and reinforce',
     },
   },
 
@@ -103,6 +104,7 @@ export const COPY = {
     extrude: 'EXTRUDE',
     gizmo: 'XYZ LOCK',
     paste: 'PASTE',
+    fold: 'FOLD',
   },
 
   // Lettering on the code-drawn icons (used where no pixel sprite is listed).
@@ -115,6 +117,7 @@ export const COPY = {
     bossBand: 'ERASE',
     bossStunned: 'LOCKED',
     paste: 'PASTE',
+    fold: 'FOLD',
     clipboardReady: 'CLIPBOARD FULL',
     clipboardEmpty: 'CUT 3 PIXELS OR CUBES',
   },

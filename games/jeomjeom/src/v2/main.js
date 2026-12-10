@@ -102,6 +102,7 @@ async function boot() {
         case 'bossIn': audio.playVoiceWave(); break;
         case 'telegraph': audio.playShot('vermilion'); break;
         case 'pillar': audio.playFold(3); break;
+        case 'foldDone': audio.playFold(3); break;
         case 'bossHit': audio.playHit(); break;
         case 'bossDown': audio.playEvolve('A5'); break;
         case 'fail': audio.playHit(); break;

@@ -1,4 +1,5 @@
-// V2.1 experimental CUT/PASTE. No DOM, renderer, RNG, or score dependencies.
+// V2.1 experimental CUT/PASTE/FOLD. No DOM, renderer, RNG, or score dependencies.
+import { foldAxis } from './fold.js';
 export class Clipboard {
   constructor(minPieces) { this.minPieces = minPieces; this.fragment = null; }
   collect(caught, kind) {
@@ -12,19 +13,20 @@ export class Clipboard {
 }
 
 // Segment against expanded axis-aligned rectangle: swept collision prevents tunnelling.
-export function sweptHit(x0, y0, x1, y1, wall, radius) {
+export function sweptEntry(x0, y0, x1, y1, wall, radius) {
   let lo = 0, hi = 1;
   for (const [p, d, min, max] of [
     [x0, x1-x0, wall.x-wall.w/2-radius, wall.x+wall.w/2+radius],
     [y0, y1-y0, wall.y-wall.h/2-radius, wall.y+wall.h/2+radius],
   ]) {
-    if (Math.abs(d) < 1e-12) { if (p < min || p > max) return false; continue; }
+    if (Math.abs(d) < 1e-12) { if (p < min || p > max) return null; continue; }
     const a = (min-p)/d, b = (max-p)/d;
     lo = Math.max(lo, Math.min(a,b)); hi = Math.min(hi, Math.max(a,b));
-    if (lo > hi) return false;
+    if (lo > hi) return null;
   }
-  return true;
+  return lo;
 }
+export function sweptHit(...args) { return sweptEntry(...args) !== null; }
 
 export class FoldCut {
   constructor(tuning) {
@@ -59,17 +61,41 @@ export class FoldCut {
   }
   tick(dt) {
     this.cooldown = Math.max(0,this.cooldown-dt);
-    for (const w of this.walls) w.life -= dt;
+    if (this.cooldown < 1e-9) this.cooldown = 0;
+    for (const w of this.walls) {
+      w.life -= dt;
+      if (!w.fold || w.fold.done || w.life <= 1e-9 || w.hp <= 0) continue;
+      w.fold.elapsed = Math.min(this.T.FOLD_S,w.fold.elapsed+dt);
+      if (this.T.FOLD_S-w.fold.elapsed < 1e-9) w.fold.elapsed=this.T.FOLD_S;
+      w.fold.angle = this.T.FOLD_ANGLE_DEG*w.fold.elapsed/this.T.FOLD_S;
+      if (w.fold.elapsed >= this.T.FOLD_S) {
+        w.fold.done = true;
+        w.hp += this.T.FOLD_HP_BONUS; // add strength once; do not heal prior damage or refresh life
+      }
+    }
     this.walls = this.walls.filter(w => w.life > 1e-9 && w.hp > 0);
   }
+  canFold(w) { return !!w && w.kind === 'cube' && !w.fold && w.hp > 0 && w.life > this.T.FOLD_S; }
+  startFold(id, arena) {
+    const w=this.walls.find(w=>w.id===id);
+    if (!this.canFold(w)) return null;
+    w.fold={axis:foldAxis(w,arena,this.T.FOLD_DEPTH),angle:0,elapsed:0,done:false};
+    return w;
+  }
   block(bullet, x0, y0) {
-    const wall = this.walls.find(w => w.hp > 0 && sweptHit(x0,y0,bullet.x,bullet.y,w,bullet.r));
+    // First impact along travel, not the oldest wall in the list.
+    let wall=null, first=Infinity;
+    for (const w of this.walls) {
+      if (w.hp<=0) continue;
+      const at=sweptEntry(x0,y0,bullet.x,bullet.y,w,bullet.r);
+      if (at!==null && at<first) { first=at; wall=w; }
+    }
     if (!wall) return null;
     wall.hp--;
     this.walls = this.walls.filter(w => w.hp > 0);
     return wall;
   }
   snapshot() {
-    return { fragment: this.clipboard.fragment, cooldown: this.cooldown, walls: this.walls.map(w=>({...w})) };
+    return { fragment: this.clipboard.fragment, cooldown: this.cooldown, walls: this.walls.map(w=>({...w, ...(w.fold?{fold:{...w.fold,axis:{...w.fold.axis}}}:{})})) };
   }
 }

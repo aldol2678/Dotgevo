@@ -252,6 +252,43 @@ class V2Smoke(TestCase):
         self.assertEqual(len([w for w in warnings if "3D layer is off" in w]), 1, warnings)
         page.close()
 
+    def test_foldcut_viewport_with_and_without_webgl(self):
+        # Deterministic integration fixture uses actual CoreGame loop resolution;
+        # existing keyboard smoke still covers real input.
+        for no_gl in (False, True):
+            with self.subTest(no_webgl=no_gl):
+                page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+                self.addCleanup(page.close)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+                if no_gl:
+                    page.add_init_script(NO_WEBGL)
+                page.goto(self.url + "?seed=7&window=2&god=1&foldcut=1")
+                page.wait_for_function(f"{STATE}?.mode === 'ready'")
+                layer = page.evaluate("window.__dotgevoV2.layerReady")
+                self.assertEqual(layer, not no_gl)
+                page.evaluate("""() => {
+                    const g=window.__dotgevoV2.game;
+                    g.start(); g.entities=[]; g.timers.bossAt=Infinity;
+                    const loopAt=(x,y)=>g._resolveLoop({loop:[
+                      {x:x-80,y:y-80},{x:x+80,y:y-80},{x:x+80,y:y+80},{x:x-80,y:y+80},{x:x-80,y:y-80}],
+                      area:25600,centroid:{x,y},closedBy:'snap'});
+                    for(let i=0;i<3;i++)g.spawn('cube',450+i*10,300);
+                    loopAt(460,300);const p=g.entities.find(e=>e.kind==='paste'&&!e.dead);
+                    loopAt(p.x,p.y);const f=g.entities.find(e=>e.kind==='fold'&&!e.dead);
+                    loopAt(f.x,f.y);
+                }""")
+                page.wait_for_function(f"{STATE}?.foldcut.walls[0]?.fold?.done === true")
+                s = page.evaluate(STATE)
+                self.assertEqual(s["foldcut"]["walls"][0]["hp"], 8)
+                self.assertEqual(s["foldcut"]["walls"][0]["fold"]["angle"], 90)
+                self.assertTrue(page.evaluate("window.__dotgevoV2.best().assisted"))
+                page.wait_for_timeout(300)
+                self.shot(page, f"10-fold-{'fallback' if no_gl else 'webgl'}")
+                self.assertEqual(errors, [])
+                page.close()
+
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):
         page, errors = self.open("?seed=5")
         page.keyboard.press("ArrowLeft")

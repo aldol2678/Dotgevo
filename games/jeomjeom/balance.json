@@ -592,7 +592,11 @@
       "WALL_HP": 5,
       "PASTE_CD_S": 4,
       "WALL_LENGTH": 124,
-      "WALL_THICKNESS": 14
+      "WALL_THICKNESS": 14,
+      "FOLD_S": 0.35,
+      "FOLD_ANGLE_DEG": 90,
+      "FOLD_DEPTH": 48,
+      "FOLD_HP_BONUS": 3
     },
     "PLAYER_R": 7,
     "PLAYER_SPEED": 300,

@@ -7,6 +7,7 @@ import { ParticlePool } from '../particles.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
+import { foldGeometry, foldAxis } from './fold.js';
 import { COPY } from './copy.js';
 import { stampsFor, tipWindow, windowTimes } from './summary.js';
 import { BgSet } from './bg.js';
@@ -482,6 +483,18 @@ export class Renderer {
       ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y);
       for (const p of pts.slice(1)) ctx.lineTo(p.x,p.y);
       ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (g.windowName === 'viewport' && w.kind === 'cube') {
+        const axis = w.fold?.axis || foldAxis(w,g.arena,edit.T.FOLD_DEPTH);
+        const angle = w.fold ? (this.reducedMotion ? edit.T.FOLD_ANGLE_DEG : w.fold.angle) : 0;
+        const verts = foldGeometry(axis,angle).map(v=>this.cam.project(v.x,v.y,v.h));
+        ctx.fillStyle = w.fold ? PALETTE.cobalt : 'rgba(90,145,220,0.2)';
+        ctx.strokeStyle = PALETTE.paper;
+        ctx.beginPath();ctx.moveTo(verts[0].x,verts[0].y);
+        for (const v of verts.slice(1)) ctx.lineTo(v.x,v.y);
+        ctx.closePath();ctx.fill();ctx.stroke();
+        ctx.strokeStyle=PALETTE.vermilion;ctx.setLineDash([5,4]);
+        ctx.beginPath();ctx.moveTo(verts[0].x,verts[0].y);ctx.lineTo(verts[1].x,verts[1].y);ctx.stroke();ctx.setLineDash([]);
+      }
       const p = this.cam.project(w.x,w.y,0);
       ctx.fillStyle = PALETTE.paper;
       for (let i=0;i<w.hp;i++) ctx.fillRect(p.x-w.hp*4+i*8,p.y-3,5,6);
@@ -1023,6 +1036,11 @@ function uiPulse(ctx, e, t) {
 }
 
 export const SPRITES = {
+  fold(ctx, e, t) {
+    uiPulse(ctx,e,t); card(ctx,64,34,PALETTE.vermilion);
+    ctx.fillStyle=PALETTE.paper;ctx.font='800 13px ui-monospace, monospace';
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(COPY.sprite.fold,0,1);
+  },
   paste(ctx, e, t) {
     uiPulse(ctx,e,t);
     card(ctx,72,40,PALETTE.cobalt);

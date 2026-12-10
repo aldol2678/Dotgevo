@@ -191,7 +191,12 @@ export class CoreGame {
       return;
     }
 
-    if (this.edit) { this.edit.tick(dt); this._ensurePasteTool(); }
+    if (this.edit) {
+      const pending = this.edit.walls.filter(w=>w.fold && !w.fold.done);
+      this.edit.tick(dt);
+      for (const w of pending) if (w.fold.done && this.edit.walls.includes(w)) this.emit('foldDone',{x:w.x,y:w.y,wallId:w.id});
+      this._ensurePasteTool(); this._syncFoldTools();
+    }
     this._movePlayer(dt, input);
     const closed = this.trail.update(dt, this.player.x, this.player.y);
     this.window.update(this, dt);
@@ -201,6 +206,7 @@ export class CoreGame {
     if (closed) this._resolveLoop(closed);
     this._contacts();
     this._ripGauge();
+    if (this.edit) this._syncFoldTools();
     this.entities = this.entities.filter(e => !e.dead);
     if (this.boss?.dead) this.boss = null;
   }
@@ -301,6 +307,26 @@ export class CoreGame {
     this.usedUi.add('paste');
     this.emit('paste', { x:wall.x, y:wall.y, wallId:wall.id });
     this.emit('weapon', { name:KINDS.paste.label, x:wall.x, y:wall.y });
+    this._syncFoldTools();
+  }
+
+  _syncFoldTools() {
+    if (!this.edit || this.windowName !== 'viewport' || this.mode !== 'play') return;
+    const eligible = this.edit.walls.filter(w=>this.edit.canFold(w));
+    for (const e of this.entities) if (e.kind==='fold' && !eligible.some(w=>w.id===e.wallId)) e.dead=true;
+    for (const w of eligible) if (!this.entities.some(e=>!e.dead && e.kind==='fold' && e.wallId===w.id)) {
+      this.spawn('fold', w.x, w.y, {wallId:w.id});
+    }
+  }
+
+  _foldTool(e) {
+    if (!this.edit || this.windowName !== 'viewport' || this.mode !== 'play') return false;
+    const wall=this.edit.startFold(e.wallId,this.arena);
+    if (!wall) { e.dead=true; return false; }
+    e.dead=true;
+    this.usedUi.add('fold');
+    this.emit('foldStart',{x:wall.x,y:wall.y,wallId:wall.id});
+    return true;
   }
 
   /** The heart of the game: a loop closed. */
@@ -309,17 +335,22 @@ export class CoreGame {
     this.stats.loops++;
     const caught = [];
     let paste = null;
+    const folds = [];
     for (const e of this.entities) {
       if (e.dead) continue;
       const K = KINDS[e.kind];
       if (!K.capture) continue;
       if (captures(loop, e.x, e.y, e.r, K.capture)) {
         if (e.kind === 'paste') { paste = e; continue; }
+        if (e.kind === 'fold') { folds.push(e); continue; }
         caught.push(e);
       }
     }
     if (!caught.length) {
-      if (paste && this.edit?.canPaste()) { this._pasteTool(paste); return; }
+      let edited=false;
+      for (const e of folds) edited=this._foldTool(e)||edited;
+      if (paste && this.edit?.canPaste()) { this._pasteTool(paste); edited=true; }
+      if (edited) return;
       this.stats.emptyLoops++;
       this.emit('emptyLoop', { loop, area, closedBy });
       return;
@@ -363,8 +394,9 @@ export class CoreGame {
     // Only directly looped material counts; never blast/dash/eraser kills, exits, or boss.
     if (!exit && this.mode === 'play' && this.edit) {
       if (this.edit.collect(caught, this.windowName)) this.emit('clipboard', { x:centroid.x, y:centroid.y });
+      for (const e of folds) this._foldTool(e);
       if (paste) this._pasteTool(paste);
-      this._ensurePasteTool();
+      this._ensurePasteTool(); this._syncFoldTools();
     }
     if (exit) this._beginRip(exit);
   }
