@@ -223,7 +223,10 @@ if __name__ == "__main__":
         parser.error("--cards requires --on")
     if not 100001 <= options.seed < 1000000:
         parser.error("--seed must be between 100001 and 999999")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(options.game.resolve())))
+    game = options.game.resolve()
+    entry = "v1.html" if (game / "v1.html").is_file() else ""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(game)))
+    url = f"http://127.0.0.1:{server.server_port}/{entry}"
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
@@ -235,7 +238,7 @@ if __name__ == "__main__":
                 for enabled in modes:
                     page = browser.new_page(viewport={"width": 640, "height": 400})
                     try:
-                        play(page, f"http://127.0.0.1:{server.server_port}/", enabled, options.seed, options.cards)
+                        play(page, url, enabled, options.seed, options.cards)
                     finally:
                         page.close()
             finally:

@@ -35,7 +35,7 @@ class LoopFeel(TestCase):
         epoch = datetime(2026, 1, 1, tzinfo=timezone.utc)
         page.clock.install(time=epoch)
         page.clock.pause_at(epoch + timedelta(seconds=2))
-        page.goto(f"http://127.0.0.1:{self.server.server_port}/?qa&augments=off")
+        page.goto(f"http://127.0.0.1:{self.server.server_port}/v1.html?qa&augments=off")
         page.wait_for_function("window.JeomJeom?.getDebugState().webgl3d", polling=100, timeout=30_000)
 
         def tick(ms=60):

@@ -1,0 +1,448 @@
+// v2.0 core: one action from start to finish. Wrap a loop of ink round enemies, bullets or the UI lying on
+// the canvas and everything inside is cut out at once (the "Ctrl+X" cut). DOM-free on purpose: the browser
+// entry (main.js) feeds it input and draws `events`, and node tests drive whole runs with a bot.
+
+import { mulberry32 } from '../rng.js';
+import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
+import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
+
+export { WINDOW_ORDER };
+
+export class CoreGame {
+  /**
+   * @param tuning balance.json `v2`
+   * @param opts.seed run seed · opts.god no ink loss (QA only)
+   */
+  constructor(tuning, opts = {}) {
+    this.T = tuning;
+    this.opts = opts;
+    this.W = 1280;
+    this.H = 720;
+    this.reset(opts.seed ?? 1);
+  }
+
+  reset(seed = this.seed + 1) {
+    const T = this.T;
+    this.seed = seed >>> 0;
+    this.rand = mulberry32(this.seed);
+    this.arena = { ...T.ARENA };
+    this.mode = 'ready'; // ready | play | rip | clear | result
+    this.time = 0; // play time (excludes hitstop)
+    this.events = [];
+    this.entities = [];
+    this.hazards = [];
+    this.pillars = [];
+    this.nextId = 1;
+    this.player = {
+      x: this.arena.x + this.arena.w / 2, y: this.arena.y + this.arena.h / 2, r: T.PLAYER_R,
+      ink: T.INK_MAX, invuln: 0, dashT: 0, dashCd: 0, dirX: 1, dirY: 0, moving: false,
+    };
+    this.trail = new Trail(T.TRAIL);
+    this.trail.reset(this.player.x, this.player.y);
+    this.hitstop = 0;
+    this.shake = 0;
+    this.dashBuffered = false;
+    this.score = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.buffs = { eraser: 0, eye: 0, freeze: 0 };
+    this.boss = null;
+    this.won = false;
+    this.endTimer = 0;
+    this.stats = {
+      captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, dashKills: 0,
+      trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
+    };
+    this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
+    this._enterWindow(this.opts.startWindow ?? 0);
+  }
+
+  // ------------------------------------------------------------ helpers used by windows.js
+  get WT() { return this.T[this.window.key]; }
+  get multiplier() { return Math.min(this.T.COMBO_CAP, 1 + this.combo * this.T.COMBO_STEP); }
+
+  // `type` and `t` are the event's own: a payload field with the same name must not replace them.
+  emit(type, data = {}) { this.events.push({ ...data, type, t: this.time }); }
+
+  spawn(kind, x, y, props = {}) {
+    const K = KINDS[kind];
+    if (!K) throw new Error(`unknown kind ${kind}`);
+    if (!K.ui && !K.boss && this.entities.length >= this.T.ENTITY_CAP) return null;
+    const e = { id: this.nextId++, kind, x, y, vx: 0, vy: 0, r: K.r, t: 0, dead: false };
+    K.init?.(e, this);
+    Object.assign(e, props);
+    this.entities.push(e);
+    return e;
+  }
+
+  count(kind) {
+    let n = 0;
+    for (const e of this.entities) if (!e.dead && e.kind === kind) n++;
+    return n;
+  }
+
+  addScore(points, x, y) {
+    const p = Math.round(points);
+    if (p <= 0) return 0;
+    this.score += p;
+    this.emit('score', { x, y, points: p });
+    return p;
+  }
+
+  weapon(name, x, y, extra = {}) {
+    this.stats.weapons++;
+    this.emit('weapon', { name, x, y, ...extra });
+  }
+
+  damageBoss(n, by) {
+    const b = this.boss;
+    if (!b || b.dead || b.hitCd > 0) return false;
+    b.hp -= n;
+    b.hitCd = this.WT.BOSS_HIT_INVULN_S;
+    b.stun = Math.max(b.stun, 0.8);
+    b.tele = null;
+    this.stats.bossHits++;
+    this.hitstop = Math.max(this.hitstop, this.T.CUT_HITSTOP_MAX);
+    this.shake = Math.max(this.shake, 16);
+    this.addScore(1000 * this.multiplier, b.x, b.y);
+    this.emit('bossHit', { x: b.x, y: b.y, hp: b.hp, by });
+    if (b.hp <= 0) {
+      b.dead = true;
+      this.emit('bossDown', { x: b.x, y: b.y });
+      this._finish(true);
+    }
+    return true;
+  }
+
+  // ------------------------------------------------------------ flow
+  start() {
+    if (this.mode !== 'ready') return;
+    this.mode = 'play';
+    this.emit('start');
+  }
+
+  _enterWindow(index) {
+    this.windowIndex = index;
+    this.windowName = WINDOW_ORDER[index];
+    this.window = WINDOWS[this.windowName];
+    this.windowTime = 0;
+    this.rip = 0;
+    this.exitSpawned = false;
+    this.entities = [];
+    this.hazards = [];
+    this.pillars = [];
+    this.boss = null;
+    this.buffs = { eraser: 0, eye: 0, freeze: 0 };
+    this.timers = {};
+    this.window.enter(this);
+    this.emit('window', { name: this.windowName, index });
+  }
+
+  _beginRip(exit) {
+    this.mode = 'rip';
+    this.ripTimer = this.T.RIP_S;
+    this.stats.windowTimes.push(+this.windowTime.toFixed(2));
+    this.emit('ripStart', { from: this.windowName, to: WINDOW_ORDER[this.windowIndex + 1], x: exit.x, y: exit.y });
+  }
+
+  _finish(won) {
+    if (this.mode === 'clear' || this.mode === 'result') return;
+    this.won = won;
+    if (won) this.stats.windowTimes.push(+this.windowTime.toFixed(2));
+    this.mode = won ? 'clear' : 'result';
+    this.endTimer = won ? this.T.RESULT_DELAY_WIN_S : this.T.RESULT_DELAY_FAIL_S;
+    this.emit(won ? 'clear' : 'fail', { score: this.score, time: this.time });
+  }
+
+  /** Seconds until R restarts, once the result is up. */
+  get restartLock() { return this.mode === 'result' ? Math.max(0, this.endTimer) : Infinity; }
+
+  // ------------------------------------------------------------ tick
+  /** input: { x, y } in -1..1 (move), dash: true on the frame Space went down */
+  step(dt, input = {}) {
+    if (input.dash) this.dashBuffered = true;
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 40);
+    if (this.mode === 'ready') return;
+    if (this.mode === 'result') { this.endTimer -= dt; return; }
+    if (this.hitstop > 0) { this.hitstop = Math.max(0, this.hitstop - dt); return; }
+    if (this.mode === 'rip') {
+      this.ripTimer -= dt;
+      if (this.ripTimer <= 0) {
+        this._enterWindow(this.windowIndex + 1);
+        this.mode = 'play';
+        this.player.invuln = Math.max(this.player.invuln, this.T.RIP_INVULN_S);
+        this.trail.reset(this.player.x, this.player.y);
+      }
+      return;
+    }
+
+    this.time += dt;
+    this.windowTime += dt;
+    for (const k in this.buffs) this.buffs[k] = Math.max(0, this.buffs[k] - dt);
+    if (this.comboTimer > 0) { this.comboTimer -= dt; if (this.comboTimer <= 0) this.combo = 0; }
+
+    if (this.mode === 'clear') {
+      this.endTimer -= dt;
+      this._updateEntities(dt);
+      if (this.endTimer <= 0) { this.mode = 'result'; this.endTimer = this.T.RESULT_DELAY_FAIL_S; this.emit('result', { won: true }); }
+      return;
+    }
+
+    this._movePlayer(dt, input);
+    const closed = this.trail.update(dt, this.player.x, this.player.y);
+    this.window.update(this, dt);
+    this._updateEntities(dt);
+    this._updateHazards(dt);
+    this._updatePillars(dt);
+    if (closed) this._resolveLoop(closed);
+    this._contacts();
+    this._ripGauge();
+    this.entities = this.entities.filter(e => !e.dead);
+    if (this.boss?.dead) this.boss = null;
+  }
+
+  _movePlayer(dt, input) {
+    const T = this.T, p = this.player;
+    let mx = input.x || 0, my = input.y || 0;
+    const len = Math.hypot(mx, my);
+    if (len > 1) { mx /= len; my /= len; }
+    p.moving = len > 0.01;
+    if (p.moving) { const l = Math.hypot(mx, my); p.dirX = mx / l; p.dirY = my / l; }
+    p.invuln = Math.max(0, p.invuln - dt);
+    p.dashCd = Math.max(0, p.dashCd - dt);
+    if (this.dashBuffered && p.dashCd <= 0 && p.dashT <= 0) {
+      p.dashT = T.DASH_S;
+      p.dashCd = T.DASH_CD;
+      this.emit('dash', { x: p.x, y: p.y, dx: p.dirX, dy: p.dirY });
+    }
+    this.dashBuffered = false;
+    let vx, vy;
+    if (p.dashT > 0) {
+      p.dashT -= dt;
+      vx = p.dirX * T.DASH_SPEED; vy = p.dirY * T.DASH_SPEED;
+    } else {
+      vx = mx * T.PLAYER_SPEED; vy = my * T.PLAYER_SPEED;
+    }
+    const a = this.arena;
+    p.x = Math.max(a.x + p.r, Math.min(a.x + a.w - p.r, p.x + vx * dt));
+    p.y = Math.max(a.y + p.r, Math.min(a.y + a.h - p.r, p.y + vy * dt));
+  }
+
+  _updateEntities(dt) {
+    const frozen = this.buffs.freeze > 0;
+    for (const e of this.entities) {
+      if (e.dead) continue;
+      e.t += dt;
+      const K = KINDS[e.kind];
+      if (frozen && (K.harm && !K.boss)) continue;
+      K.update?.(e, this, dt);
+    }
+  }
+
+  _updateHazards(dt) {
+    const p = this.player;
+    for (const h of this.hazards) {
+      h.t += dt;
+      if (h.type !== 'band') continue;
+      const inBand = (x, y) => distToSegment(x, y, h.x1, h.y1, h.x2, h.y2) <= h.w / 2;
+      if (inBand(p.x, p.y)) this._hurt(p.x, p.y, 'rub');
+      const cut = this.trail.cutWhere(pt => inBand(pt.x, pt.y));
+      if (cut) { this.stats.trailCuts++; this.emit('trailCut', { x: cut.x, y: cut.y, by: 'rub' }); }
+    }
+    this.hazards = this.hazards.filter(h => h.t < h.life);
+  }
+
+  _updatePillars(dt) {
+    for (const pl of this.pillars) {
+      pl.t += dt;
+      if (pl.track && this.boss && pl.t < pl.delay) { pl.x = this.boss.x; pl.y = this.boss.y; }
+      if (!pl.struck && pl.t >= pl.delay) {
+        pl.struck = true;
+        this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r });
+        this.shake = Math.max(this.shake, 14);
+        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) this.damageBoss(1, 'extrude');
+        for (const e of this.entities) {
+          if (e.dead || KINDS[e.kind].ui || KINDS[e.kind].boss) continue;
+          if (Math.hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
+        }
+      }
+    }
+    this.pillars = this.pillars.filter(pl => pl.t < pl.delay + 1.2);
+  }
+
+  _kill(e, by) {
+    e.dead = true;
+    const K = KINDS[e.kind];
+    this.rip += K.rip || 0;
+    this.addScore((K.value || 0) * 100 * this.multiplier, e.x, e.y);
+    this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by });
+  }
+
+  /** The heart of the game: a loop closed. */
+  _resolveLoop({ loop, area, centroid, closedBy }) {
+    const T = this.T, p = this.player;
+    this.stats.loops++;
+    const caught = [];
+    for (const e of this.entities) {
+      if (e.dead) continue;
+      const K = KINDS[e.kind];
+      if (!K.capture) continue;
+      if (captures(loop, e.x, e.y, e.r, K.capture)) caught.push(e);
+    }
+    if (!caught.length) {
+      this.stats.emptyLoops++;
+      this.emit('emptyLoop', { loop, area, closedBy });
+      return;
+    }
+    // A close call: something that hurts was right next to the player when the loop shut.
+    let closeCall = false;
+    for (const e of this.entities) {
+      if (e.dead || !KINDS[e.kind].harm || caught.includes(e)) continue;
+      if (Math.hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
+    }
+    let units = 0, rip = 0, hostile = 0;
+    let exit = null;
+    const ui = [];
+    for (const e of caught) {
+      const K = KINDS[e.kind];
+      if (K.boss) { K.onCapture(e, this); continue; }
+      e.dead = true;
+      units += K.value || 0;
+      rip += K.rip || 0;
+      if (K.harm) hostile++;
+      if (K.exit) exit = e;
+      else if (K.ui) ui.push(e);
+      this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by: 'lasso' });
+    }
+    const n = caught.length;
+    this.combo++;
+    this.comboTimer = T.COMBO_WINDOW_S;
+    this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
+    this.stats.captures += n;
+    this.stats.biggest = Math.max(this.stats.biggest, n);
+    if (this.stats.firstCutAt === null) this.stats.firstCutAt = +this.time.toFixed(2);
+    if (closeCall) this.stats.closeCalls++;
+    const mult = this.multiplier * (1 + T.MULTI_BONUS * (n - 1)) * (closeCall ? T.CLOSE_CALL_MULT : 1);
+    const points = this.addScore(units * 100 * mult, centroid.x, centroid.y);
+    this.rip += rip;
+    this.hitstop = Math.max(this.hitstop, Math.min(T.CUT_HITSTOP_MAX, T.CUT_HITSTOP_S + T.CUT_HITSTOP_PER * (n - 1)));
+    this.shake = Math.max(this.shake, Math.min(T.SHAKE_MAX, T.SHAKE_BASE + T.SHAKE_PER * n));
+    this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
+    for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
+    if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
+    if (exit) this._beginRip(exit);
+  }
+
+  /** Catching many at once bursts the ink: everything hostile nearby goes too (the paint bucket). */
+  _inkBlast(c, n) {
+    const r = Math.min(260, this.T.BUCKET_R * (1 + 0.1 * (n - this.T.BUCKET_MIN)));
+    let k = 0;
+    for (const e of this.entities) {
+      const K = KINDS[e.kind];
+      if (e.dead || !K.harm || K.boss || K.ui) continue;
+      if (Math.hypot(e.x - c.x, e.y - c.y) <= r) { this._kill(e, 'blast'); k++; }
+    }
+    this.emit('blast', { x: c.x, y: c.y, r, n: k });
+  }
+
+  _contacts() {
+    const T = this.T, p = this.player;
+    const dashing = p.dashT > 0;
+    for (const e of this.entities) {
+      if (e.dead) continue;
+      const K = KINDS[e.kind];
+      // trail: an eraser buff wipes bullets that touch the line; otherwise contact cuts the line
+      if (K.cuts) {
+        if (K.cuts === 'rect') {
+          const cut = this.trail.cutWhere(pt => pt.x >= e.x - e.w / 2 - 4 && pt.x <= e.x + e.w / 2 + 4 && pt.y >= e.y - e.h / 2 - 4 && pt.y <= e.y + e.h / 2 + 4);
+          if (cut) { this.stats.trailCuts++; this.emit('trailCut', { x: cut.x, y: cut.y, by: e.kind }); }
+        } else if (this.buffs.eraser > 0 && K.bullet && this._touchesTrail(e)) {
+          this._kill(e, 'eraser');
+          continue;
+        } else {
+          const cut = this.trail.cutBy(e.x, e.y, e.r);
+          if (cut) {
+            this.stats.trailCuts++;
+            this.emit('trailCut', { x: cut.x, y: cut.y, by: e.kind });
+            // The line breaks, but it also stops the shot: a bullet is spent on the cut.
+            if (K.bullet) { e.dead = true; continue; }
+          }
+        }
+      }
+      if (!K.harm) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (dashing && K.dashKill && d <= e.r + T.DASH_KILL_R) {
+        this.stats.dashKills++;
+        this._kill(e, 'dash');
+        this.emit('dashKill', { x: e.x, y: e.y });
+        continue;
+      }
+      if (d <= e.r + p.r) {
+        if (!dashing) this._hurt(e.x, e.y, e.kind);
+        if (K.bullet && !dashing) e.dead = true;
+        continue;
+      }
+      if (!e.grazed && p.invuln <= 0 && grazes(p.x, p.y, p.r, e.x, e.y, e.r, T.GRAZE_BAND)) {
+        e.grazed = true;
+        this.stats.grazes++;
+        this.comboTimer = Math.max(this.comboTimer, 0.6);
+        this.addScore(T.GRAZE_SCORE * this.multiplier, p.x, p.y);
+        this.emit('graze', { x: (p.x + e.x) / 2, y: (p.y + e.y) / 2 });
+      }
+    }
+  }
+
+  _touchesTrail(e) {
+    const pts = this.trail.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (distToSegment(e.x, e.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= e.r) return true;
+    }
+    return false;
+  }
+
+  _hurt(x, y, by) {
+    const p = this.player, T = this.T;
+    if (p.invuln > 0 || this.mode !== 'play') return;
+    if (!this.opts.god) p.ink -= 1;
+    p.invuln = T.INVULN_S;
+    this.stats.hits++;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.hitstop = Math.max(this.hitstop, T.HIT_HITSTOP_S);
+    this.shake = Math.max(this.shake, 8);
+    // Getting hit drops the loop you were drawing.
+    this.trail.reset(p.x, p.y);
+    this.emit('hit', { x, y, by, ink: p.ink });
+    if (p.ink <= 0) this._finish(false);
+  }
+
+  _ripGauge() {
+    const w = this.window;
+    if (!w.exitKind || this.exitSpawned || this.mode !== 'play') return;
+    const goal = this.WT.RIP_GOAL;
+    if (this.windowTime >= this.WT.SOFT_CAP_S) this.rip = Math.max(this.rip, goal);
+    if (this.rip >= goal) {
+      this.exitSpawned = true;
+      const s = farSpot(this, 240, 90);
+      const e = this.spawn(w.exitKind, s.x, s.y);
+      this.emit('exitSpawn', { x: e.x, y: e.y, label: w.exitLabel });
+    }
+  }
+
+  /** Snapshot for HUD, QA (`window.__dotgevoV2.getDebugState()`) and tests. */
+  debugState() {
+    const p = this.player;
+    return {
+      mode: this.mode, window: this.windowName, windowIndex: this.windowIndex, windowTime: +this.windowTime.toFixed(2),
+      time: +this.time.toFixed(2), score: this.score, combo: this.combo, multiplier: +this.multiplier.toFixed(2),
+      ink: p.ink, player: { x: +p.x.toFixed(1), y: +p.y.toFixed(1), invuln: +p.invuln.toFixed(2), dashCd: +p.dashCd.toFixed(2) },
+      trailPoints: this.trail.points.length, rip: +this.rip.toFixed(2), ripGoal: this.window.exitKind ? this.WT.RIP_GOAL : null,
+      exitSpawned: this.exitSpawned, usedUi: [...this.usedUi].sort(), buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),
+      boss: this.boss ? { hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,
+      entities: this.entities.reduce((m, e) => { m[e.kind] = (m[e.kind] || 0) + 1; return m; }, {}),
+      won: this.won, stats: { ...this.stats, windowTimes: [...this.stats.windowTimes] }, seed: this.seed,
+    };
+  }
+}
+
+export { polygonCentroid };

@@ -1,0 +1,8 @@
+{
+  "_note": "Pixel sprites that replace the code-drawn ones in src/v2/render.js. Drop <key>.png here and add the key to the list. Keys are entity kinds (findbox, tool_eraser, ...); a brush may also be brush_<color>. Sprites by Duri, pack dotgevo-v2-sprites 1.0.0 (2026-12-10).",
+  "sprites": [
+    "scrollthumb", "findbox",
+    "brush", "brush_cobalt", "brush_ochre", "tool_eraser", "layer_eye", "layer_lock", "new3d",
+    "extrude", "gizmo"
+  ]
+}

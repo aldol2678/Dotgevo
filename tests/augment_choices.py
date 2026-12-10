@@ -21,7 +21,7 @@ class AugmentChoices(TestCase):
         self.addCleanup(server.server_close)
         Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
-        url = f'http://127.0.0.1:{server.server_port}/?qa'
+        url = f'http://127.0.0.1:{server.server_port}/v1.html?qa'
         with sync_playwright() as pw:
             browser = pw.chromium.launch(
                 executable_path=os.environ.get('CHROMIUM_PATH'),

@@ -1,7 +1,7 @@
 /**
  * Sponsor audio (ElevenLabs, browser-generated 2026-12-07) + WebAudio fallback.
  *
- * - 13 SFX MP3s + 4 narration lines (Amara, Eleven v4) live preloaded under
+ * - 15 SFX MP3s + 4 narration lines (Amara, Eleven v4) live preloaded under
  *   sponsors/elevenlabs/ (see sponsors/elevenlabs/GENERATION_LOG.md). No runtime
  *   API calls: everything is bundled and preloaded, the in-game "generation"
  *   is pretend (GDD §2.7.1).
@@ -42,6 +42,8 @@ const SFX_FILES = {
   toast: 'sfx/sfx-11-toast.mp3',
   voiceWave: 'sfx/sfx-12-voice-wave.mp3',
   land: 'sfx/sfx-13-land.mp3',
+  blast: 'sfx/sfx-14-blast.mp3', // v2: ink blast (4+ hostiles in one close)
+  tear: 'sfx/sfx-15-tear.mp3', // v2: window tear (escape UI lassoed)
 };
 const NARR_FILES = {
   n1: 'narr/narr-01-dot-to-line.mp3', // 0D → 1D
@@ -304,6 +306,28 @@ export class AudioSystem {
   playHit() {
     this._playMp3('hit', SFX_FILES.hit, {
       fallback: () => this._tone(160, 0.22, 'sawtooth', 0.18, 65),
+    });
+  }
+
+  /** v2 ink blast: 4+ hostiles closed in one lasso. MP3 is the explosion SFX (sfx-14). */
+  playBlast() {
+    this._playMp3('blast', SFX_FILES.blast, {
+      volume: 0.9,
+      fallback: () => {
+        this._tone(120, 0.5, 'sine', 0.2, 50); // deep paper boom
+        this._tone(NOTES.A5, 0.4, 'triangle', 0.14, NOTES.C6); // bright chime burst
+      },
+    });
+  }
+
+  /** v2 window tear: escape UI lassoed, the window rips open. MP3 is the tear SFX (sfx-15). */
+  playTear() {
+    this._playMp3('tear', SFX_FILES.tear, {
+      volume: 0.85,
+      fallback: () => {
+        this._tone(900, 0.35, 'sawtooth', 0.08, 240); // crisp paper rip
+        this._tone(196, 0.5, 'sine', 0.12, 147); // low warm tone
+      },
     });
   }
 

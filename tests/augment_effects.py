@@ -144,7 +144,7 @@ class AugmentEffects(TestCase):
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 try:
                     page.clock.install(time='2030-01-01T00:00:00Z')
-                    page.goto(f'http://127.0.0.1:{server.server_port}/?qa')
+                    page.goto(f'http://127.0.0.1:{server.server_port}/v1.html?qa')
                     page.wait_for_function("window.JeomJeom?.getDebugState().webgl3d")
                     # Slow software rendering must not let the real three-second auto-pick beat a fixture.
                     # The separate choice-clock test validates that deadline.

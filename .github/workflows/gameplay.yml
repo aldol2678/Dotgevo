@@ -7,6 +7,7 @@ on:
       - 'games/jeomjeom/**'
       - 'tests/gameplay_smoke.py'
       - 'tests/webgl_recovery.py'
+      - 'tests/v2_smoke.py'
       - '.github/workflows/gameplay.yml'
 
 permissions:
@@ -38,3 +39,5 @@ jobs:
       - run: python tests/gameplay_smoke.py
       - name: Test WebGL context restoration and Canvas fallback
         run: python tests/webgl_recovery.py -v
+      - name: v2.0 core — first key, keyboard loop, bot through all windows
+        run: python tests/v2_smoke.py -v

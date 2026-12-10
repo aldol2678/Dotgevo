@@ -51,12 +51,45 @@ function makeAudio(t) {
 
 test('every bundled sound the game preloads is in the repository', (t) => {
   const { preloaded } = makeAudio(t);
-  assert.equal(preloaded.length, 17, '13 sound effects and 4 narration lines');
+  assert.equal(preloaded.length, 19, '15 sound effects and 4 narration lines');
   assert.equal(new Set(preloaded).size, preloaded.length, 'no file is listed twice');
   for (const path of preloaded) {
     assert.ok(existsSync(GAME_ROOT + path), `${path} is missing from the bundle`);
   }
   assert.ok(preloaded.includes(LAND));
+});
+
+test('an ink blast plays the recorded clip', (t) => {
+  const { audio, made } = makeAudio(t);
+  audio.playBlast();
+
+  assert.equal(made.length, 1);
+  assert.equal(made[0].src, 'sponsors/elevenlabs/sfx/sfx-14-blast.mp3');
+  assert.equal(made[0].volume, 0.9);
+  assert.equal(made[0].plays, 1);
+});
+
+test('a window tear plays the recorded clip', (t) => {
+  const { audio, made } = makeAudio(t);
+  audio.playTear();
+
+  assert.equal(made.length, 1);
+  assert.equal(made[0].src, 'sponsors/elevenlabs/sfx/sfx-15-tear.mp3');
+  assert.equal(made[0].volume, 0.85);
+  assert.equal(made[0].plays, 1);
+});
+
+test('a blast and a tear fall back to synth tones when the clips failed to load', (t) => {
+  const { audio, made } = makeAudio(t);
+  let tones = 0;
+  audio._tone = () => { tones += 1; };
+  audio._mp3Ok.blast = false;
+  audio._mp3Ok.tear = false;
+  audio.playBlast();
+  audio.playTear();
+
+  assert.equal(made.length, 0);
+  assert.equal(tones, 4, 'boom + chime for the blast, rip + warm tone for the tear');
 });
 
 test('a landing plays the recorded clip, quieter than the other effects', (t) => {

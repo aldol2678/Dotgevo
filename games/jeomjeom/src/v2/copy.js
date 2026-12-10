@@ -1,0 +1,167 @@
+// v2.0: every word the player reads, in one place (GDD v2.0 §8). DOM-free.
+// Rules, checked by tests/v2-copy.test.mjs:
+//   1. English only.
+//   2. One verb for the action: "loop". What it does is "cut"; leaving a window is "tear".
+//   3. Guides drawn on the canvas while the player moves are GUIDE_MAX characters or fewer.
+//   4. Only the keys in KEYS are ever named.
+
+export const GUIDE_MAX = 34;
+
+/** The keys the game listens to (main.js) and how they are written on screen. */
+export const KEYS = {
+  move: 'WASD',
+  moveAlt: 'arrow keys',
+  dash: 'Space',
+  restart: 'R',
+  mute: 'M',
+  pause: 'P',
+  pauseAlt: 'Esc',
+};
+
+const n = (v) => v.toLocaleString('en-US');
+
+export const COPY = {
+  title: {
+    name: 'DOTGEVO',
+    tagline: 'Loop it. Cut it. Tear through every window.',
+    route: 'TXT.EXE  →  PAINT.EXE  →  VIEWPORT',
+    controls: [
+      `Move with ${KEYS.move} or the ${KEYS.moveAlt}. Your path is an ink line.`,
+      `Close the line into a loop and everything inside is cut. ${KEYS.dash} dashes.`,
+    ],
+    demoWord: 'loop around me',
+    demoCut: 'CUT',
+    start: `Press ${KEYS.move} or click to start`,
+    keys: `${KEYS.mute} mute  ·  ${KEYS.pause} pause`,
+    best: (score) => `BEST ${n(score)}`,
+  },
+
+  // The three programs. `hint` sits in the menu bar; it is the one thing to try in that window.
+  windows: {
+    txt: { title: 'untitled.txt — TXT.EXE', dimension: '0D–1D', exitLabel: 'FIND', hint: 'Loop anything to cut it' },
+    paint: { title: 'canvas.png — PAINT.EXE', dimension: '2D', exitLabel: 'NEW 3D LAYER', hint: 'Loop many at once for an ink blast' },
+    viewport: { title: 'scene.blend — VIEWPORT', dimension: '3D', exitLabel: null, hint: 'Loop EXTRUDE to hit the Eraser' },
+  },
+  menus: {
+    txt: ['File', 'Edit', 'Format', 'View', 'Help'],
+    paint: ['File', 'Edit', 'Image', 'Layer', 'Filter'],
+    viewport: ['File', 'Edit', 'Add', 'Object', 'Render'],
+  },
+
+  // What is typed in TXT.EXE. The starter line is the first thing the player loops.
+  starterLine: 'loop around me',
+  lines: [
+    'lorem ipsum dolor', 'TODO: fix later', 'the quick brown fox', 'draft_final_v2', 'untitled', 'hello, world',
+    '// do not delete', 'meeting notes 12/10', 'dot dot dot', 'select all', 'copy of copy', 'undo undo undo',
+  ],
+
+  hud: {
+    ink: 'INK',
+    score: (score) => `SCORE ${n(score)}`,
+    multiplier: (m) => `×${m.toFixed(1)}`,
+    tear: 'TEAR',
+    exitOpen: (label) => `LOOP ${label}`,
+    boss: 'THE ERASER',
+    buffs: { eraser: 'ERASING', eye: 'LAYER HIDDEN', freeze: 'LOCKED' },
+    progress: (index, of, time) => `${index}/${of}  ${time}`,
+  },
+
+  // Said on the canvas, next to the thing itself (rule 3).
+  guide: {
+    firstLoop: 'WALK A LOOP AROUND IT',
+    empty: 'nothing inside',
+    graze: 'graze',
+    ui: {
+      scrollthumb: 'loop it: clears the page',
+      findbox: 'loop it: tears this window open',
+      tool_eraser: 'loop it: your line erases shots',
+      layer_eye: 'loop it: hides every shot',
+      layer_lock: 'loop it: freezes everything',
+      new3d: 'loop it: tears this window open',
+      extrude: 'loop it: a pillar hits the Eraser',
+      gizmo: 'loop it: holds the Eraser still',
+    },
+  },
+
+  banner: {
+    cut: (count) => (count > 1 ? `CUT ×${count}` : 'CUT'),
+    closeCall: 'CLOSE CALL',
+    combo: (count) => `COMBO ${count}`,
+    blast: 'INK BLAST',
+    exitOpen: (label) => `${label} IS OPEN`,
+    bossHit: (hp) => `HIT! ${hp} LEFT`,
+    bossDown: 'ERASER ERASED',
+  },
+
+  // The name that pops when a UI object is looped (the `weapon` event carries it).
+  weapon: {
+    scrollthumb: 'SCROLL',
+    tool_eraser: 'ERASER',
+    layer_eye: 'HIDE LAYER',
+    layer_lock: 'LOCK',
+    extrude: 'EXTRUDE',
+    gizmo: 'XYZ LOCK',
+  },
+
+  // Lettering on the code-drawn icons (used where no pixel sprite is listed).
+  sprite: {
+    findTitle: 'Find',
+    findField: 'exit',
+    findGo: 'GO',
+    new3d: 'NEW 3D LAYER',
+    extrude: '⇑ Extrude',
+    bossBand: 'ERASE',
+    bossStunned: 'LOCKED',
+  },
+
+  rip: (w) => `${w.dimension} · ${w.hint}`,
+
+  result: {
+    winBar: 'Export complete — result.png',
+    failBar: 'Error — the program stopped responding',
+    winHead: 'ALL WINDOWS TORN',
+    failHead: 'ERASED',
+    best: (score) => `BEST ${n(score)}`,
+    newBest: 'NEW BEST',
+    rows: {
+      time: 'Time',
+      cut: 'Cut',
+      biggest: (count, biggest) => `${count}  (biggest ×${biggest})`,
+      combo: 'Max combo',
+      close: 'Close calls / grazes',
+      hits: 'Hits taken',
+    },
+    windowEnded: 'ended here',
+    windowUnseen: '—',
+    restart: `Press ${KEYS.restart} to restart`,
+    restartIn: (s) => `Restart in ${s}s`,
+    // One thing to try next time, by the window the run ended in.
+    tips: {
+      txt: 'Tip: letters snap your line. Keep loops small while a cursor is firing.',
+      paint: 'Tip: pixels never snap your line. Let them bunch up, then loop them all.',
+      viewport: 'Tip: loop EXTRUDE the moment it appears. Every pillar is a hit.',
+    },
+    stamps: {
+      unerased: { name: 'UNERASED', how: 'take no hits' },
+      bigLoop: { name: 'BIG LOOP', how: (count) => `cut ${count} in one loop` },
+      closeShave: { name: 'CLOSE SHAVE', how: (count) => `${count} close calls` },
+    },
+  },
+
+  pause: {
+    head: 'PAUSED',
+    resume: `${KEYS.pause} or ${KEYS.pauseAlt} to resume`,
+  },
+};
+
+/** Every string in COPY, with sample arguments filled in: `[path, text]` pairs for tests and reviews. */
+export function allCopy(node = COPY, path = 'COPY') {
+  if (typeof node === 'string') return [[path, node]];
+  if (typeof node === 'function') {
+    const sample = path === 'COPY.rip' ? [COPY.windows.paint] : [8, 8, '0:00.0'];
+    return allCopy(node(...sample), path);
+  }
+  if (Array.isArray(node)) return node.flatMap((v, i) => allCopy(v, `${path}[${i}]`));
+  if (node && typeof node === 'object') return Object.entries(node).flatMap(([k, v]) => allCopy(v, `${path}.${k}`));
+  return [];
+}

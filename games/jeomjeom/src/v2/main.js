@@ -1,0 +1,177 @@
+// v2.0 browser entry (index.html). Fixed 60 Hz simulation, Canvas2D drawing, ElevenLabs sound from v1.
+// URL: ?seed=N  ?window=0|1|2 (start window, QA)  ?god=1 (no ink loss, QA)  ?bot=1 (lasso bot plays)
+//      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
+
+import { AudioSystem } from '../audio.js';
+import { CoreGame } from './core.js';
+import { Renderer } from './render.js';
+import { LassoBot } from './bot.js';
+import { loadBest, recordBest } from './summary.js';
+
+const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
+const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
+
+async function boot() {
+  const res = await fetch('./balance.json');
+  const balance = await res.json();
+  const params = new URLSearchParams(window.location.search);
+  const canvas = document.getElementById('game-canvas');
+  const opts = {
+    seed: Number(params.get('seed')) || (Date.now() & 0xffff),
+    startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
+    god: params.get('god') === '1',
+  };
+  let speed = Math.max(1, Math.min(8, Number(params.get('speed')) || 1)); // QA: run the clock faster
+  const game = new CoreGame(balance.v2, opts);
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const renderer = new Renderer(canvas, game, { reducedMotion: reduced });
+  const spritesReady = renderer.sprites.load();
+  const bgReady = renderer.bg.load();
+  const modelsReady = renderer.models.load();
+  const layerReady = modelsReady.then(() => renderer.layer3d.init(renderer.models)); // false: code-drawn art stays
+  const audio = new AudioSystem();
+  let bot = params.get('bot') === '1' ? new LassoBot() : null;
+  let paused = false;
+  // Best score (GDD v2.0 §9). A run that had QA help at any point is shown but never recorded.
+  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+  let best = loadBest(storage);
+  let newBest = false;
+  let assisted = opts.god || !!bot || opts.startWindow > 0;
+  const held = new Set();
+  let dashPressed = false;
+
+  const restart = () => {
+    game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
+    newBest = false;
+    assisted = game.opts.god || !!bot || opts.startWindow > 0;
+    renderer.flashes = [];
+    renderer.banners = [];
+    renderer.rip = null;
+    renderer.particles.clear();
+  };
+
+  const begin = () => {
+    audio.unlock();
+    if (game.mode === 'ready') game.start();
+  };
+
+  const MOVE = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+  window.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return; // never steal browser shortcuts (Ctrl+F stays the browser's)
+    const code = ev.code;
+    if (MOVE[code] || code === 'Space') ev.preventDefault();
+    if (code === 'KeyR' && game.mode === 'result') { if (game.restartLock <= 0) restart(); return; }
+    if (code === 'KeyM') { audio.toggleMute(); return; }
+    if ((code === 'KeyP' || code === 'Escape') && (game.mode === 'play' || game.mode === 'rip')) {
+      paused = !paused;
+      audio.setPaused(paused);
+      return;
+    }
+    if (MOVE[code]) { held.add(MOVE[code]); begin(); }
+    if (code === 'Space' && !ev.repeat) { dashPressed = true; begin(); }
+  });
+  window.addEventListener('keyup', (ev) => { if (MOVE[ev.code]) held.delete(MOVE[ev.code]); });
+  window.addEventListener('blur', () => { held.clear(); if (game.mode === 'play') { paused = true; audio.setPaused(true); } });
+  canvas.addEventListener('pointerdown', () => { begin(); canvas.focus?.(); });
+
+  const input = () => ({
+    x: (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0),
+    y: (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0),
+    dash: dashPressed,
+  });
+
+  const playSounds = (events) => {
+    for (const e of events) {
+      switch (e.type) {
+        case 'start': audio.playStart(); break;
+        case 'cut':
+          audio.playCut();
+          audio.playFaceClose(e.n >= 3, FACE_STEPS[Math.min(FACE_STEPS.length - 1, e.combo - 1)]);
+          break;
+        case 'emptyLoop': audio.playRollBeat(); break;
+        case 'graze': audio.playPickup(2); break;
+        case 'hit': audio.playHit(); break;
+        case 'dash': audio.playDash(); break;
+        case 'dashKill': audio.playLunge(); break;
+        case 'weapon': audio.playMagnet(); break;
+        case 'blast': audio.playBlast(); break;
+        case 'exitSpawn': audio.playToast(); break;
+        case 'ripStart': audio.playTear(); break;
+        case 'window': if (NARRATION_ON_ENTER[e.name]) audio.playNarration(NARRATION_ON_ENTER[e.name]); break;
+        case 'bossIn': audio.playVoiceWave(); break;
+        case 'telegraph': audio.playShot('vermilion'); break;
+        case 'pillar': audio.playFold(3); break;
+        case 'bossHit': audio.playHit(); break;
+        case 'bossDown': audio.playEvolve('A5'); break;
+        case 'fail': audio.playHit(); break;
+        default: break;
+      }
+    }
+  };
+
+  const keepBest = (events) => {
+    for (const e of events) {
+      if (e.type !== 'clear' && e.type !== 'fail') continue;
+      ({ best, isNew: newBest } = recordBest(storage, game.score, { assisted }));
+    }
+  };
+
+  // QA contract (Instinct): same shape idea as v1's getDebugState, scoped to v2.
+  window.__dotgevoV2 = {
+    game,
+    getDebugState: () => game.debugState(),
+    bot(on = true) { bot = on ? new LassoBot() : null; if (bot) assisted = true; begin(); return !!bot; },
+    god(on = true) { game.opts.god = on; if (on) assisted = true; return on; },
+    setWindow(i) { assisted = true; game._enterWindow(i); game.mode = 'play'; return game.windowName; },
+    restart,
+    speed(n = 1) { speed = Math.max(1, Math.min(8, n)); return speed; },
+    sprites: () => renderer.sprites.keys(), // pixel sprites in use; every other kind is code-drawn
+    spritesReady,
+    best: () => ({ best, newBest, assisted }),
+    bg: () => renderer.bg.keys(), // window background photos in use; the rest is the solid page colour
+    bgReady,
+    models: () => renderer.models.keys(), // GLB models in use; every other kind is code-drawn
+    modelsReady,
+    layer3d: () => renderer.layer3d.state(), // the three.js layer: on or off, and frames drawn per kind
+    layerReady,
+    log: [],
+  };
+
+  const DT = 1 / 60;
+  let last = performance.now();
+  let acc = 0;
+  const frame = (now) => {
+    const elapsed = Math.min(0.1, (now - last) / 1000);
+    const simElapsed = elapsed * speed;
+    last = now;
+    if (!paused) {
+      acc += simElapsed;
+      while (acc >= DT) {
+        const inp = bot && game.mode !== 'ready' ? bot.input(game, DT) : input();
+        game.step(DT, inp);
+        dashPressed = false;
+        acc -= DT;
+      }
+      if (game.events.length) {
+        renderer.consume(game.events);
+        playSounds(game.events);
+        keepBest(game.events);
+        const log = window.__dotgevoV2.log;
+        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack });
+        if (log.length > 400) log.splice(0, log.length - 400);
+        game.events.length = 0;
+      }
+      audio.update?.(elapsed);
+    }
+    renderer.draw(paused ? 0 : elapsed, { paused, restartLock: game.restartLock, best, newBest });
+    canvas.dataset.mode = game.mode;
+    canvas.dataset.window = game.windowName;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+boot().catch((err) => {
+  console.error('[DOTGEVO v2] boot failed', err);
+  document.body.dataset.bootError = String(err);
+});

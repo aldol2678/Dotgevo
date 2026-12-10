@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DOTGEVO</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23F4EFE4'/><circle cx='16' cy='16' r='10' fill='%23141414'/><circle cx='16' cy='16' r='2.5' fill='%23E4451F'/></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- three.js is vendored locally (no CDN); see vendor/three/README.md -->
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/0.187.0/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="app" data-frame="terminal" data-state="ready">
+    <div id="stage-shell">
+      <!-- WebGL canvas for the 3D stage; sits under the 2D canvas, which becomes a transparent overlay in 3D -->
+      <canvas id="gl-canvas" aria-hidden="true"></canvas>
+      <canvas id="game-canvas" tabindex="-1" aria-label="DOTGEVO playfield" width="1280" height="720"></canvas>
+
+      <div id="opening-caption">
+        <h1 id="opening-title"><span class="opening-wordmark">DOTGEVO</span> <span class="opening-tagline">FROM DOT TO DIMENSION</span></h1>
+        <button type="button" id="title-start">
+          <span class="title-path">Dot → Line → Plane → Solid</span>
+          <span class="title-keys"><kbd>WASD</kbd> Move <i>·</i> <kbd>Space</kbd> Burst <i>·</i> <kbd>Click</kbd>/<kbd>F</kbd> Ink</span>
+          <span class="title-go">Click or press WASD to start · New moves unlock as you evolve</span>
+        </button>
+      </div>
+
+      <!-- Hybrid Art Program DOM Overlay Frame (§2.6) -->
+      <div id="art-frame">
+        <!-- Top Title Bar (<= 22px) -->
+        <div id="frame-top">
+          <div class="frame-left">
+            <span class="frame-document">
+              <canvas id="editor-mark" width="108" height="72" aria-hidden="true"></canvas>
+              <span id="frame-filename">UNTITLED.TXT</span>
+            </span>
+            <span id="frame-cursor">|</span>
+            <span id="hud-time" class="hud-only">0:00.00</span>
+          </div>
+          <div class="frame-center">
+            <div id="unlock-toast"></div>
+          </div>
+          <div class="frame-right hud-only">
+            <span id="augment-stamps"></span>
+            <span id="hud-score" title="Score">0</span>
+            <span id="hud-combo" title="Combo multiplier">×1.0</span>
+            <span id="hud-ink" role="img" aria-label="Ink 3 of 3">
+              <span id="hud-ink-title" aria-hidden="true">INK</span>
+              <span class="ink-pip"></span>
+              <span class="ink-pip"></span>
+              <span class="ink-pip"></span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Left Toolbar (visible in 1D/2D/3D) -->
+        <div id="frame-left-bar">
+          <div class="tool-slot" data-tool="pencil" title="Pencil">✎</div>
+          <div class="tool-slot" data-tool="line" title="Line">╱</div>
+          <div class="tool-slot" data-tool="lasso" title="Face">◯</div>
+          <div class="tool-slot" data-tool="cube" title="Solid">⬡</div>
+        </div>
+
+        <!-- Right Layers Strip (visible in 2D/3D) -->
+        <div id="frame-right-bar">
+          <div class="layer-head">LAYERS</div>
+          <div class="layer-row" id="layer-bg" title="Background layer"><span>◉</span> BG</div>
+          <div class="layer-row" id="layer-sketch"><span>○</span> Sketch</div>
+          <div class="layer-row" id="layer-color"><span>○</span> Color</div>
+          <div class="layer-row" id="layer-shadow"><span>○</span> Shadow</div>
+          <div class="layer-meta">
+            <div id="hud-gen-dots">
+              <span class="gen-dot"></span>
+              <span class="gen-dot"></span>
+              <span class="gen-dot"></span>
+              <span class="gen-dot"></span>
+              <span class="gen-dot"></span>
+            </div>
+            <div id="hud-complete">0%</div>
+          </div>
+        </div>
+
+        <!-- Bottom Bar (<= 24px) -->
+        <div id="frame-bottom">
+          <div class="bottom-left hud-only">
+            <span id="hud-gauge-ring" aria-hidden="true">◐</span>
+            <span id="hud-progress"><span id="hud-progress-label">Next</span><span id="hud-gauge-text">0/6</span></span>
+            <span id="hud-dim-label">0D · Dot</span>
+            <span id="hud-key-cue"><kbd id="hud-key-cue-key">F</kbd><span id="hud-key-cue-label"></span></span>
+          </div>
+          <div id="hud-keys" class="hud-only" role="list" aria-label="Controls"></div>
+          <div class="bottom-center hud-only">
+            <div id="hud-palette">
+              <button type="button" class="swatch" data-color="ink" data-label="Ink Black" aria-label="Ink Black, 0 drops" aria-pressed="false">
+                <span class="sw-shape">●</span><span class="sw-key">1</span><span class="sw-cnt">0</span>
+              </button>
+              <button type="button" class="swatch" data-color="vermilion" data-label="Vermilion" aria-label="Vermilion, 0 drops" aria-pressed="false">
+                <span class="sw-shape">▲</span><span class="sw-key">2</span><span class="sw-cnt">0</span>
+              </button>
+              <button type="button" class="swatch" data-color="cobalt" data-label="Cobalt" aria-label="Cobalt, 0 drops" aria-pressed="false">
+                <span class="sw-shape">■</span><span class="sw-key">3</span><span class="sw-cnt">0</span>
+              </button>
+              <button type="button" class="swatch" data-color="ochre" data-label="Ochre" aria-label="Ochre, 0 drops" aria-pressed="false">
+                <span class="sw-shape">★</span><span class="sw-key">4</span><span class="sw-cnt">0</span>
+              </button>
+              <div id="hud-quill" class="stock-pill" title="Line fragments">
+                <span>╱</span><span id="hud-quill-cnt">0</span>
+              </div>
+              <div id="hud-faces" class="stock-pill" title="Paper pieces">
+                <span>◆</span><span id="hud-faces-cnt">0</span>
+              </div>
+            </div>
+            <div id="hud-shape-badge">△</div>
+            <div id="hud-ai-tools">
+              <button type="button" class="ai-tool" data-tool="generate" title="1 · Generate — Spend 1 part to summon a paper crane"><span class="ai-cd"></span><span class="ai-key">1</span><span class="ai-name">Generate</span></button>
+              <button type="button" class="ai-tool" data-tool="texture" title="2 · Texture — Repaint the floor. The first two uses can each raise a step."><span class="ai-cd"></span><span class="ai-key">2</span><span class="ai-name">Texture</span></button>
+              <button type="button" class="ai-tool" data-tool="voice" title="3 · Sound Wave — Stun nearby enemies"><span class="ai-cd"></span><span class="ai-key">3</span><span class="ai-name">Sound Wave</span></button>
+            </div>
+            <div id="hud-prompt-bar"><span id="hud-prompt-fill"></span><span id="hud-prompt-text"></span><span id="hud-parts-wrap">◆<span id="hud-parts-cnt">0</span></span></div>
+          </div>
+          <div class="bottom-right hud-only">
+            <span id="hud-hint"></span>
+            <button id="mute-btn" type="button" title="Mute sound (M)" aria-label="Mute sound" aria-pressed="false">♪</button>
+            <button id="pause-btn" type="button" title="Pause (Esc / P)" aria-label="Pause" aria-controls="pause-overlay">Ⅱ</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="augment-dialog" class="hidden" role="dialog" aria-modal="true" aria-labelledby="augment-title" aria-describedby="augment-help">
+        <section class="augment-panel">
+          <h2 id="augment-title"></h2>
+          <div id="augment-cards"></div>
+          <p id="augment-help">← → or A D to browse · Space, Enter or click to choose <span id="augment-countdown"></span></p>
+        </section>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="gl-lost-overlay" class="hidden" role="status">
+        <div class="pause-card">
+          <div class="pause-title">Restoring the canvas…</div>
+          <div class="pause-sub">Graphics connection lost. Play will resume when the canvas returns or a simpler view is ready. Press R to restart.</div>
+        </div>
+      </div>
+      <div id="pause-overlay" class="hidden" role="dialog" aria-labelledby="pause-title">
+        <div class="pause-card">
+          <div class="pause-title" id="pause-title">Paused</div>
+          <div id="pause-keys" aria-label="Controls in this dimension"></div>
+          <div class="pause-sub">Esc or P to resume · R to restart</div>
+          <div class="pause-actions"><button id="btn-resume" type="button">Resume</button><button id="btn-pause-restart" type="button">Restart</button></div>
+        </div>
+      </div>
+
+      <!-- Result & Artwork Archive Overlay (§3.10) -->
+      <div id="result-overlay" class="hidden" role="dialog" aria-labelledby="result-heading">
+        <div class="result-card">
+          <h1 id="result-heading" tabindex="-1">You became a solid</h1>
+          <div id="result-unlock" hidden>
+            <strong id="result-unlock-title">STAGE 2 : THE SCISSORS UNLOCKED</strong>
+            <span id="result-unlock-line"></span>
+          </div>
+          <div id="result-archive-wrap">
+            <canvas id="archive-canvas" role="img" aria-label="Artwork from this run" width="960" height="540"></canvas>
+            <!-- The clear timelapse plays over the finished artwork and is removed when it ends. -->
+            <canvas id="timelapse-canvas" width="960" height="540" aria-hidden="true" hidden></canvas>
+            <ol id="timelapse-steps" aria-hidden="true" hidden></ol>
+          </div>
+          <div id="result-title" hidden><span class="title-lbl">TITLE</span><span id="result-epithet"></span></div>
+          <div id="result-lineage" hidden></div>
+          <div id="result-stamps" hidden aria-label="Challenge stamps"></div>
+          <div id="result-stats">
+            <div><span class="stat-lbl">SCORE</span><span id="res-score">0</span></div>
+            <div><span class="stat-lbl">TIME</span><span id="res-time">0:00.00</span></div>
+            <div><span class="stat-lbl">MAX COMBO</span><span id="res-combo">×1.0</span></div>
+            <div><span class="stat-lbl">BEST</span><span id="res-best">0</span></div>
+          </div>
+          <details id="result-details"><summary>Score breakdown</summary><div id="result-breakdown"></div></details>
+          <div id="result-augments"></div>
+          <details id="title-codex" hidden><summary id="title-codex-count">Titles</summary><ol id="title-codex-list"></ol></details>
+          <details id="augment-archive" hidden><summary>Archive</summary><div id="augment-archive-content"></div></details>
+          <div id="result-actions">
+            <button id="btn-restart" type="button" disabled>Restart available in 2s</button>
+            <button id="btn-save-png" type="button">Enter · Save artwork as PNG</button>
+          </div>
+          <div id="result-credits">
+            DOTGEVO · Original concept by ARK · Review and 3D development by Athena · Game design by Duri · ALDOL Studio
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

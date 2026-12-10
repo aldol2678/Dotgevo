@@ -1,8 +1,8 @@
 {
   "$schema": "https://opengame.io/schema/opengame.json",
   "title": "DOTGEVO",
-  "tagline": "From dot to dimension — fold your 2D drawings into a 3D origami world.",
-  "description": "Start as a single ink dot on warm graph paper, evolve into a line and a plane, draw closed faces to cut colored paper parts, and fold your sheet into a 3D origami stage. Complete Chapter 1 and export your unique run artwork as a PNG.",
+  "tagline": "Loop it. Cut it. Tear through every window.",
+  "description": "You are a dot of ink loose inside a computer. Your path is a line: close it into a loop and everything inside is cut out at once. Loop text, pixels and bullets, turn scrollbars, layer locks and Extrude buttons into weapons, and tear your way from a text editor through a paint program into a 3D viewport to face the Eraser.",
   "genre": "action-adventure",
   "kind": "game",
   "build": {

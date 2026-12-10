@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>DOTGEVO v2</title>
+  <script>
+    const destination = new URL("./", window.location.href);
+    destination.search = window.location.search;
+    destination.hash = window.location.hash;
+    window.location.replace(destination);
+  </script>
+</head>
+<body>
+  <a href="./">Play DOTGEVO</a>
+</body>
+</html>
