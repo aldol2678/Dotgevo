@@ -252,7 +252,7 @@ function bossUpdate(e, g, dt) {
       e.tele = null;
       if (tl.type === 'rub') {
         g.hazards.push({ type: 'band', x1: tl.x1, y1: tl.y1, x2: tl.x2, y2: tl.y2, w: W.RUB_W, t: 0, life: W.RUB_ACTIVE_S });
-        g.emit('rub', { ...tl });
+        g.emit('rub', { x1: tl.x1, y1: tl.y1, x2: tl.x2, y2: tl.y2 });
       } else if (tl.type === 'crumbs') {
         const n = W.CRUMBS + (e.hp <= 1 ? 4 : 0);
         for (let i = 0; i < n; i++) {
@@ -262,6 +262,7 @@ function bossUpdate(e, g, dt) {
         g.emit('crumbs', { x: e.x, y: e.y });
       } else if (tl.type === 'summon') {
         for (let i = 0; i < 3; i++) g.spawn('cube', e.x + (i - 1) * 50, e.y + 40);
+        g.emit('summon', { x: e.x, y: e.y });
       }
     }
     return;
@@ -274,7 +275,7 @@ function bossUpdate(e, g, dt) {
   const ang = Math.atan2(g.player.y - e.y, g.player.x - e.x);
   const tl = { type, t: 0, x1: e.x, y1: e.y, x2: e.x + Math.cos(ang) * W.RUB_LEN, y2: e.y + Math.sin(ang) * W.RUB_LEN };
   e.tele = tl;
-  g.emit('telegraph', { type, x: e.x, y: e.y });
+  g.emit('telegraph', { attack: type, x: e.x, y: e.y });
 }
 
 // ---------------------------------------------------------------- windows

@@ -241,3 +241,34 @@ test('same seed, same inputs, same run', () => {
   };
   assert.equal(run(), run());
 });
+
+test('boss attacks announce themselves: a telegraph event, then the attack 0.9s later', () => {
+  const g = fresh({ startWindow: 2, god: true });
+  const boss = g.spawn('boss', 640, 200, { hp: 5, maxHp: 5, stun: 0 });
+  boss.r = T.VIEWPORT.BOSS_R;
+  g.boss = boss;
+  const seen = [];
+  for (let i = 0; i < 20 / DT && seen.filter(e => e.type === 'telegraph').length < 4; i++) {
+    g.step(DT, {});
+    for (const e of g.events) if (['telegraph', 'rub', 'crumbs', 'summon'].includes(e.type)) seen.push(e);
+    g.events.length = 0;
+  }
+  const teles = seen.filter(e => e.type === 'telegraph');
+  assert.ok(teles.length >= 3, 'telegraph events exist');
+  for (const tl of teles.slice(0, 3)) {
+    assert.ok(['rub', 'crumbs', 'summon'].includes(tl.attack), `attack ${tl.attack}`);
+    const hit = seen.find(e => e.type === tl.attack && e.t > tl.t);
+    assert.ok(hit, `${tl.attack} followed`);
+    assert.ok(Math.abs(hit.t - tl.t - T.VIEWPORT.TELEGRAPH_S) < 0.05, `gap ${hit.t - tl.t}`);
+  }
+});
+
+test('an event keeps its own type and time whatever the payload holds', () => {
+  const g = fresh();
+  g.time = 12.5;
+  g.emit('probe', { type: 'other', t: 0, x: 1 });
+  const e = g.events.at(-1);
+  assert.equal(e.type, 'probe');
+  assert.equal(e.t, 12.5);
+  assert.equal(e.x, 1);
+});

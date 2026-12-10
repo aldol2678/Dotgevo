@@ -6,6 +6,7 @@ import { PALETTE, clamp } from '../rng.js';
 import { ParticlePool } from '../particles.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
+import { SpriteSet, spriteKey } from './sprites.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -37,6 +38,7 @@ export class Renderer {
     this.reducedMotion = reducedMotion;
     this.particles = new ParticlePool(400);
     this.cam = new BoardCamera(game.arena);
+    this.sprites = new SpriteSet(); // pixel art by kind; empty until main.js loads the list
     this.flashes = []; // cut loops filling with ink
     this.banners = []; // big centre words (CUT ×5, SCROLL, …)
     this.ring = []; // telegraph rings etc.
@@ -460,9 +462,22 @@ export class Renderer {
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.scale(s.s, s.s);
-      fn(ctx, e, this.clock, g);
+      const key = spriteKey(e, this.sprites.has);
+      if (key) this._pixelSprite(ctx, e, this.sprites.get(key));
+      else fn(ctx, e, this.clock, g);
       ctx.restore();
     }
+  }
+
+  /** A pixel sprite at its natural size, centred on the entity, keeping the motion of the code-drawn one. */
+  _pixelSprite(ctx, e, img) {
+    const K = KINDS[e.kind], t = this.clock;
+    if (K.ui) uiPulse(ctx, e, t);
+    if (K.exit) ctx.scale(e.r / K.r, e.r / K.r); // an exit left alone grows
+    if (e.kind === 'brush') ctx.rotate(Math.sin(t * 2 + e.id) * 0.4);
+    if (K.boss && e.stun > 0) ctx.translate(Math.sin(t * 40) * 3, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, -img.width / 2, -img.height / 2);
   }
 
   _banners(ctx) {

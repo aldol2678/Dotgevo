@@ -1,0 +1,4 @@
+{
+  "_note": "Pixel sprites that replace the code-drawn ones in src/v2/render.js. Drop <key>.png here and add the key to the list. Keys are entity kinds (findbox, tool_eraser, ...); a brush may also be brush_<color>.",
+  "sprites": []
+}

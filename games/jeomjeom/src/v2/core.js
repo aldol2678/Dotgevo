@@ -60,7 +60,8 @@ export class CoreGame {
   get WT() { return this.T[this.window.key]; }
   get multiplier() { return Math.min(this.T.COMBO_CAP, 1 + this.combo * this.T.COMBO_STEP); }
 
-  emit(type, data = {}) { this.events.push({ type, t: this.time, ...data }); }
+  // `type` and `t` are the event's own: a payload field with the same name must not replace them.
+  emit(type, data = {}) { this.events.push({ ...data, type, t: this.time }); }
 
   spawn(kind, x, y, props = {}) {
     const K = KINDS[kind];

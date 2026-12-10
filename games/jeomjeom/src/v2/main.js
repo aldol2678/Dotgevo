@@ -24,6 +24,7 @@ async function boot() {
   const game = new CoreGame(balance.v2, opts);
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const renderer = new Renderer(canvas, game, { reducedMotion: reduced });
+  const spritesReady = renderer.sprites.load();
   const audio = new AudioSystem();
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
   let paused = false;
@@ -106,6 +107,8 @@ async function boot() {
     setWindow(i) { game._enterWindow(i); game.mode = 'play'; return game.windowName; },
     restart,
     speed(n = 1) { speed = Math.max(1, Math.min(8, n)); return speed; },
+    sprites: () => renderer.sprites.keys(), // pixel sprites in use; every other kind is code-drawn
+    spritesReady,
     log: [],
   };
 
@@ -128,7 +131,7 @@ async function boot() {
         renderer.consume(game.events);
         playSounds(game.events);
         const log = window.__dotgevoV2.log;
-        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name });
+        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack });
         if (log.length > 400) log.splice(0, log.length - 400);
         game.events.length = 0;
       }

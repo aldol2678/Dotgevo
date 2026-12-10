@@ -128,7 +128,10 @@ export class Trail {
     const pts = this.points;
     const n = pts.length;
     if (n >= 4) {
-      // 1) the new segment crosses an older one (skip the two segments next to the tip)
+      // 1) the new segment crosses an older one (skip the two segments next to the tip).
+      // With the default numbers (a point every 12px, snap 40px) the snap below always shuts the loop a
+      // step before the tip can cross, so this is a safety net: it matters when snap is tuned under about
+      // 15px or a step is unusually long. `closedBy` is for logs only; no rule depends on it.
       for (let i = n - 4; i >= 0; i--) {
         const hit = segIntersect(last.x, last.y, x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
         if (!hit) continue;

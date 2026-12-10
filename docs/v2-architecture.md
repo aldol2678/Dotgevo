@@ -10,7 +10,7 @@ the canvas and everything inside is cut out at once. This note is the engineerin
   end to end; then `index.html` switches to v2 (target 12-14).
 - QA URL flags: `?seed=N`, `?window=0|1|2` (start in TXT/PAINT/VIEWPORT), `?god=1` (no ink loss), `?bot=1`
   (lasso bot plays), `?speed=1..8` (simulation N× real time).
-- `window.__dotgevoV2`: `getDebugState()`, `bot(on)`, `god(on)`, `setWindow(i)`, `speed(n)`, `restart()`, `log`.
+- `window.__dotgevoV2`: `getDebugState()`, `bot(on)`, `god(on)`, `setWindow(i)`, `speed(n)`, `sprites()`, `restart()`, `log`.
 
 ## Files (`games/jeomjeom/src/v2/`)
 
@@ -21,6 +21,7 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 | `windows.js` | Every kind of thing (`KINDS`) and the three windows (`WINDOWS`): spawns, UI weapons, exit, boss | no |
 | `bot.js` | Lasso bot for tests and QA | no |
 | `camera.js` | VIEWPORT camera: board point → screen. Tilt 0 = flat (identity) | no |
+| `sprites.js` | Pixel sprites by kind (`assets/v2/sprites/<key>.png`, listed in `index.json`); `spriteKey` picks a colour variant first | loader only |
 | `render.js` | Canvas2D: window chrome, entities (`SPRITES`, keyed by kind so pixel art can replace them), fx, HUD | yes |
 | `main.js` | Browser entry: input, 60 Hz loop, ElevenLabs sound (v1 `audio.js`), QA contract | yes |
 
@@ -49,6 +50,25 @@ All numbers live in `balance.json` → `v2`.
   `stage2d.js` (moved into `lasso.js`, not imported, because `stage2d.js` is bound to the v1 engine).
   Not used by v2: the v1 engine and its stages, fold/origami, diamonds/shelf, completeness gauge, circuit gate,
   augments, titles, stamps. They stay in the repo until the switch.
+
+## Pixel sprites
+
+`render.js` draws every kind in code (`SPRITES[kind]`). A kind switches to a PNG when
+`assets/v2/sprites/<key>.png` is in the repo **and** its key is in `assets/v2/sprites/index.json`
+(`"sprites": ["findbox", "brush", "brush_cobalt", ...]`). Unlisted kinds stay code-drawn, so assets can land
+one at a time. The PNG is drawn at its natural size, centred on the entity, with smoothing off; the dashed
+pulse ring of UI kinds, the brush's sway, the growing exit and the boss's stun shake are kept.
+`window.__dotgevoV2.sprites()` lists the sprites in use.
+
+## Notes from QA (Instinct, 8405d03)
+
+- **`cross` close never fires in play; that is expected.** With a trail point every 12 px and a 40 px snap,
+  the tip snaps to an older point a step before it could cross it. `snap` is the close players get (it shuts
+  the loop slightly early, which is the generous side); `cross` stays as a safety net for a tighter snap.
+  No rule reads `closedBy`.
+- **Boss telegraph event** was lost because its payload had a `type` field that replaced the event's own.
+  `emit` now keeps `type` and `t`; the payload field is `attack` (`rub` | `crumbs` | `summon`), and the
+  telegraph sound plays. `summon` also emits when the cubes arrive.
 
 ## Baseline (bot, not people)
 

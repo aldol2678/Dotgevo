@@ -83,6 +83,40 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_listed_pixel_sprites_replace_code_drawn_ones(self):
+        # A 2x2 PNG stands in for an asset: the list names it, the game loads it and draws with it.
+        png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d4948445200000002000000020802000000fdd49a73"
+            "0000001049444154789c6378e22a0f440c100a0027020521d5628b880000000049454e44ae426082"
+        )
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.route("**/assets/v2/sprites/index.json", lambda r: r.fulfill(
+            content_type="application/json", body='{"sprites": ["findbox", "brush_cobalt"]}'))
+        page.route("**/assets/v2/sprites/*.png", lambda r: r.fulfill(content_type="image/png", body=png))
+        page.goto(self.url + "?seed=4&god=1")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.evaluate("window.__dotgevoV2.spritesReady")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.sprites()"), ["brush_cobalt", "findbox"])
+        page.keyboard.press("d")
+        page.evaluate("""() => { const g = window.__dotgevoV2.game; g.spawn('findbox', 400, 300);
+            g.spawn('brush', 700, 300, { color: 'cobalt' }); g.spawn('caret', 900, 300); }""")
+        page.wait_for_timeout(300)
+        pixel = page.evaluate("Array.from(document.getElementById('game-canvas').getContext('2d').getImageData(400, 300, 1, 1).data)")
+        self.assertEqual(pixel[:3], [228, 69, 31], "the PNG is what is drawn at the entity's centre")
+        self.assertEqual(errors, [])
+        page.close()
+
+    def test_default_build_uses_code_drawn_sprites_without_errors(self):
+        page, errors = self.open("?seed=4")
+        page.evaluate("window.__dotgevoV2.spritesReady")
+        listed = page.evaluate("fetch('assets/v2/sprites/index.json').then(r => r.json()).then(j => j.sprites.slice().sort())")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.sprites()"), listed)
+        self.assertEqual(errors, [])
+        page.close()
+
     def test_bot_tears_through_all_windows(self):
         page, errors = self.open("?seed=2&god=1&bot=1&speed=4")
         page.evaluate("window.__dotgevoV2.bot(true)")
