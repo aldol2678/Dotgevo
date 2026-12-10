@@ -61,7 +61,8 @@ test('stale tools removed when wall expires; reset clears all fold state',()=>{
   const g=new CoreGame(T,{seed:7,startWindow:2,foldcut:true});g.start();g.entities=[];
   const w=wall(g.edit);g._syncFoldTools();assert.equal(g.count('fold'),1);
   w.life=0.1;g.edit.tick(1);g._syncFoldTools();assert.equal(g.count('fold'),0);
-  const w2=wall(g.edit);g.edit.startFold(w2.id,a);g.reset();assert.equal(g.edit.walls.length,0);
+  g.edit.tick(F.PASTE_CD_S); // wait for the existing M2 placement cooldown
+  const w2=wall(g.edit);assert.ok(w2);assert.ok(g.edit.startFold(w2.id,a));g.reset();assert.equal(g.edit.walls.length,0);
 });
 test('folded ground strip still blocks exactly eight shots if undamaged',()=>{
   const e=new FoldCut(F),w=wall(e);e.startFold(w.id,a);e.tick(F.FOLD_S);
