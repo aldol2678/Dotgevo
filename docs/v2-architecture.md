@@ -60,6 +60,12 @@ one at a time. The PNG is drawn at its natural size, centred on the entity, with
 pulse ring of UI kinds, the brush's sway, the growing exit and the boss's stun shake are kept.
 `window.__dotgevoV2.sprites()` lists the sprites in use.
 
+In the build now: Duri's pack `dotgevo-v2-sprites` 1.0.0 (2026-12-10), 11 PNGs — `scrollthumb`, `findbox`,
+`brush` (vermilion) + `brush_cobalt` + `brush_ochre`, `tool_eraser`, `layer_eye`, `layer_lock`, `new3d`,
+`extrude`, `gizmo`. They use the `PALETTE` of `src/rng.js`, 1 px = 1 game unit, binary alpha. The caret in
+`findbox.png` is still, so `render.js` covers it every other half second to keep the blink.
+Still code-drawn: text lines, carets, glyphs, pixels, paint, cubes, crumbs, the boss.
+
 ## Notes from QA (Instinct, 8405d03)
 
 - **`cross` close never fires in play; that is expected.** With a trail point every 12 px and a 40 px snap,

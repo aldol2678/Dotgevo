@@ -478,6 +478,11 @@ export class Renderer {
     if (K.boss && e.stun > 0) ctx.translate(Math.sin(t * 40) * 3, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, -img.width / 2, -img.height / 2);
+    // The PNG's caret after "EXIT" is still: hide it every other half second so the field keeps blinking.
+    if (e.kind === 'findbox' && Math.floor(t * 2) % 2 === 0) {
+      ctx.fillStyle = FIND_FIELD;
+      ctx.fillRect(FIND_CARET.x - 1, FIND_CARET.y - 1, FIND_CARET.w + 2, FIND_CARET.h + 2);
+    }
   }
 
   _banners(ctx) {
@@ -679,6 +684,11 @@ function card(ctx, w, h, fill = PALETTE.paper) {
   ctx.lineWidth = 2;
   ctx.strokeRect(-w / 2, -h / 2, w, h);
 }
+
+// findbox.png: the caret is 2x7 px at (-31, 3) from the centre, on the input field's colour (one px of
+// field around it on every side, so the cover can overlap by a pixel and leave no fringe when scaled).
+const FIND_CARET = { x: -31, y: 3, w: 2, h: 7 };
+const FIND_FIELD = '#FBF8F1';
 
 function uiPulse(ctx, e, t) {
   const k = 0.5 + 0.5 * Math.sin(t * 4 + e.id);

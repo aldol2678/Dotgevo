@@ -109,11 +109,12 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
-    def test_default_build_uses_code_drawn_sprites_without_errors(self):
+    def test_default_build_loads_every_listed_sprite_without_errors(self):
         page, errors = self.open("?seed=4")
         page.evaluate("window.__dotgevoV2.spritesReady")
         listed = page.evaluate("fetch('assets/v2/sprites/index.json').then(r => r.json()).then(j => j.sprites.slice().sort())")
         self.assertEqual(page.evaluate("window.__dotgevoV2.sprites()"), listed)
+        self.assertIn("findbox", listed, "Duri's sprite pack is in the build")
         self.assertEqual(errors, [])
         page.close()
 
