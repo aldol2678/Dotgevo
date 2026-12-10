@@ -51,6 +51,18 @@ The whole 0D→3D run is **Stage 1 · THE ERASER**. Clearing it unlocks **Stage 
 - **Unlock**: the first clear writes `dotgevo_progress_v1 = {"unlocked":2,"clears":{"1":1}}` to `localStorage` (`src/progress.js`) and the result shows `STAGE 2 : THE SCISSORS UNLOCKED`. Later clears show the banner without the emphasis. Blocked or corrupt storage is ignored. The title-screen stage slots are not built; their copy is in `STAGE_COPY`.
 - All of this copy lives in `src/copy.js`. `getDebugState()` reports `eraserExe` (`visible`, `docked`, `key`, `line`) and `crumple`. Checks: `tests/clear-honours.test.mjs` and `python tests/clear_honours.py`.
 
+## The first loop (GDD v1.5 §3.7.6)
+
+Four cues for the first minute of 2D. They only show things: whether a face closes, its area, score and completeness are unchanged.
+
+- **Beat**: closing a face with the trail holds the page for `P2_CLOSE_HITSTOP_MS` (100ms). `game.holdBeat(seconds)` is a pause the player earned, so keys pressed during it are kept for the next step; a hit's hitstop still swallows them. Ready-made QA polygons (`closedBy: 'direct'`) get no beat.
+- **Ink spread**: a fresh face fills outward from the point where it was shut over `INK_SPREAD_S` (0.42s). A pencil face gets a grey wash that dries to its outline. Skipped under reduced motion.
+- **Pulse**: the tail of the trail beats (two beats, then rest, every 1.15s) only while rolling back onto it would close a face that counts. No pulse for a straight line, a loop under `P2_CLOSE_MIN`, or a loop over paper that is already filled.
+- **Guide**: when the plane opens, half a dotted loop draws itself from where the eye stands and stops with an arrowhead; the player rolls the rest. It replaces the `Roll a loop back onto your trail` tag (the tag returns only when a wall leaves no room for the guide), and it fades once the first face closes, the boss arrives, or the trail's tail has left the guide's start.
+- A trail that is a single point does not age, so reading the guide for more than `P2_TRAIL_LIFE` no longer erases the start of the loop on the first step. Drawn strokes age as before.
+- **Quick retry**: a lost run unlocks restart after `RESTART_DELAY_FAIL_S` (0.6s); a cleared run keeps `RESTART_DELAY_S` (2s).
+- The maths is in `src/loop-feel.js`. `getDebugState().stage2d` reports `closable` and `guide`. Checks: `tests/loop-feel.test.mjs` and `python tests/loop_feel.py`.
+
 ## 3D stage (GDD v1.2.2 §3.8.1 · §3.9.3 · §7)
 
 The vermilion dot in 2D now leads into a real WebGL stage (`src/stage3d.js`, Three.js 0.187.0 vendored in `vendor/three/`, no CDN).

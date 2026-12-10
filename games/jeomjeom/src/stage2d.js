@@ -12,6 +12,7 @@ import {
   clamp,
 } from './rng.js';
 import { drawClosingStroke, measureFaceOutline } from './editor-marks.js';
+import { inkSpread, spreadReach, heartbeat, guideLoop, guideAt, guideDots } from './loop-feel.js';
 import { KEY, legendKey, drawKeyTag } from './keys.js';
 
 /** Reach of the ward: a shot this close to the eye raises it, and it soaks up shots inside the same ring. */
@@ -251,6 +252,11 @@ export class Stage2D {
     this.quillCutCd = 0;
     this.trail = [{ x: this.x, y: this.y, age: 0 }];
     this.trailLen = 0;
+    // The first loop is shown, not told: half a dotted loop from where the plane opened (§3.7.6).
+    this.guide = guideLoop({ x: this.x, y: this.y }, { W: this.W, H: this.H, walls: this.b.P2_WALLS });
+    this.guideEndedAt = null;
+    this.closable = null;
+    this.closableCheckIn = 0;
     this.closedPolys = [];
     this.firstFlap = null;
     this.boss = null;
@@ -542,6 +548,7 @@ export class Stage2D {
 
     // Update trail & detect face closing!
     this._updateTrailAndClose(dt, prevX, prevY);
+    this._updateLoopCues(dt);
 
     // Update afterimages, slashes, ward
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
@@ -597,6 +604,9 @@ export class Stage2D {
     for (let i = 0; i < this.trail.length; i++) {
       this.trail[i].age += dt;
     }
+    // A stroke ages from when it is drawn. Standing still at its first point (reading the guide,
+    // or just after a face) must not use up the trail's life before the loop has begun.
+    if (this.trail.length === 1) this.trail[0].age = 0;
     while (this.trail.length > 2 && this.trail[0].age > this.trailSeconds) {
       const p0 = this.trail.shift();
       this.trailLen = Math.max(0, this.trailLen - Math.hypot(this.trail[0].x - p0.x, this.trail[0].y - p0.y));
@@ -654,6 +664,34 @@ export class Stage2D {
     this.trail.push(newPt);
   }
 
+  /** The trail's tail, when rolling back onto it would close a face that counts (§3.7.6). */
+  _closableStart() {
+    if (this.done || this.redDotActive) return null;
+    const tail = this.trail[0];
+    // Same reach as the snap close: it looks at points at least five back from the tip.
+    if (this.trail.length < 6 || Math.hypot(this.x - tail.x, this.y - tail.y) <= this.closeSnap) return null;
+    const { area, newArea } = this._measureLoop([...this.trail, { x: this.x, y: this.y }]);
+    if (!(area >= this.b.P2_CLOSE_MIN)) return null;
+    return newArea >= this.b.P2_CLOSE_MIN || this.boss?.heart?.traceOnly ? tail : null;
+  }
+
+  _updateLoopCues(dt) {
+    this.closableCheckIn -= dt;
+    if (this.closableCheckIn <= 0) {
+      this.closableCheckIn = 0.1;
+      this.closable = this._closableStart();
+    }
+    if (this.guide && this.guideEndedAt === null) {
+      // The guide ends at the point where a loop closes. Once the trail's tail has left it, it would mislead.
+      const start = this.guide.points[0];
+      const tail = this.trail[0];
+      if (this.game.facesTotal > 0 || this.boss ||
+          Math.hypot(tail.x - start.x, tail.y - start.y) > this.closeSnap) this.guideEndedAt = this.elapsed;
+    }
+  }
+
+  get guideShowing() { return !!this.guide && this.guideEndedAt === null; }
+
   _assistFirstFace() {
     // Use the trail actually drawn. A stationary eye or a straight line has no area;
     // keep the assist available until a later movement provides a real loop.
@@ -689,7 +727,8 @@ export class Stage2D {
       return { keys: KEY.ink, text: 'Slash' };
     }
     if (this.lunges === 0 && shownFor(this.lungeUnlockedAt)) return { keys: KEY.burst, text: 'Lunge' };
-    if (!this.lungeUnlocked && (this.game.facesTotal || 0) === 0 && this.elapsed < 8) {
+    // The half-drawn loop on the paper replaces this sentence; it stays for a plane with no room for the guide.
+    if (!this.guideShowing && !this.lungeUnlocked && (this.game.facesTotal || 0) === 0 && this.elapsed < 8) {
       return { keys: KEY.move, text: 'Roll a loop back onto your trail' };
     }
     return null;
@@ -862,11 +901,16 @@ export class Stage2D {
       this.game.collectedFaces.length = this.b.P2_FACE_CAP;
     }
 
-    // Visual polygon retained on graph paper
+    // Visual polygon retained on graph paper. Ink spreads into it from where the loop was shut;
+    // a ready-made QA polygon has no such point, so it spreads from its middle.
+    const ox = closedBy === 'direct' ? cx : this.x;
+    const oy = closedBy === 'direct' ? cy : this.y;
     this.closedPolys.push({
       pts: simplePts,
       color: faceColor,
       cx, cy,
+      ox, oy,
+      reach: spreadReach(simplePts, ox, oy),
       age: 0,
       settled: false,
       gen: this.game.generation,
@@ -911,6 +955,8 @@ export class Stage2D {
     this.game.particles.floatText(cx, cy, `+${facePts}`, faceColor, 0.9);
     this.game.flashTimer = 0.14;
     this.game.flashColor = PALETTE.paper;
+    // The page holds its breath for a beat when a loop shuts (§3.7.6). Keys pressed meanwhile are kept.
+    if (closedBy !== 'direct') this.game.holdBeat?.(this.b.P2_CLOSE_HITSTOP_MS / 1000);
     if (closedBy !== 'direct' && closedBy !== 'auto') this._strikeHeart(loopPts);
     return true;
   }
@@ -1237,6 +1283,15 @@ export class Stage2D {
       angle: Number(this.angle.toFixed(2)),
       trailPts: this.trail.length,
       closedFaces: this.game.facesTotal,
+      closable: this.closable && this.closable === this.trail[0]
+        ? { x: Math.round(this.closable.x), y: Math.round(this.closable.y) } : null,
+      guide: this.guide ? {
+        showing: this.guideShowing,
+        drawn: Number(guideAt(this.elapsed, { still: !!this.game.reducedMotion?.matches }).drawn.toFixed(2)),
+        start: { x: Math.round(this.guide.points[0].x), y: Math.round(this.guide.points[0].y) },
+        centre: { x: Math.round(this.guide.cx), y: Math.round(this.guide.cy) },
+        radius: this.guide.radius,
+      } : null,
       completeness: Math.round(this.game.completeness),
       generation: this.game.generation,
       redDotActive: this.redDotActive,
@@ -1345,9 +1400,24 @@ export class Stage2D {
     ctx.drawImage(this.settledLayer, 0, 0);
     ctx.restore();
 
+    const still = !!this.game.reducedMotion?.matches;
     for (const poly of this.closedPolys) {
       const uncolored = poly.color === 'none';
       const hex = uncolored ? PALETTE.pencil : getElementHex(poly.color);
+      // Ink spreads from the closing point for a moment; with reduced motion the face is simply there.
+      const spread = !poly.settled && !still && poly.reach > 0 ? inkSpread(poly.age) : null;
+      const wet = spread && spread.k < 1 ? spread : null;
+      // Fill the face, or only as much of it as the ink has reached.
+      const fillFace = (dx = 0, dy = 0) => {
+        tracePoly(ctx, poly.pts, dx, dy);
+        if (!wet) { ctx.fill(); return; }
+        ctx.save();
+        ctx.clip();
+        ctx.beginPath();
+        ctx.arc(poly.ox + dx, poly.oy + dy, poly.reach * wet.reach, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
       ctx.save();
       if (!poly.settled && !uncolored) {
         // Fresh face: full colour at the moment of closing, sinking to the settled alpha.
@@ -1356,13 +1426,26 @@ export class Stage2D {
         if (gen >= 4) {
           ctx.fillStyle = 'rgba(20, 20, 20, 0.7)';
           ctx.globalAlpha = alpha;
-          tracePoly(ctx, poly.pts, 4, 4);
-          ctx.fill();
+          fillFace(4, 4);
         }
         ctx.fillStyle = fillOf(poly);
         ctx.globalAlpha = gen < 3 ? Math.min(alpha, 0.6) : alpha;
+        fillFace();
+      } else if (wet) {
+        // A pencil face keeps no fill: a grey wash runs across it and dries away, leaving the outline.
+        ctx.fillStyle = PALETTE.pencil;
+        ctx.globalAlpha = 0.3 * wet.wet;
+        fillFace();
+        ctx.save();
         tracePoly(ctx, poly.pts);
-        ctx.fill();
+        ctx.clip();
+        ctx.strokeStyle = PALETTE.pencil;
+        ctx.globalAlpha = 0.42 * wet.wet;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(poly.ox, poly.oy, poly.reach * wet.reach, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
       // Outline stays as a thin trace; uncoloured faces are pencil outline only.
       tracePoly(ctx, poly.pts);
@@ -1411,6 +1494,8 @@ export class Stage2D {
       ctx.restore();
     }
 
+    this._renderGuide(ctx, still);
+
     // Multi-stroke pencil trail (§2.4.3)
     if (this.trail.length > 1) {
       const trailHex = this.game.totalDropsRemaining > 0 && (this.game.generation >= 3 || this.game.selectedColor === 'cobalt')
@@ -1435,6 +1520,7 @@ export class Stage2D {
       }
       ctx.restore();
     }
+    this._renderClosable(ctx, still);
 
     // Slashes
     for (const s of this.slashes) {
@@ -1561,6 +1647,69 @@ export class Stage2D {
       const above = this.y > 110;
       drawKeyTag(ctx, this.x, this.y + (above ? -52 : 56), tag.keys, tag.text, 0.95, this.elapsed, this.W, this.H);
     }
+  }
+
+  /** Half a dotted loop that draws itself from the entry point and stops: the player closes the rest. */
+  _renderGuide(ctx, still) {
+    if (!this.guide) return;
+    const endedFor = this.guideEndedAt === null ? -1 : this.elapsed - this.guideEndedAt;
+    const { drawn, alpha } = guideAt(this.elapsed, { still, endedFor });
+    if (alpha <= 0) return;
+    const { dots, tip } = guideDots(this.guide, drawn);
+    const start = this.guide.points[0];
+    ctx.save();
+    // Round ink dots: the grey dashes on this paper are walls.
+    ctx.fillStyle = PALETTE.ink;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.globalAlpha = 0.58 * alpha;
+    for (const dot of dots) {
+      ctx.beginPath();
+      ctx.arc(dot.x, dot.y, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(start.x, start.y, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    if (dots.length > 1) {
+      ctx.globalAlpha = 0.62 * alpha;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.translate(tip.x, tip.y);
+      ctx.rotate(tip.angle);
+      ctx.beginPath();
+      ctx.moveTo(-7, -6);
+      ctx.lineTo(3, 0);
+      ctx.lineTo(-7, 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** The start point beats like a pulse while rolling back onto it would close a face. */
+  _renderClosable(ctx, still) {
+    const tail = this.trail[0];
+    if (!this.closable || this.closable !== tail) return;
+    const beat = still ? 0.5 : heartbeat(this.elapsed);
+    // Plain for the first faces, then quieter: by then it is a reminder, not a lesson.
+    const strength = (this.game.facesTotal || 0) < 2 ? 1 : 0.6;
+    const hex = this.game.totalDropsRemaining > 0 && (this.game.generation >= 3 || this.game.selectedColor === 'cobalt')
+      ? getElementHex(this.game.selectedColor)
+      : PALETTE.ink;
+    ctx.save();
+    ctx.strokeStyle = hex;
+    ctx.fillStyle = hex;
+    ctx.globalAlpha = (0.22 + 0.5 * beat) * strength;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(tail.x, tail.y, 8 + 9 * beat, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.75 * strength;
+    ctx.beginPath();
+    ctx.arc(tail.x, tail.y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   _drawTriangle(ctx, x, y, angle, r, alpha, ghost) {

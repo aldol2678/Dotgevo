@@ -91,6 +91,7 @@ export class GameEngine {
 
     // Global visual juice
     this.hitstopTimer = 0;
+    this.hitstopKeepsInput = false;
     this.slowmoTimer = 0;
     this.flashTimer = 0;
     this.flashColor = PALETTE.paper;
@@ -263,6 +264,13 @@ export class GameEngine {
       this.mode = 'ready';
       this.stage0d.enter(true);
     }
+  }
+
+  /** A short pause for something the player did. Unlike a hit, it does not drop the keys pressed during it. */
+  holdBeat(seconds) {
+    if (!(seconds > 0)) return;
+    if (this.hitstopTimer <= 0) this.hitstopKeepsInput = true;
+    this.hitstopTimer = Math.max(this.hitstopTimer, seconds);
   }
 
   _beginPlay(direction = { x: 0, y: 0 }) {
@@ -450,6 +458,7 @@ export class GameEngine {
     this.comboTimer = 0;
     this.invulnTimer = invulnS ?? this.balance.common.INVULN_S;
     this.hitstopTimer = this.balance.common.HITSTOP_MS / 1000;
+    this.hitstopKeepsInput = false;
     this.shakeTimer = 0.22;
     this.shakeMag = 7;
     this.flashTimer = 0.16;
@@ -954,8 +963,11 @@ export class GameEngine {
     this.score += bonusSum;
     this.scoreBreakdown.bonuses += bonusSum;
 
-    this.restartReadyAt = performance.now() + this.balance.common.RESTART_DELAY_S * 1000;
-    this.restartButtonTimeout = setTimeout(() => this.updateRestartButton(), this.balance.common.RESTART_DELAY_S * 1000);
+    // A lost run can be retried almost at once; a cleared one keeps its lock so the honours are not skipped by accident.
+    const common = this.balance.common;
+    const lockS = won ? common.RESTART_DELAY_S : common.RESTART_DELAY_FAIL_S ?? common.RESTART_DELAY_S;
+    this.restartReadyAt = performance.now() + lockS * 1000;
+    this.restartButtonTimeout = setTimeout(() => this.updateRestartButton(), lockS * 1000);
     if (this.stageFactories.showResult) {
       this.stageFactories.showResult(this, won);
     } else {
@@ -1440,9 +1452,11 @@ export class GameEngine {
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       this.particles.update(dt * 0.35);
-      this._clearOneShotInputs();
+      // A hit swallows the keys pressed during it. A beat the player earned keeps them for the next step.
+      if (!this.hitstopKeepsInput) this._clearOneShotInputs();
       return;
     }
+    this.hitstopKeepsInput = false;
 
     const simDt = this.slowmoTimer > 0 ? dt * 0.35 : dt;
     if (this.slowmoTimer > 0) this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
