@@ -20,6 +20,7 @@ async function boot() {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
+    foldcut: params.get('foldcut') === '1',
   };
   let speed = Math.max(1, Math.min(8, Number(params.get('speed')) || 1)); // QA: run the clock faster
   const game = new CoreGame(balance.v2, opts);
@@ -36,14 +37,14 @@ async function boot() {
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
   let best = loadBest(storage);
   let newBest = false;
-  let assisted = opts.god || !!bot || opts.startWindow > 0;
+  let assisted = opts.god || !!bot || opts.startWindow > 0 || opts.foldcut;
   const held = new Set();
   let dashPressed = false;
 
   const restart = () => {
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
     newBest = false;
-    assisted = game.opts.god || !!bot || opts.startWindow > 0;
+    assisted = game.opts.god || !!bot || opts.startWindow > 0 || opts.foldcut;
     renderer.flashes = [];
     renderer.banners = [];
     renderer.rip = null;
