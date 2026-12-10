@@ -309,6 +309,71 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_m5_keyboard_edit_flow(self):
+        # Real keyboard input, controlled targets only. No _resolveLoop calls.
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        self.addCleanup(page.close)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.add_init_script(NO_WEBGL)
+        page.goto(self.url + "?seed=7&window=2&god=1&foldcut=1")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.evaluate("""() => {
+          const g=window.__dotgevoV2.game;g.start();g.entities=[];g.timers.bossAt=Infinity;g.buffs.freeze=999;
+          for(let i=0;i<3;i++)g.spawn('cube',490+i*10,300);
+        }""")
+        def loop(x, y):
+            h = 70
+            page.evaluate("""([x,y,h]) => {const g=window.__dotgevoV2.game;
+                g.player.x=x-h;g.player.y=y-h;g.trail.reset(g.player.x,g.player.y);}""", [x,y,h])
+            for key, axis, op, edge in (
+                ("d","x",">=",x+h),("s","y",">=",y+h),
+                ("a","x","<=",x-h),("w","y","<=",y-h+5)):
+                page.keyboard.down(key)
+                try:
+                    page.wait_for_function(f"{STATE}?.player.{axis} {op} {edge}", timeout=7000)
+                finally:
+                    page.keyboard.up(key)
+        loop(500,300)
+        page.wait_for_function(f"{STATE}?.foldcut.fragment?.kind === 'cube'")
+        p = page.evaluate("window.__dotgevoV2.game.entities.find(e=>e.kind==='paste'&&!e.dead)")
+        loop(p["x"],p["y"])
+        page.wait_for_function(f"{STATE}?.foldcut.walls.length === 1")
+        f = page.evaluate("window.__dotgevoV2.game.entities.find(e=>e.kind==='fold'&&!e.dead)")
+        loop(f["x"],f["y"])
+        page.wait_for_function(f"{STATE}?.foldcut.walls[0]?.fold?.done === true")
+        self.assertEqual(page.evaluate(STATE)["foldcut"]["walls"][0]["hp"],8)
+        self.assertEqual(errors,[])
+        self.shot(page,"12-m5-keyboard-fold")
+
+    def test_m5_frame_samples(self):
+        # Same controlled scene in both arms; software-rendered Chromium metrics, not GPU certification.
+        for enabled in (False,True):
+            with self.subTest(foldcut=enabled):
+                page,errors=self.open("?seed=7&window=2&god=1"+("&foldcut=1" if enabled else ""))
+                self.addCleanup(page.close)
+                page.evaluate("window.__dotgevoV2.layerReady")
+                page.evaluate("""() => {
+                  const g=window.__dotgevoV2.game;g.start();g.entities=[];g.timers.bossAt=Infinity;g.buffs.freeze=999;
+                  for(let i=0;i<80;i++)g.spawn('cube',200+(i%10)*82,150+Math.floor(i/10)*55);
+                  if(g.edit){const m=Array.from({length:3},()=>({kind:'cube'}));
+                    for(const x of [430,800]){g.edit.collect(m,'viewport');const w=g.edit.paste(x,350,g.player,g.arena);
+                    g.edit.startFold(w.id,g.arena);g.edit.tick(g.edit.T.PASTE_CD_S);}
+                  }
+                }""")
+                result=page.evaluate("""() => new Promise(resolve=>{
+                  const a=[];let last=0;const step=t=>{if(last)a.push(t-last);last=t;
+                    if(a.length<60)requestAnimationFrame(step);else{a.sort((x,y)=>x-y);
+                      resolve({frames:a.length,p50:a[30],p95:a[56],max:a[59]});}};
+                  requestAnimationFrame(step);
+                })""")
+                print(f"M5 frame sample foldcut={enabled}: {result}",flush=True)
+                self.assertEqual(result["frames"],60)
+                self.assertGreater(result["p50"],0)
+                self.assertEqual(errors,[])
+                page.close()
+
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):
         page, errors = self.open("?seed=5")
         page.keyboard.press("ArrowLeft")

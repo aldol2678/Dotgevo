@@ -309,13 +309,14 @@ export class CoreGame {
 
   _ensurePasteTool() {
     if (!this.edit?.canPaste() || this.windowName === 'txt' || this.count('paste')) return;
-    const s = nearSpot(this,180,90); // deterministic, no enemy RNG consumption
+    const dist=this.edit.T.PASTE_DISTANCE ?? 180;
+    const s = nearSpot(this,dist,90); // deterministic, no enemy RNG consumption
     const a=this.arena,p=this.player;
     // Prefer a readable unoccupied tool position, without making material unusable if the board is crowded.
     const candidates=[s,...Array.from({length:8},(_,i)=>{
       const t=i*Math.PI/4;
-      return {x:Math.max(a.x+90,Math.min(a.x+a.w-90,p.x+180*Math.cos(t))),
-        y:Math.max(a.y+90,Math.min(a.y+a.h-90,p.y+180*Math.sin(t)))};
+      return {x:Math.max(a.x+90,Math.min(a.x+a.w-90,p.x+dist*Math.cos(t))),
+        y:Math.max(a.y+90,Math.min(a.y+a.h-90,p.y+dist*Math.sin(t)))};
     })];
     const pos=candidates.find(q=>Math.hypot(q.x-p.x,q.y-p.y)>95 &&
       !this.entities.some(e=>!e.dead&&KINDS[e.kind].ui&&Math.hypot(q.x-e.x,q.y-e.y)<115)) || s;

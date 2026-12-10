@@ -8,6 +8,7 @@ import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
 import { foldGeometry, foldAxis } from './fold.js';
+import { editStatus } from './edit-status.js';
 import { COPY } from './copy.js';
 import { stampsFor, tipWindow, windowTimes } from './summary.js';
 import { BgSet } from './bg.js';
@@ -520,8 +521,12 @@ export class Renderer {
     ctx.font = '700 13px ui-monospace, monospace';
     ctx.textAlign='right';
     ctx.fillStyle = g.windowName === 'viewport' ? PALETTE.paper : PALETTE.cobalt;
-    ctx.fillText(edit.clipboard.fragment ? COPY.sprite.clipboardReady : COPY.sprite.clipboardEmpty,
-      g.arena.x+g.arena.w-16,g.arena.y+20);
+    const status=editStatus(g);
+    ctx.fillText(status.text,g.arena.x+g.arena.w-16,g.arena.y+20);
+    if(status.combo) {
+      ctx.fillStyle=PALETTE.paper;
+      ctx.fillText(COPY.sprite.comboArmed,g.arena.x+g.arena.w-16,g.arena.y+38);
+    }
     ctx.restore();
   }
 
@@ -663,7 +668,7 @@ export class Renderer {
       const K = KINDS[e.kind];
       if (e.dead || !K.ui) continue;
       if (K.exit) exit = e;
-      const combo = e.kind==='extrude' && !!g.edit?.comboWall(e.x,e.y);
+      const combo = e.kind==='extrude' && !!g.boss && !g.boss.dead && !!g.edit?.comboWall(e.x,e.y);
       const hint = combo ? COPY.guide.comboReady : COPY.guide.ui[e.kind];
       if ((!combo && g.usedUi.has(e.kind) && e.kind!=='paste' && e.kind!=='fold') || !hint) continue;
       const s = this.cam.project(e.x, e.y);
@@ -674,7 +679,7 @@ export class Renderer {
     // VIEWPORT there is no exit: until the first pillar the chevron points at the Extrude button instead.
     const firstExtrude = g.usedUi.has('extrude') ? null : g.entities.find(e=>e.kind==='extrude'&&!e.dead);
     const editGoal = g.edit && (g.entities.find(e=>e.kind==='fold'&&!e.dead) || g.entities.find(e=>e.kind==='paste'&&!e.dead));
-    const comboGoal = g.edit && g.entities.find(e=>e.kind==='extrude'&&!e.dead&&g.edit.comboWall(e.x,e.y));
+    const comboGoal = g.edit && g.boss && !g.boss.dead && g.entities.find(e=>e.kind==='extrude'&&!e.dead&&g.edit.comboWall(e.x,e.y));
     const goal = exit || firstExtrude || comboGoal || editGoal;
     if (g.edit && g.windowName!=='txt' && !g.edit.clipboard.fragment && !editGoal && !comboGoal &&
         !g.usedUi.has('paste')) say(g.windowName==='paint'?COPY.guide.editPaint:COPY.guide.editViewport,a.x+a.w/2,a.y+38,dark?'#8FB4F0':PALETTE.cobalt);
