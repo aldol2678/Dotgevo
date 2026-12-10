@@ -85,7 +85,7 @@ class GoalCatchTie(TestCase):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         try:
-            page.goto(f"http://127.0.0.1:{port}/?qa&augments=off")
+            page.goto(f"http://127.0.0.1:{port}/v1.html?qa&augments=off")
             page.wait_for_function(f"{STATE}?.mode === 'ready'")
             page.keyboard.down("ArrowRight")
             page.wait_for_function(f"{STATE}?.mode === '0d'")

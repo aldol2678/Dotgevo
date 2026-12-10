@@ -57,7 +57,7 @@ class ShelfAndUnfoldGuard(TestCase):
         page.clock.pause_at(now + timedelta(seconds=1))
         self.advance = page.clock.fast_forward
         with page.expect_response(lambda res: res.url.endswith("/balance.json")) as loaded:
-            page.goto(f"http://127.0.0.1:{server.server_port}/?qa&augments=off")
+            page.goto(f"http://127.0.0.1:{server.server_port}/v1.html?qa&augments=off")
         self.balance = loaded.value.json()
         page.wait_for_load_state("networkidle")
         self.assertTrue(page.evaluate("JeomJeom.getDebugState().webgl3d"))

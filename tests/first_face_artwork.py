@@ -99,7 +99,7 @@ class FirstFaceArtwork(TestCase):
                 '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
             ])
             page = browser.new_page(viewport={'width': 960, 'height': 640})
-            page.goto(f'http://127.0.0.1:{server.server_port}/?qa&augments=off')
+            page.goto(f'http://127.0.0.1:{server.server_port}/v1.html?qa&augments=off')
             page.wait_for_function('window.JeomJeom?.getDebugState().webgl3d')
             for generation, stock, color in ((3, 1, 'cobalt'), (1, 1, 'none'), (3, 0, 'none')):
                 with self.subTest(generation=generation, stock=stock):

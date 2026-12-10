@@ -1,4 +1,4 @@
-// v2.0 browser entry (v2.html). Fixed 60 Hz simulation, Canvas2D drawing, ElevenLabs sound from v1.
+// v2.0 browser entry (index.html). Fixed 60 Hz simulation, Canvas2D drawing, ElevenLabs sound from v1.
 // URL: ?seed=N  ?window=0|1|2 (start window, QA)  ?god=1 (no ink loss, QA)  ?bot=1 (lasso bot plays)
 //      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
 

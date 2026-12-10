@@ -133,7 +133,7 @@ class ZeroPartClear(TestCase):
                     page.clock.pause_at(now + timedelta(seconds=1))
                     advance = page.clock.fast_forward
                 with page.expect_response(lambda res: res.url.endswith("/balance.json")) as loaded:
-                    page.goto(f"http://127.0.0.1:{server.server_port}/?qa&augments=off")
+                    page.goto(f"http://127.0.0.1:{server.server_port}/v1.html?qa&augments=off")
                 self.assertTrue(loaded.value.ok)
                 balance = loaded.value.json()["d3"]
                 page.wait_for_load_state("networkidle")

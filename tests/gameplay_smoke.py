@@ -159,7 +159,7 @@ class GameplaySmoke(TestCase):
             page.on("response", lambda res: errors.append(f"{res.status} {res.url}") if res.status >= 400 else None)
             try:
                 with page.expect_response(lambda res: res.url.endswith("/balance.json")) as loaded:
-                    page.goto(f"http://127.0.0.1:{server.server_port}/?qa&augments=off")
+                    page.goto(f"http://127.0.0.1:{server.server_port}/v1.html?qa&augments=off")
                 self.assertTrue(loaded.value.ok)
                 balance = loaded.value.json()
                 page.wait_for_function(f"{STATE}?.mode === 'ready'")

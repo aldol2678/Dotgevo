@@ -60,7 +60,7 @@ class ResponsiveLayout(TestCase):
                     with self.subTest(motion=motion):
                         page = browser.new_page(viewport={"width": 320, "height": 640}, reduced_motion=motion)
                         try:
-                            self.check_stages(page, f"http://127.0.0.1:{server.server_port}/?qa", motion)
+                            self.check_stages(page, f"http://127.0.0.1:{server.server_port}/v1.html?qa", motion)
                         finally:
                             page.close()
             finally:

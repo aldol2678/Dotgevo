@@ -102,7 +102,7 @@ class LegacySupportView(TestCase):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         try:
-            page.goto(f"http://127.0.0.1:{port}/?qa")
+            page.goto(f"http://127.0.0.1:{port}/v1.html?qa")
             page.wait_for_function(f"{STATE}?.mode === 'ready'")
             page.keyboard.down("ArrowRight")
             page.wait_for_function(f"{STATE}?.mode === '0d'")

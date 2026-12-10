@@ -96,7 +96,7 @@ class ArchiveArtwork(TestCase):
             browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),
                                                   args=['--disable-webgl'])
             page = browser.new_page(accept_downloads=True)
-            page.goto(f'http://127.0.0.1:{server.server_port}/?qa&augments=off')
+            page.goto(f'http://127.0.0.1:{server.server_port}/v1.html?qa&augments=off')
             page.wait_for_function('window.JeomJeom?.debugEngine')
             # Check that a paid hit and an earned vertex become authentic, single-use marks.
             marks = page.evaluate("""() => {

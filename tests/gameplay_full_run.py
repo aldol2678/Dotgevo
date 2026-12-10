@@ -235,7 +235,7 @@ if __name__ == "__main__":
                 for enabled in modes:
                     page = browser.new_page(viewport={"width": 640, "height": 400})
                     try:
-                        play(page, f"http://127.0.0.1:{server.server_port}/", enabled, options.seed, options.cards)
+                        play(page, f"http://127.0.0.1:{server.server_port}/v1.html", enabled, options.seed, options.cards)
                     finally:
                         page.close()
             finally:

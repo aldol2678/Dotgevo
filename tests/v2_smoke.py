@@ -58,7 +58,7 @@ class V2Smoke(TestCase):
     def setUpClass(cls):
         handler = partial(QuietHandler, directory=str(GAME))
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        cls.url = f"http://127.0.0.1:{cls.server.server_port}/v2.html"
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}/"
         Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.pw = sync_playwright().start()
         cls.browser = cls.pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
@@ -83,6 +83,14 @@ class V2Smoke(TestCase):
         if out:
             Path(out).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(Path(out) / f"{name}.png"))
+
+    def test_previous_v2_entry_preserves_shared_link_parameters(self):
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        suffix = "?window=2&seed=3#play"
+        page.goto(self.url + "v2.html" + suffix)
+        page.wait_for_url(self.url + suffix)
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
 
     def test_first_key_starts_and_moves(self):
         page, errors = self.open("?seed=3")

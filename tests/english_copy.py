@@ -64,7 +64,7 @@ class EnglishCopy(TestCase):
             window.printed.add(String(text)); return fill.call(this, text, ...args);
           };
         }''')
-        page.goto(self.url + '?qa&augments=off')
+        page.goto(self.url + 'v1.html?qa&augments=off')
         page.wait_for_function(f"{STATE}?.mode === 'ready' && {STATE}.webgl3d")
         expect(page.locator('html')).to_have_attribute('lang', 'en')
         expect(page.locator('#title-start')).to_contain_text('Dot → Line → Plane → Solid')

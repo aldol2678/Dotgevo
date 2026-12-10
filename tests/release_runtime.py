@@ -16,7 +16,7 @@ class ReleaseRuntime(TestCase):
         Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
-        self.url = f"http://127.0.0.1:{self.server.server_port}/"
+        self.url = f"http://127.0.0.1:{self.server.server_port}/v1.html"
         self.playwright = sync_playwright().start()
         self.addCleanup(self.playwright.stop)
 

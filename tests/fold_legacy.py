@@ -30,7 +30,7 @@ class FoldLegacy(TestCase):
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             try:
-                page.goto(f"http://127.0.0.1:{server.server_port}/?qa")
+                page.goto(f"http://127.0.0.1:{server.server_port}/v1.html?qa")
                 page.wait_for_function("window.JeomJeom?.getDebugState().webgl3d")
                 page.keyboard.press("d")
                 # Only the incoming 2D artifact is a fixture. The fold and landing use the normal runtime.

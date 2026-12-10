@@ -17,7 +17,7 @@ class WebGLRecoveryTest(TestCase):
         cls.addClassCleanup(server.server_close)
         Thread(target=server.serve_forever, daemon=True).start()
         cls.addClassCleanup(server.shutdown)
-        cls.game_url = f"http://127.0.0.1:{server.server_port}/"
+        cls.game_url = f"http://127.0.0.1:{server.server_port}/v1.html"
 
         playwright = sync_playwright().start()
         cls.addClassCleanup(playwright.stop)

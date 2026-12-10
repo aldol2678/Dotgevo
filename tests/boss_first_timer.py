@@ -147,7 +147,7 @@ if __name__ == "__main__":
                 for name in options.profile or sorted(PROFILES):
                     page = browser.new_page(viewport={"width": 640, "height": 400})
                     try:
-                        play(page, f"http://127.0.0.1:{server.server_port}/", name, PROFILES[name], options.seed)
+                        play(page, f"http://127.0.0.1:{server.server_port}/v1.html", name, PROFILES[name], options.seed)
                     finally:
                         page.close()
             finally:

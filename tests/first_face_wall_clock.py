@@ -65,7 +65,7 @@ if __name__ == '__main__':
             ])
             try:
                 page = browser.new_page(viewport={'width': 1280, 'height': 720})
-                play(page, f'http://127.0.0.1:{server.server_port}/', args.method)
+                play(page, f'http://127.0.0.1:{server.server_port}/v1.html', args.method)
             finally:
                 browser.close()
     finally:
