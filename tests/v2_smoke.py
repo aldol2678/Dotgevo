@@ -404,6 +404,46 @@ class V2Smoke(TestCase):
         self.assertEqual(errors,[])
         self.shot(page,"13-m6-free-fold")
 
+    def test_rc1_mobile_touch_and_cancel(self):
+        # Real Chromium touch dispatch through CDP, emulated viewport, not physical Android.
+        for width in (320,390,430):
+            with self.subTest(width=width):
+                ctx=self.browser.new_context(viewport={"width":width,"height":844},is_mobile=True,has_touch=True,device_scale_factor=2)
+                self.addCleanup(ctx.close)
+                page=ctx.new_page();errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
+                page.add_init_script(NO_WEBGL)
+                page.goto(self.url+"free-fold.html")
+                page.wait_for_function("window.__freeFoldLab && document.body.dataset.valid === 'true'")
+                page.locator("#sheet").scroll_into_view_if_needed()
+                box=page.locator("#sheet").bounding_box()
+                cdp=ctx.new_cdp_session(page)
+                def touch(kind,x=None,y=None):
+                    cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":[] if x is None else [{"x":x,"y":y,"id":1}]})
+                x1=box["x"]+box["width"]*.05;x2=box["x"]+box["width"]*.95
+                y=box["y"]+box["height"]*.5
+                touch("touchStart",x1,y)
+                self.assertTrue(page.locator("#apply").is_disabled())
+                for i in range(1,9):touch("touchMove",x1+(x2-x1)*i/8,y)
+                touch("touchEnd")
+                state=page.evaluate("window.__freeFoldLab.state()")
+                self.assertTrue(state["split"]["ok"])
+                self.assertLess(abs(state["split"]["axis"]["a"]["y"]-200),3)
+                before=page.evaluate("[...document.querySelectorAll('.coords input')].map(e=>e.value)")
+                touch("touchStart",x1,y-20);touch("touchMove",x2,y-20);touch("touchCancel")
+                self.assertEqual(page.evaluate("[...document.querySelectorAll('.coords input')].map(e=>e.value)"),before)
+                self.assertTrue(page.locator("#apply").is_enabled())
+                page.locator("#angle").fill("160")
+                page.locator("#flip").tap();page.locator("#apply").tap()
+                self.assertEqual(page.locator("body").get_attribute("data-committed"),"true")
+                self.assertEqual(page.evaluate("window.__freeFoldLab.state().angle"),160)
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
+                self.assertTrue(page.evaluate("[...document.querySelectorAll('button,.coords input')].every(e=>e.getBoundingClientRect().height>=44)"))
+                self.assertEqual(errors,[])
+                self.shot(page,f"14-rc1-mobile-{width}")
+                ctx.close()
+
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):
         page, errors = self.open("?seed=5")
         page.keyboard.press("ArrowLeft")

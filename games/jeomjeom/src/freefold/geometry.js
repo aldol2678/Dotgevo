@@ -2,9 +2,12 @@
 const EPS=1e-7;
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const finite=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
+// Bounded coordinates are the numerical contract of this editor, not a general CAD engine.
+const finite=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<=1e6&&Math.abs(p.y)<=1e6;
 export function area(poly) {
-  return Math.abs(poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+p.x*q.y-p.y*q.x;},0))/2;
+  if (!poly.length) return 0;
+  const o=poly[0];
+  return Math.abs(poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+(p.x-o.x)*(q.y-o.y)-(p.y-o.y)*(q.x-o.x);},0))/2;
 }
 export function validConvex(poly) {
   if(!Array.isArray(poly)||poly.length<3||poly.length>32||!poly.every(finite)||area(poly)<EPS)return false;
@@ -61,6 +64,21 @@ export function foldPreview(split,degrees,side=1) {
   };
   return {fixed:(side===1?split.negative:split.positive).map(p=>({...p,z:0})),
     moving:(side===1?split.positive:split.negative).map(fold),axis:[{...axis.a,z:0},{...axis.b,z:0}]};
+}
+// Fit the entire possible sweep of both faces, not just the current angle.
+export function previewProjector(poly,split) {
+  const raw=p=>({x:p.x*.77+p.y*.25,y:p.y*.55-p.x*.12-(p.z||0)*.72});
+  const bounds=poly.map(raw);
+  if(split?.ok) for(const p of [...split.positive,...split.negative]){
+    const a=split.axis,d=(p.x-a.a.x)*a.nx+(p.y-a.a.y)*a.ny;
+    const center=raw({x:p.x-a.nx*d,y:p.y-a.ny*d});
+    const rx=Math.abs(d*(a.nx*.77+a.ny*.25));
+    const ry=Math.hypot(d*(a.ny*.55-a.nx*.12),.72*d);
+    bounds.push({x:center.x-rx,y:center.y-ry},{x:center.x+rx,y:center.y+ry});
+  }
+  const xs=bounds.map(p=>p.x),ys=bounds.map(p=>p.y),l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys);
+  const scale=Math.min(1,352/Math.max(r-l,1),352/Math.max(b-t,1));
+  return p=>{const q=raw(p);return {x:200+(q.x-(l+r)/2)*scale,y:200+(q.y-(t+b)/2)*scale};};
 }
 export const FACES={
   square:[{x:80,y:80},{x:320,y:80},{x:320,y:320},{x:80,y:320}],

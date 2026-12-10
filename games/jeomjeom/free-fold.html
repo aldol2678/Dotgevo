@@ -14,7 +14,8 @@ svg{width:100%;height:auto;display:block;background:#f0ece2;border:1px solid #cc
 .controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
 .coords{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.coords input{width:100%;min-width:0}
 #angle{flex:1;min-width:100px}#status{min-height:3em}#status[data-valid=false]{color:#a13728}#status[data-valid=true]{color:#285d50}
-@media(max-width:700px){main{padding:12px}.grid{grid-template-columns:1fr}}
+button,select,input[type=number]{min-height:44px}#angle{min-height:44px}
+@media(max-width:700px){main{padding:12px}.grid{grid-template-columns:1fr}.coords{grid-template-columns:repeat(2,minmax(0,1fr))}.controls{gap:8px}}
 </style></head><body><main>
 <header><div><small>DOTGEVO / V2.1 / M6 EXPERIMENT</small><h1>FREE FOLD LAB</h1></div><a href="./?foldcut=1">Back to BASIC FOLD game</a></header>
 <p>Trace a straight crease across a face, adjust the angle, then commit the fold. This isolated editor does not change combat or scores.</p>

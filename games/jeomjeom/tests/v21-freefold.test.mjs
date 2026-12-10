@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { area, validConvex, splitFace, foldPreview, FACES } from '../src/freefold/geometry.js';
+import { area, validConvex, splitFace, foldPreview, previewProjector, FACES } from '../src/freefold/geometry.js';
 const point=(x,y)=>({x,y});
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} vs ${b}`);
 const d3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,(a.z||0)-(b.z||0));
@@ -40,4 +40,31 @@ test('seeded crease sweep conserves area and geometry without modifying source',
     const s=splitFace(p,a,b);assert.ok(s.ok);near(area(s.positive)+area(s.negative),area(p));
     const g=foldPreview(s,i,1);assert.ok(g.moving.every(q=>Number.isFinite(q.z)));
   }assert.equal(JSON.stringify(p),before);
+});
+
+test('extreme coordinates, nonfinite axes, and faces over the vertex cap reject',()=>{
+  assert.equal(validConvex([point(1e308,0),point(0,1e308),point(-1e308,0)]),false);
+  assert.equal(splitFace(FACES.square,point(1e308,0),point(-1e308,0)).ok,false);
+  assert.equal(splitFace(FACES.square,point(NaN,0),point(0,400)).ok,false);
+  assert.equal(validConvex(Array.from({length:33},(_,i)=>point(100*Math.cos(i*2*Math.PI/33),100*Math.sin(i*2*Math.PI/33)))),false);
+});
+test('32 vertex face, offset crease, reverse axis and stable preview fit at all angles',()=>{
+  const poly=Array.from({length:32},(_,i)=>point(200+140*Math.cos(i*2*Math.PI/32),200+140*Math.sin(i*2*Math.PI/32)));
+  assert.ok(validConvex(poly));
+  for(const p of [...Object.values(FACES),poly])for(const x of [100,120,200,280,300]){
+    const s=splitFace(p,point(x,0),point(x,400));if(!s.ok)continue;
+    near(area(s.positive)+area(s.negative),area(p));const project=previewProjector(p,s);
+    for(const side of [-1,1])for(let angle=0;angle<=180;angle+=5){
+      const g=foldPreview(s,angle,side);
+      for(const v of [...g.fixed,...g.moving,...g.axis]){
+        const q=project(v);assert.ok(q.x>=23.99999&&q.x<=376.00001&&q.y>=23.99999&&q.y<=376.00001);
+      }
+    }
+  }
+});
+test('translation of small valid face does not lose area through cancellation',()=>{
+ const poly=FACES.square.map(p=>point(p.x+900000,p.y+900000));
+ near(area(poly),area(FACES.square));assert.ok(validConvex(poly));
+ const s=splitFace(poly,point(900200,900000),point(900200,900400));assert.ok(s.ok);
+ near(area(s.positive)+area(s.negative),area(poly));
 });
