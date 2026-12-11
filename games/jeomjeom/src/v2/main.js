@@ -7,6 +7,7 @@ import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
 import { loadBest, recordBest } from './summary.js';
+import { mountTouchControls } from './touch.js';
 
 const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
 const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
@@ -20,6 +21,7 @@ async function boot() {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
+    foldcut: params.get('foldcut') === '1',
   };
   let speed = Math.max(1, Math.min(8, Number(params.get('speed')) || 1)); // QA: run the clock faster
   const game = new CoreGame(balance.v2, opts);
@@ -36,14 +38,17 @@ async function boot() {
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
   let best = loadBest(storage);
   let newBest = false;
-  let assisted = opts.god || !!bot || opts.startWindow > 0;
+  let assisted = opts.god || !!bot || opts.startWindow > 0 || opts.foldcut;
   const held = new Set();
   let dashPressed = false;
+  let touch = null;
+  const clearInput = () => { held.clear(); dashPressed = false; touch?.clear(); };
 
   const restart = () => {
+    clearInput(); paused = false; audio.setPaused(false);
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
     newBest = false;
-    assisted = game.opts.god || !!bot || opts.startWindow > 0;
+    assisted = game.opts.god || !!bot || opts.startWindow > 0 || opts.foldcut;
     renderer.flashes = [];
     renderer.banners = [];
     renderer.rip = null;
@@ -55,6 +60,16 @@ async function boot() {
     if (game.mode === 'ready') game.start();
   };
 
+  const togglePause = () => {
+    if (game.mode !== 'play' && game.mode !== 'rip') return;
+    clearInput(); paused = !paused; audio.setPaused(paused);
+    touch?.update(game.mode, paused, game.restartLock);
+  };
+  if (opts.foldcut && (navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer: coarse)').matches)) {
+    touch = mountTouchControls({ begin, dash: () => { if (!paused && (game.mode === 'ready' || game.mode === 'play')) { begin(); dashPressed = true; } },
+      pause: togglePause, mute: () => audio.toggleMute(), restart: () => { if (game.mode === 'result' && game.restartLock <= 0) restart(); } });
+  }
+
   const MOVE = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
   window.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return; // never steal browser shortcuts (Ctrl+F stays the browser's)
@@ -63,22 +78,22 @@ async function boot() {
     if (code === 'KeyR' && game.mode === 'result') { if (game.restartLock <= 0) restart(); return; }
     if (code === 'KeyM') { audio.toggleMute(); return; }
     if ((code === 'KeyP' || code === 'Escape') && (game.mode === 'play' || game.mode === 'rip')) {
-      paused = !paused;
-      audio.setPaused(paused);
+      togglePause();
       return;
     }
     if (MOVE[code]) { held.add(MOVE[code]); begin(); }
     if (code === 'Space' && !ev.repeat) { dashPressed = true; begin(); }
   });
   window.addEventListener('keyup', (ev) => { if (MOVE[ev.code]) held.delete(MOVE[ev.code]); });
-  window.addEventListener('blur', () => { held.clear(); if (game.mode === 'play') { paused = true; audio.setPaused(true); } });
+  window.addEventListener('blur', () => { clearInput(); if (game.mode === 'play' || game.mode === 'rip') { paused = true; audio.setPaused(true); touch?.update(game.mode, paused, game.restartLock); } });
   canvas.addEventListener('pointerdown', () => { begin(); canvas.focus?.(); });
 
-  const input = () => ({
-    x: (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0),
-    y: (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0),
-    dash: dashPressed,
-  });
+  const input = () => {
+    const t = touch?.vector() || { x: 0, y: 0 };
+    const kx = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
+    const ky = (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0);
+    return { x: kx || ky ? kx : t.x, y: kx || ky ? ky : t.y, dash: dashPressed };
+  };
 
   const playSounds = (events) => {
     for (const e of events) {
@@ -101,6 +116,10 @@ async function boot() {
         case 'bossIn': audio.playVoiceWave(); break;
         case 'telegraph': audio.playShot('vermilion'); break;
         case 'pillar': audio.playFold(3); break;
+        case 'foldDone': audio.playFold(3); break;
+        case 'clipboard': audio.playPickup(2); break;
+        case 'wallErase': audio.playCut(); break;
+        case 'foldExtrude': audio.playMagnet(); break;
         case 'bossHit': audio.playHit(); break;
         case 'bossDown': audio.playEvolve('A5'); break;
         case 'fail': audio.playHit(); break;
@@ -164,6 +183,7 @@ async function boot() {
       audio.update?.(elapsed);
     }
     renderer.draw(paused ? 0 : elapsed, { paused, restartLock: game.restartLock, best, newBest });
+    touch?.update(game.mode, paused, game.restartLock);
     canvas.dataset.mode = game.mode;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);

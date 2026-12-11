@@ -3,7 +3,10 @@
 Bot play (god mode, clock at 4x for the full run), synthetic keys. Not a human feel or timing measurement.
 Set V2_SHOTS=<dir> to save one screenshot per window.
 """
+import json
 import os
+import shutil
+import subprocess
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -182,6 +185,27 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_the_same_seed_plays_the_same_run_in_node_and_in_this_browser(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed, so there is no second engine to compare with")
+        out = subprocess.run([node, str(GAME / "tests" / "v2-run-digest.mjs")], capture_output=True, text=True, check=True)
+        in_node = json.loads(out.stdout)
+        page, errors = self.open("?seed=1")
+        in_browser = page.evaluate("""async () => {
+          const [{ digests }, balance] = await Promise.all([
+            import('./tests/v2-run-digest.mjs'), fetch('./balance.json').then(r => r.json()),
+          ]);
+          return digests(balance.v2);
+        }""")
+        self.assertEqual(in_browser["dmath"], in_node["dmath"], "the trig itself differs between the engines")
+        self.assertEqual(len(in_node["runs"]), 30)
+        self.assertEqual(len(in_browser["runs"]), 30)
+        for here, there in zip(in_browser["runs"], in_node["runs"]):
+            self.assertEqual(here, there, "the same seed and bot played a different run in the browser")
+        self.assertEqual(errors, [])
+        page.close()
+
     def test_listed_assets_load_and_the_game_runs_without_them(self):
         page, errors = self.open("?seed=3&window=2&god=1")
         page.evaluate("window.__dotgevoV2.bgReady")
@@ -251,6 +275,246 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [], "a machine without WebGL is a normal case: one warning, no error")
         self.assertEqual(len([w for w in warnings if "3D layer is off" in w]), 1, warnings)
         page.close()
+
+    def test_foldcut_viewport_with_and_without_webgl(self):
+        # Deterministic integration fixture uses actual CoreGame loop resolution;
+        # existing keyboard smoke still covers real input.
+        for no_gl in (False, True):
+            with self.subTest(no_webgl=no_gl):
+                page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+                self.addCleanup(page.close)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+                if no_gl:
+                    page.add_init_script(NO_WEBGL)
+                page.goto(self.url + "?seed=7&window=2&god=1&foldcut=1")
+                page.wait_for_function(f"{STATE}?.mode === 'ready'")
+                layer = page.evaluate("window.__dotgevoV2.layerReady")
+                self.assertEqual(layer, not no_gl)
+                page.evaluate("""() => {
+                    const g=window.__dotgevoV2.game;
+                    g.start(); g.entities=[]; g.timers.bossAt=Infinity;
+                    const loopAt=(x,y)=>g._resolveLoop({loop:[
+                      {x:x-80,y:y-80},{x:x+80,y:y-80},{x:x+80,y:y+80},{x:x-80,y:y+80},{x:x-80,y:y-80}],
+                      area:25600,centroid:{x,y},closedBy:'snap'});
+                    for(let i=0;i<3;i++)g.spawn('cube',450+i*10,300);
+                    loopAt(460,300);const p=g.entities.find(e=>e.kind==='paste'&&!e.dead);
+                    loopAt(p.x,p.y);const f=g.entities.find(e=>e.kind==='fold'&&!e.dead);
+                    loopAt(f.x,f.y);
+                }""")
+                page.wait_for_function(f"{STATE}?.foldcut.walls[0]?.fold?.done === true")
+                s = page.evaluate(STATE)
+                self.assertEqual(s["foldcut"]["walls"][0]["hp"], 8)
+                self.assertEqual(s["foldcut"]["walls"][0]["fold"]["angle"], 90)
+                self.assertTrue(page.evaluate("window.__dotgevoV2.best().assisted"))
+                page.wait_for_timeout(300)
+                self.shot(page, f"10-fold-{'fallback' if no_gl else 'webgl'}")
+                self.assertEqual(errors, [])
+                page.close()
+
+    def test_foldcut_combo_and_rub(self):
+        page, errors = self.open("?seed=7&window=2&god=1&foldcut=1")
+        self.addCleanup(page.close)
+        result = page.evaluate("""() => {
+          const g=window.__dotgevoV2.game;g.start();g.entities=[];g.timers.bossAt=Infinity;
+          const mat=Array.from({length:3},()=>({kind:'cube'}));
+          const make=(x,y,fold)=>{g.edit.collect(mat,'viewport');const w=g.edit.paste(x,y,g.player,g.arena);
+            if(fold){g.edit.startFold(w.id,g.arena);g.edit.tick(g.edit.T.FOLD_S);}return w;};
+          const b=g.spawn('boss',850,300,{hp:5,maxHp:5,hitCd:0,stun:0});g.boss=b;
+          make(450,300,true);g.queueExtrude({x:450,y:300});g._updatePillars(g.WT.PILLAR_DELAY_S);
+          const hp=b.hp;g.edit.tick(g.edit.T.PASTE_CD_S);make(500,300,false);
+          g.hazards=[{type:'band',x1:400,y1:300,x2:600,y2:300,w:70,t:0,life:1}];
+          g._updateHazards(1/60);
+          return {hp,walls:g.edit.walls.length,combo:g.events.some(e=>e.type==='comboHit'),erase:g.events.some(e=>e.type==='wallErase')};
+        }""")
+        self.assertEqual(result, {"hp":3,"walls":0,"combo":True,"erase":True})
+        page.wait_for_timeout(300)
+        self.assertEqual(errors, [])
+        page.close()
+
+    def test_m5_keyboard_edit_flow(self):
+        # Real keyboard input, controlled targets only. No _resolveLoop calls.
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        self.addCleanup(page.close)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.add_init_script(NO_WEBGL)
+        page.goto(self.url + "?seed=7&window=2&god=1&foldcut=1")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.evaluate("""() => {
+          const g=window.__dotgevoV2.game;g.start();g.entities=[];g.timers.bossAt=Infinity;g.buffs.freeze=999;
+          for(let i=0;i<3;i++)g.spawn('cube',490+i*10,300);
+        }""")
+        def loop(x, y):
+            h = 70
+            page.evaluate("""([x,y,h]) => {const g=window.__dotgevoV2.game;
+                g.player.x=x-h;g.player.y=y-h;g.trail.reset(g.player.x,g.player.y);}""", [x,y,h])
+            for key, axis, op, edge in (
+                ("d","x",">=",x+h),("s","y",">=",y+h),
+                ("a","x","<=",x-h),("w","y","<=",y-h+5)):
+                page.keyboard.down(key)
+                try:
+                    page.wait_for_function(f"{STATE}?.player.{axis} {op} {edge}", timeout=7000)
+                finally:
+                    page.keyboard.up(key)
+        loop(500,300)
+        page.wait_for_function(f"{STATE}?.foldcut.fragment?.kind === 'cube'")
+        p = page.evaluate("window.__dotgevoV2.game.entities.find(e=>e.kind==='paste'&&!e.dead)")
+        loop(p["x"],p["y"])
+        page.wait_for_function(f"{STATE}?.foldcut.walls.length === 1")
+        f = page.evaluate("window.__dotgevoV2.game.entities.find(e=>e.kind==='fold'&&!e.dead)")
+        loop(f["x"],f["y"])
+        page.wait_for_function(f"{STATE}?.foldcut.walls[0]?.fold?.done === true")
+        self.assertEqual(page.evaluate(STATE)["foldcut"]["walls"][0]["hp"],8)
+        self.assertEqual(errors,[])
+        self.shot(page,"12-m5-keyboard-fold")
+        # Controlled target fixture only; actual keyboard movement resolves EXTRUDE.
+        page.evaluate("""() => {
+          const g=window.__dotgevoV2.game;
+          const b=g.spawn('boss',900,350,{hp:5,maxHp:5,hitCd:0,stun:999});
+          g.boss=b; g.spawn('extrude',700,350);
+        }""")
+        e=page.evaluate("window.__dotgevoV2.game.entities.find(e=>e.kind==='extrude'&&!e.dead)")
+        loop(e["x"],e["y"])
+        page.wait_for_function("window.__dotgevoV2.log.some(e=>e.type==='foldExtrude')")
+        page.wait_for_function("window.__dotgevoV2.log.some(e=>e.type==='comboHit')")
+        self.assertEqual(errors,[])
+
+    def test_m5_frame_samples(self):
+        # Same controlled scene in both arms; software-rendered Chromium metrics, not GPU certification.
+        for enabled in (False,True):
+            with self.subTest(foldcut=enabled):
+                page,errors=self.open("?seed=7&window=2&god=1"+("&foldcut=1" if enabled else ""))
+                self.addCleanup(page.close)
+                page.evaluate("window.__dotgevoV2.layerReady")
+                page.evaluate("""() => {
+                  const g=window.__dotgevoV2.game;g.start();g.entities=[];g.timers.bossAt=Infinity;g.buffs.freeze=999;
+                  for(let i=0;i<80;i++)g.spawn('cube',200+(i%10)*82,150+Math.floor(i/10)*55);
+                  if(g.edit){const m=Array.from({length:3},()=>({kind:'cube'}));
+                    for(const x of [430,800]){g.edit.collect(m,'viewport');const w=g.edit.paste(x,350,g.player,g.arena);
+                    g.edit.startFold(w.id,g.arena);g.edit.tick(g.edit.T.PASTE_CD_S);}
+                  }
+                }""")
+                result=page.evaluate("""() => new Promise(resolve=>{
+                  const a=[];let last=0;const step=t=>{if(last)a.push(t-last);last=t;
+                    if(a.length<60)requestAnimationFrame(step);else{a.sort((x,y)=>x-y);
+                      resolve({frames:a.length,p50:a[30],p95:a[56],max:a[59]});}};
+                  requestAnimationFrame(step);
+                })""")
+                print(f"M5 frame sample foldcut={enabled}: {result}",flush=True)
+                self.assertEqual(result["frames"],60)
+                self.assertGreater(result["p50"],0)
+                self.assertEqual(errors,[])
+                page.close()
+
+    def test_m6_free_fold_lab_pointer_and_angle(self):
+        page = self.browser.new_page(viewport={"width": 1280, "height": 900})
+        self.addCleanup(page.close)
+        errors=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
+        page.add_init_script(NO_WEBGL)
+        page.goto(self.url+"free-fold.html")
+        page.wait_for_function("window.__freeFoldLab && document.body.dataset.valid === 'true'")
+        box=page.locator("#sheet").bounding_box()
+        page.mouse.move(box["x"]+box["width"]*.05,box["y"]+box["height"]*.25)
+        page.mouse.down()
+        page.mouse.move(box["x"]+box["width"]*.95,box["y"]+box["height"]*.75,steps=12)
+        page.mouse.up()
+        state=page.evaluate("window.__freeFoldLab.state()")
+        self.assertTrue(state["split"]["ok"])
+        page.locator("#angle").fill("135")
+        self.assertEqual(page.evaluate("window.__freeFoldLab.state().angle"),135)
+        page.locator("#flip").click()
+        self.assertEqual(page.evaluate("window.__freeFoldLab.state().side"),-1)
+        page.locator("#apply").click()
+        self.assertEqual(page.locator("body").get_attribute("data-committed"),"true")
+        page.locator("#bx").fill(page.locator("#ax").input_value())
+        page.locator("#by").fill(page.locator("#ay").input_value())
+        self.assertTrue(page.locator("#apply").is_disabled())
+        page.locator("#reset").click()
+        self.assertTrue(page.locator("#apply").is_enabled())
+        self.assertEqual(errors,[])
+        self.shot(page,"13-m6-free-fold")
+
+    def test_rc1_mobile_touch_and_cancel(self):
+        # Real Chromium touch dispatch through CDP, emulated viewport, not physical Android.
+        for width in (320,390,430):
+            with self.subTest(width=width):
+                ctx=self.browser.new_context(viewport={"width":width,"height":844},is_mobile=True,has_touch=True,device_scale_factor=2)
+                self.addCleanup(ctx.close)
+                page=ctx.new_page();errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
+                page.add_init_script(NO_WEBGL)
+                page.goto(self.url+"free-fold.html")
+                page.wait_for_function("window.__freeFoldLab && document.body.dataset.valid === 'true'")
+                page.locator("#sheet").scroll_into_view_if_needed()
+                box=page.locator("#sheet").bounding_box()
+                cdp=ctx.new_cdp_session(page)
+                def touch(kind,x=None,y=None):
+                    cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":[] if x is None else [{"x":x,"y":y,"id":1}]})
+                x1=box["x"]+box["width"]*.05;x2=box["x"]+box["width"]*.95
+                y=box["y"]+box["height"]*.5
+                touch("touchStart",x1,y)
+                self.assertTrue(page.locator("#apply").is_disabled())
+                for i in range(1,9):touch("touchMove",x1+(x2-x1)*i/8,y)
+                touch("touchEnd")
+                state=page.evaluate("window.__freeFoldLab.state()")
+                self.assertTrue(state["split"]["ok"])
+                self.assertLess(abs(state["split"]["axis"]["a"]["y"]-200),3)
+                before=page.evaluate("[...document.querySelectorAll('.coords input')].map(e=>e.value)")
+                touch("touchStart",x1,y-20);touch("touchMove",x2,y-20);touch("touchCancel")
+                self.assertEqual(page.evaluate("[...document.querySelectorAll('.coords input')].map(e=>e.value)"),before)
+                self.assertTrue(page.locator("#apply").is_enabled())
+                page.locator("#angle").fill("160")
+                page.locator("#flip").tap();page.locator("#apply").tap()
+                self.assertEqual(page.locator("body").get_attribute("data-committed"),"true")
+                self.assertEqual(page.evaluate("window.__freeFoldLab.state().angle"),160)
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
+                self.assertTrue(page.evaluate("[...document.querySelectorAll('button,.coords input,header a')].every(e=>e.getBoundingClientRect().height>=44)"))
+                self.assertEqual(errors,[])
+                self.shot(page,f"14-rc1-mobile-{width}")
+                ctx.close()
+
+    def test_rc2_touch_combat_move_cancel_dash(self):
+        for width in (320,390,430):
+            with self.subTest(width=width):
+                ctx=self.browser.new_context(viewport={"width":width,"height":844},is_mobile=True,has_touch=True)
+                self.addCleanup(ctx.close)
+                page=ctx.new_page(); errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.add_init_script(NO_WEBGL)
+                page.goto(self.url+"?seed=7&god=1&foldcut=1")
+                page.wait_for_function(f"{STATE}?.mode === 'ready'")
+                box=page.locator("#touch-stick").bounding_box()
+                x=box["x"]+box["width"]/2; y=box["y"]+box["height"]/2
+                cdp=ctx.new_cdp_session(page)
+                def touch(kind,xx=None,yy=None):
+                    cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":[] if xx is None else [{"x":xx,"y":yy,"id":1}]})
+                before=page.evaluate(STATE)["player"]["x"]
+                touch("touchStart",x,y); touch("touchMove",x+40,y)
+                page.wait_for_function(f"{STATE}?.player.x > {before+35}")
+                touch("touchCancel"); page.wait_for_timeout(100)
+                stopped=page.evaluate(STATE)["player"]["x"]
+                page.wait_for_timeout(250)
+                self.assertEqual(page.evaluate(STATE)["player"]["x"],stopped)
+                page.locator("#touch-dash").tap()
+                page.wait_for_function("window.__dotgevoV2.log.some(e=>e.type==='dash')")
+                page.locator("#touch-pause").tap()
+                page.wait_for_function("document.querySelector('#touch-pause').textContent === 'Resume' && document.querySelector('#touch-pause').getAttribute('aria-pressed') === 'true'")
+                frozen=page.evaluate(STATE)["windowTime"]
+                page.wait_for_timeout(300)
+                self.assertEqual(page.evaluate(STATE)["windowTime"],frozen)
+                page.locator("#touch-pause").tap()
+                page.wait_for_function("document.querySelector('#touch-pause').textContent === 'Pause' && document.querySelector('#touch-pause').getAttribute('aria-pressed') === 'false'")
+                page.wait_for_function(f"{STATE}?.windowTime > {frozen}")
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
+                self.assertTrue(page.evaluate("[...document.querySelectorAll('#touch-actions button')].every(e=>e.getBoundingClientRect().height>=44)"))
+                self.assertEqual(errors,[])
+                ctx.close()
 
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):
         page, errors = self.open("?seed=5")
