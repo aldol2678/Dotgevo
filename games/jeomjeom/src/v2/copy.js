@@ -115,6 +115,7 @@ export const COPY = {
   },
 
   rip: (w) => `${w.dimension} · ${w.hint}`,
+  paper: { loop: 'Your PAINT loop', layer: 'PAINT loop', imprint: 'PAINT imprint' },
 
   result: {
     winBar: 'Export complete — result.png',
