@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DOTGEVO | FREE FOLD LAB</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8e3d8;color:#232831;font:16px system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:20px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(24px,4vw,36px);margin:0}h2{font-size:16px;margin:0 0 10px}p{line-height:1.5}small{color:#545b65}
+a{color:#285d9b}header a{min-height:44px;display:inline-flex;align-items:center}button,select,input{font:inherit}button,select,input[type=number]{padding:9px;border:1px solid #929aa5;border-radius:5px;background:#fff;color:#202936}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #326db0;outline-offset:3px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+section{background:#f8f5ef;border:1px solid #bbb7ad;border-radius:8px;padding:14px;min-width:0}
+svg{width:100%;height:auto;display:block;background:#f0ece2;border:1px solid #ccc7bd;border-radius:4px}
+#sheet{touch-action:none;cursor:crosshair}#preview{background:#303944}
+.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+.coords{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.coords input{width:100%;min-width:0}
+#angle{flex:1;min-width:100px}#status{min-height:3em}#status[data-valid=false]{color:#a13728}#status[data-valid=true]{color:#285d50}
+button,select,input[type=number]{min-height:44px}#angle{min-height:44px}
+@media(max-width:700px){main{padding:12px}.grid{grid-template-columns:1fr}.coords{grid-template-columns:repeat(2,minmax(0,1fr))}.controls{gap:8px}}
+</style></head><body><main>
+<header><div><small>DOTGEVO / V2.1 / M6 EXPERIMENT</small><h1>FREE FOLD LAB</h1></div><a href="./?foldcut=1">Back to BASIC FOLD game</a></header>
+<p>Trace a straight crease across a face, adjust the angle, then commit the fold. This isolated editor does not change combat or scores.</p>
+<div class="grid"><section><h2>01 / Crease plane</h2>
+<div class="controls"><label>Face <select id="shape"><option value="square">Square</option><option value="triangle">Triangle</option><option value="hexagon">Hexagon</option></select></label><button id="reset">Reset</button></div>
+<svg id="sheet" viewBox="0 0 400 400" role="img" aria-label="Flat face and dashed crease"></svg>
+<p><small>Trace from outside one edge to outside the opposite edge. Or set endpoints below.</small></p>
+<div class="coords"><label>Start X<input id="ax" type="number" min="0" max="400" step="1" value="200"></label><label>Start Y<input id="ay" type="number" min="0" max="400" step="1" value="20"></label><label>End X<input id="bx" type="number" min="0" max="400" step="1" value="200"></label><label>End Y<input id="by" type="number" min="0" max="400" step="1" value="380"></label></div>
+</section><section><h2>02 / Fold preview</h2>
+<svg id="preview" viewBox="0 0 400 400" role="img" aria-label="Projected folded face"></svg>
+<div class="controls"><label for="angle">Angle</label><input id="angle" type="range" min="0" max="180" step="1" value="90"><output id="degrees" for="angle">90°</output></div>
+<div class="controls"><button id="flip" aria-pressed="false">Flip moving side</button><button id="apply">Commit fold</button></div>
+<p id="status" role="status" aria-live="polite"></p><small id="areas"></small>
+</section></div></main><script type="module" src="./src/freefold/lab.js"></script></body></html>
