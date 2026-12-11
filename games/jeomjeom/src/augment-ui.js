@@ -11,6 +11,16 @@ function element(tag, text, className) {
   return el;
 }
 
+function augmentMark(id) {
+  const mark = element('i', AUGMENT[id].mark, 'augment-mark');
+  mark.setAttribute('aria-hidden', 'true');
+  const icon = document.createElement('img');
+  icon.alt = '';
+  icon.addEventListener('load', () => mark.replaceChildren(icon), { once: true });
+  icon.src = new URL(`../assets/paper/augments/${id}.png`, import.meta.url).href;
+  return mark;
+}
+
 export class AugmentChoice {
   constructor() {
     this.dialog = document.getElementById('augment-dialog');
@@ -46,9 +56,7 @@ export class AugmentChoice {
       const button = element('button', '');
       button.type = 'button';
       button.dataset.index = String(index);
-      const mark = element('span', card.mark, 'augment-mark');
-      mark.setAttribute('aria-hidden', 'true');
-      button.append(mark, element('strong', card.name), element('span', card.effect));
+      button.append(augmentMark(id), element('strong', card.name), element('span', card.effect));
       if (card.carry) button.append(element('small', card.carry));
       return button;
     }));
@@ -129,8 +137,11 @@ export class AugmentChoice {
     ids.filter(Boolean).forEach(id => {
       const card = AUGMENT[id];
       const spent = charges[id] === 0;
-      const stamp = element('span', card.mark);
+      const stamp = element('span', '', 'augment-stamp');
       stamp.title = card.name + (spent ? ' (spent)' : '');
+      stamp.setAttribute('role', 'img');
+      stamp.setAttribute('aria-label', stamp.title);
+      stamp.append(augmentMark(id));
       stamp.dataset.spent = String(spent);
       stamp.dataset.current = String(card.stage === Number.parseInt(dimension, 10));
       this.hud.append(stamp);
@@ -143,7 +154,9 @@ export function showAugmentResult(game, fresh) {
   const stamps = document.getElementById('result-augments');
   stamps.replaceChildren(...selected.map(id => {
     const card = AUGMENT[id];
-    return element('span', `${card.mark} ${card.name}${fresh.includes(id) ? ' · New discovery' : ''}`);
+    const badge = element('span', '', 'augment-badge');
+    badge.append(augmentMark(id), `${card.name}${fresh.includes(id) ? ' · New discovery' : ''}`);
+    return badge;
   }));
   const archive = document.getElementById('augment-archive');
   archive.hidden = !game.augmentsEnabled;

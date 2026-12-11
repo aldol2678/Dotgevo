@@ -75,6 +75,56 @@ test('an empty loop is not a cut and keeps no combo', () => {
   assert.equal(g.combo, 0);
 });
 
+test('PAINT carries the strongest enemy loop into VIEWPORT without changing the rip clock', () => {
+  const g = fresh({ startWindow: 1 });
+  const closeAt = (x, kinds) => {
+    g.entities = [];
+    kinds.forEach((kind, i) => g.spawn(kind, x + i * 10, 360));
+    const loop = [{ x: x - 80, y: 290 }, { x: x + 85, y: 310 }, { x: x + 65, y: 420 }, { x: x - 50, y: 405 }];
+    g._resolveLoop({ loop, centroid: { x, y: 360 }, closedBy: 'snap' });
+    return loop;
+  };
+
+  closeAt(500, ['paint', 'layer_lock']);
+  assert.equal(g.paperImprint, null, 'a shot and a tool do not make an imprint');
+  const original = closeAt(450, ['pixel', 'brush']);
+  const first = g.paperImprint;
+  assert.equal(first.enemies, 2);
+  assert.equal(first.outline.length, original.length);
+  assert.equal(first.outline[0].x, -0.5);
+  original[0].x = 0;
+  assert.equal(first.outline[0].x, -0.5, 'retains a private copy of the outline');
+
+  closeAt(680, ['pixel', 'pixel', 'paint']);
+  assert.equal(g.paperImprint, first, 'an equal enemy count retains the earlier cut');
+  closeAt(700, ['pixel', 'pixel', 'pixel', 'new3d']);
+  const winner = g.paperImprint;
+  assert.equal(winner.enemies, 3);
+  assert.notEqual(winner, first);
+  assert.equal(g.mode, 'rip');
+  assert.equal(g.ripTimer, T.RIP_S);
+  g.hitstop = 0;
+  g.step(T.RIP_S - 0.01, {});
+  assert.equal(g.mode, 'rip');
+  g.step(0.011, {});
+  assert.equal(g.windowName, 'viewport');
+  assert.equal(g.mode, 'play');
+  assert.equal(g.paperImprint, winner);
+  g.reset(8);
+  assert.equal(g.paperImprint, null);
+});
+
+test('the exit works with no recorded PAINT loop', () => {
+  const g = fresh({ startWindow: 1 });
+  const exit = g.spawn('new3d', 500, 360);
+  assert.ok(circleAround(g, exit.x, exit.y, 105));
+  assert.equal(g.paperImprint, null);
+  assert.equal(g.mode, 'rip');
+  drain(g, T.RIP_S + T.CUT_HITSTOP_MAX + 2 * DT);
+  assert.equal(g.windowName, 'viewport');
+  assert.equal(g.paperImprint, null);
+});
+
 test('a bullet touching the trail cuts it; with the eraser tool it is erased instead', () => {
   const g = fresh();
   g.player.x = 300; g.player.y = 300;

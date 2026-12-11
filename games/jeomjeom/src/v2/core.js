@@ -5,6 +5,7 @@
 import { mulberry32 } from '../rng.js';
 import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
 import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
+import { makePaperImprint } from './paper-imprint.js';
 
 export { WINDOW_ORDER };
 
@@ -29,6 +30,7 @@ export class CoreGame {
     this.mode = 'ready'; // ready | play | rip | clear | result
     this.time = 0; // play time (excludes hitstop)
     this.events = [];
+    this.paperImprint = null;
     this.entities = [];
     this.hazards = [];
     this.pillars = [];
@@ -300,7 +302,7 @@ export class CoreGame {
       if (e.dead || !KINDS[e.kind].harm || caught.includes(e)) continue;
       if (Math.hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
     }
-    let units = 0, rip = 0, hostile = 0;
+    let units = 0, rip = 0, hostile = 0, enemies = 0;
     let exit = null;
     const ui = [];
     for (const e of caught) {
@@ -309,10 +311,17 @@ export class CoreGame {
       e.dead = true;
       units += K.value || 0;
       rip += K.rip || 0;
-      if (K.harm) hostile++;
+      if (K.harm) {
+        hostile++;
+        if (!K.bullet) enemies++;
+      }
       if (K.exit) exit = e;
       else if (K.ui) ui.push(e);
       this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by: 'lasso' });
+    }
+    // Keep the first cut on a tie. A later blast, projectile or captured UI cannot improve it.
+    if (this.windowName === 'paint' && enemies > (this.paperImprint?.enemies ?? 0)) {
+      this.paperImprint = makePaperImprint(loop, enemies);
     }
     const n = caught.length;
     this.combo++;

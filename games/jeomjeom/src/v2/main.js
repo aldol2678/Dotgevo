@@ -48,6 +48,7 @@ async function boot() {
     renderer.banners = [];
     renderer.rip = null;
     renderer.particles.clear();
+    renderer.paperEffects.clear();
   };
 
   const begin = () => {
@@ -90,7 +91,7 @@ async function boot() {
           break;
         case 'emptyLoop': audio.playRollBeat(); break;
         case 'graze': audio.playPickup(2); break;
-        case 'hit': audio.playHit(); break;
+        case 'hit': audio.playHit(); audio.playPaperCue('hit', 0.26); break;
         case 'dash': audio.playDash(); break;
         case 'dashKill': audio.playLunge(); break;
         case 'weapon': audio.playMagnet(); break;
@@ -101,7 +102,7 @@ async function boot() {
         case 'bossIn': audio.playVoiceWave(); break;
         case 'telegraph': audio.playShot('vermilion'); break;
         case 'pillar': audio.playFold(3); break;
-        case 'bossHit': audio.playHit(); break;
+        case 'bossHit': audio.playHit(); audio.playPaperCue('eraser', 0.3); break;
         case 'bossDown': audio.playEvolve('A5'); break;
         case 'fail': audio.playHit(); break;
         default: break;

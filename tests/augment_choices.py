@@ -40,6 +40,13 @@ class AugmentChoices(TestCase):
             cards = dialog.get_by_role('button')
             expect(dialog).to_be_visible()
             expect(cards).to_have_count(3)
+            expect(cards.locator('.augment-mark img')).to_have_count(3)
+            expected_icons = page.evaluate('JeomJeom.getDebugState().augments.offered[0].ids')
+            icon_urls = cards.locator('.augment-mark img').evaluate_all(
+                "(images) => images.map(image => [image.src, image.naturalWidth, image.alt])")
+            for augment_id, (src, width, alt) in zip(expected_icons, icon_urls, strict=True):
+                self.assertTrue(src.endswith('/assets/paper/augments/' + augment_id + '.png'), src)
+                self.assertEqual((width, alt), (128, ''))
             self.assertTrue(page.evaluate("() => [...document.querySelectorAll('#augment-cards button')].every(e => e.scrollWidth <= e.clientWidth)"))
             frozen = page.evaluate("JeomJeom.getDebugState().timeMs")
             passive = page.evaluate("JeomJeom.debugEngine.stage0d.elapsed")
@@ -84,6 +91,8 @@ class AugmentChoices(TestCase):
             self.assertEqual(state['handoffPayload']['augments']['picks'], [p['id'] for p in state['augments']['picks']])
             page.evaluate("JeomJeom.complete3D({ok:true})")
             expect(page.locator('#result-augments span')).to_have_count(3)
+            expect(page.locator('#result-augments img')).to_have_count(3)
+            expect(page.locator('#result-overlay')).to_have_attribute('data-won', 'true')
             page.locator('#augment-archive summary').click()
             expect(page.locator('#augment-archive-content')).to_contain_text('3/12 augments')
             self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('jeomjeom.augment.archive.v1')).completedRuns"), 1)

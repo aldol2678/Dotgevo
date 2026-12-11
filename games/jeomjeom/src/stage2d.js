@@ -1059,6 +1059,9 @@ export class Stage2D {
     this.lastFaceAt = this.elapsed;
     const steps = this.b.P2_CHAIN_PITCH_STEPS;
     this.game.audio.playFaceClose(effArea >= 20000, chain > 1 ? steps[Math.min(chain - 1, steps.length - 1)] : 0);
+    this.game.audio.playPaperCue?.('faceClose', 0.27);
+    const seal = corners.vertices === 3 ? 'triangle' : corners.vertices === 4 ? 'quad' : 'impact';
+    this.game.paperEffects?.add(seal, ox, oy, 84);
     if (chain >= 2) this.game.particles.floatText(cx, cy + 20, `Chain ×${chain}`, 'vermilion', 0.8);
     this.game.particles.burst(cx, cy, 22, faceColor, 180, 'scrap', 0.5);
     this.game.particles.ring(cx, cy, Math.min(200, Math.sqrt(effArea) * 0.8), faceColor, 0.45);

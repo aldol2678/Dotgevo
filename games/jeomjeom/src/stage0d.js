@@ -1,5 +1,6 @@
 import { PALETTE, pickDropColor, drawDropShape, getElementHex, clamp } from './rng.js';
 import { KEY, legendKey, drawKeyTag } from './keys.js';
+import { paperAim, paperBitmap } from './paper-assets.js';
 
 export class Stage0D {
   constructor(game) {
@@ -700,7 +701,10 @@ export class Stage0D {
 
     // Ink drops
     for (const d of this.drops) {
-      drawDropShape(ctx, d.x, d.y, d.r + 1.2, d.color, 0.95);
+      const size = (d.r + 1.2) * 2.6;
+      if (d.color !== 'ink' || !paperBitmap(ctx, 'ink-drop.png', d.x - size / 2, d.y - size / 2, size, size)) {
+        drawDropShape(ctx, d.x, d.y, d.r + 1.2, d.color, 0.95);
+      }
     }
 
     // Enemies
@@ -708,17 +712,22 @@ export class Stage0D {
       if (e.type === 'spitter') {
         // Aim line during the telegraph (§8.2): dotted, from the rim of the body along the fixed shot direction.
         if (this.b.P0_SPITTER_AIM_LINE && e.aimLocked && e.telegraph > 0) {
-          ctx.save();
-          ctx.globalAlpha = this.b.P0_SPITTER_AIM_LINE_ALPHA ?? 0.45;
-          ctx.strokeStyle = PALETTE.vermilion;
-          ctx.lineWidth = 2;
-          ctx.lineCap = 'round';
-          ctx.setLineDash([6, 6]);
-          ctx.beginPath();
-          ctx.moveTo(e.x + e.aimX * e.r, e.y + e.aimY * e.r);
-          ctx.lineTo(e.x + e.aimX * (e.r + this.b.P0_SPITTER_AIM_LINE_LEN), e.y + e.aimY * (e.r + this.b.P0_SPITTER_AIM_LINE_LEN));
-          ctx.stroke();
-          ctx.restore();
+          const length = e.r + this.b.P0_SPITTER_AIM_LINE_LEN;
+          const from = { x: e.x + e.aimX * e.r, y: e.y + e.aimY * e.r };
+          const to = { x: e.x + e.aimX * length, y: e.y + e.aimY * length };
+          if (!paperAim(ctx, from, to, e.telegraph)) {
+            ctx.save();
+            ctx.globalAlpha = this.b.P0_SPITTER_AIM_LINE_ALPHA ?? 0.45;
+            ctx.strokeStyle = PALETTE.vermilion;
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y);
+            ctx.lineTo(to.x, to.y);
+            ctx.stroke();
+            ctx.restore();
+          }
         }
         ctx.save();
         const swell = 1 + e.telegraph * 0.4;

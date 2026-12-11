@@ -182,6 +182,46 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_paint_loop_folds_into_viewport_and_leaves_a_win_imprint(self):
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        self.addCleanup(page.close)
+        errors = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.add_init_script('''
+            window.paperLabels = new Set();
+            const fillText = CanvasRenderingContext2D.prototype.fillText;
+            CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+                if (typeof text === 'string' && text.includes('PAINT')) paperLabels.add(text);
+                return fillText.call(this, text, ...args);
+            };
+        ''')
+        page.goto(self.url + "?seed=7&window=1&god=1")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.keyboard.press("Space")
+        page.evaluate('''() => {
+            const g = window.__dotgevoV2.game;
+            g.entities = [];
+            g.spawn('pixel', 540, 370);
+            g.spawn('brush', 560, 380);
+            g.spawn('new3d', 585, 385);
+            g._resolveLoop({
+                loop: [{x: 440, y: 340}, {x: 493, y: 290}, {x: 628, y: 325},
+                       {x: 635, y: 420}, {x: 550, y: 449}, {x: 461, y: 412}],
+                centroid: {x: 540, y: 370}, closedBy: 'snap',
+            });
+        }''')
+        page.wait_for_function("paperLabels.has('Your PAINT loop')")
+        page.wait_for_function(f"{STATE}?.window === 'viewport' && paperLabels.has('PAINT loop')")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.game.paperImprint.enemies"), 2)
+        page.evaluate("window.__dotgevoV2.game._finish(true)")
+        page.wait_for_function("paperLabels.has('PAINT imprint')")
+        self.assertTrue(page.evaluate(STATE)["won"])
+        page.wait_for_function("window.__dotgevoV2.game.restartLock <= 0")
+        page.keyboard.press("r")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertIsNone(page.evaluate("window.__dotgevoV2.game.paperImprint"))
+        self.assertEqual(errors, [])
+
     def test_listed_assets_load_and_the_game_runs_without_them(self):
         page, errors = self.open("?seed=3&window=2&god=1")
         page.evaluate("window.__dotgevoV2.bgReady")

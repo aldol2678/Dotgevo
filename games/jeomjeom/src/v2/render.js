@@ -4,6 +4,7 @@
 
 import { PALETTE, clamp } from '../rng.js';
 import { ParticlePool } from '../particles.js';
+import { PaperEffects, paperBitmap, paperEraserWarning } from '../paper-assets.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
@@ -12,12 +13,15 @@ import { stampsFor, tipWindow, windowTimes } from './summary.js';
 import { BgSet } from './bg.js';
 import { ModelSet } from './models.js';
 import { ModelLayer } from './layer3d.js';
+import { drawFoldedPaper, drawPaperTrace } from './paper-imprint.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 const FRAME = { x: 24, y: 18, w: 1232, h: 686 };
 const TITLE_H = 30;
 const MENU_H = 24;
+const PAPER_IN_VIEWPORT = { x: FRAME.x + 285, y: FRAME.y + TITLE_H + MENU_H / 2 };
+const smooth = (n) => n * n * (3 - 2 * n);
 
 const THEME = {
   txt: { page: '#FBF8F1', chrome: '#E9E3D5', title: '#141414', accent: PALETTE.cobalt },
@@ -42,6 +46,7 @@ export class Renderer {
     this.g = game;
     this.reducedMotion = reducedMotion;
     this.particles = new ParticlePool(400);
+    this.paperEffects = new PaperEffects();
     this.cam = new BoardCamera(game.arena);
     this.sprites = new SpriteSet(); // pixel art by kind; empty until main.js loads the list
     this.bg = new BgSet(); // window background photos; empty until main.js loads the list
@@ -89,6 +94,7 @@ export class Renderer {
           const c = P(e.x, e.y);
           this.particles.ring(c.x, c.y, e.r * this.cam.project(e.x, e.y).s, 'vermilion', 0.5);
           this.particles.burst(c.x, c.y, 30, 'vermilion', 340, 'dot', 0.6);
+          this.paperEffects.add('impact', c.x, c.y, 140);
           this.banners.push({ text: COPY.banner.blast, x: c.x, y: c.y - 46, t: 0, big: true });
           break;
         }
@@ -101,6 +107,7 @@ export class Renderer {
         case 'hit': {
           const c = P(e.x, e.y);
           this.particles.burst(c.x, c.y, 16, 'vermilion', 220, 'dot', 0.5);
+          this.paperEffects.add('paperHit', c.x, c.y, 82);
           this.hitFlash = 0.18;
           break;
         }
@@ -132,10 +139,12 @@ export class Renderer {
           this.tiltT = 0;
           this.guideTarget = null;
           this.flashes = [];
+          this.paperEffects.clear();
           break;
         case 'pillar': this.particles.burst(P(e.x, e.y).x, P(e.x, e.y).y, 26, 'ink', 260, 'scrap', 0.7); break;
         case 'bossHit': {
           const c = P(e.x, e.y, 40);
+          this.paperEffects.add('eraserImpact', c.x, c.y, 144);
           this.banners.push({ text: e.hp > 0 ? COPY.banner.bossHit(e.hp) : COPY.banner.bossDown, x: c.x, y: c.y - 60, t: 0, big: true, color: PALETTE.vermilion });
           break;
         }
@@ -154,6 +163,7 @@ export class Renderer {
     const g = this.g, ctx = this.ctx;
     this.clock += dt;
     this.particles.update(dt);
+    this.paperEffects.advance(dt);
     const w = g.window;
     if (w.view === 'viewport') this.tiltT = Math.min(1, this.tiltT + dt / 1.2);
     const ease = this.tiltT * this.tiltT * (3 - 2 * this.tiltT);
@@ -169,6 +179,10 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#D9D1BF';
     ctx.fillRect(0, 0, g.W, g.H);
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    paperBitmap(ctx, 'paper-creased.webp', 0, 0, g.W, g.H);
+    ctx.restore();
     this._desk(ctx);
 
     if (g.mode === 'rip' && this.rip) {
@@ -196,6 +210,7 @@ export class Renderer {
     this._player(ctx);
     this._pillars(ctx, 'over');
     this.particles.render(ctx);
+    this.paperEffects.draw(ctx);
     this._banners(ctx);
     ctx.restore();
     this._status(ctx);
@@ -256,6 +271,14 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.fillStyle = g.windowName === 'viewport' ? 'rgba(236,231,220,0.55)' : 'rgba(20,20,20,0.45)';
     ctx.fillText(w.hint, FRAME.x + FRAME.w - 14, FRAME.y + TITLE_H + MENU_H / 2 + 1);
+    if (g.windowName === 'viewport' && g.paperImprint) {
+      const { x, y } = PAPER_IN_VIEWPORT;
+      drawFoldedPaper(ctx, g.paperImprint, x, y, 20, 0.8);
+      ctx.fillStyle = '#E6D6B9';
+      ctx.font = `600 11px ${SANS}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(COPY.paper.layer, x + 16, y + 1);
+    }
   }
 
   _page(ctx) {
@@ -409,6 +432,7 @@ export class Renderer {
         ctx.strokeStyle = `rgba(228,69,31,${0.3 + 0.6 * k})`;
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(s.x, s.y, (b.r + 30 * (1 - k)) * s.s, 0, Math.PI * 2); ctx.stroke();
+        paperEraserWarning(ctx, s.x, s.y, (b.r + 30) * s.s * 2, k);
       }
     }
     for (const h of g.hazards) {
@@ -739,6 +763,31 @@ export class Renderer {
       ctx.drawImage(this.ripSnap, 0, 0);
       ctx.restore();
     }
+    if (r.to === 'viewport' && this.g.paperImprint) this._foldPaintPaper(ctx);
+  }
+
+  _foldPaintPaper(ctx) {
+    const g = this.g;
+    const p = clamp(1 - g.ripTimer / g.T.RIP_S, 0, 1);
+    const reveal = smooth(clamp((p - 0.16) / 0.2, 0, 1));
+    const fold = this.reducedMotion ? 0.8 : 0.8 * smooth(clamp((p - 0.37) / 0.39, 0, 1));
+    const slide = this.reducedMotion ? 0 : smooth(clamp((p - 0.76) / 0.24, 0, 1));
+    const x = g.W / 2 + (PAPER_IN_VIEWPORT.x - g.W / 2) * slide;
+    const y = 210 + (PAPER_IN_VIEWPORT.y - 210) * slide;
+    ctx.save();
+    ctx.globalAlpha = reveal;
+    drawFoldedPaper(ctx, g.paperImprint, x, y, 170 - 150 * slide, fold, { texture: true });
+    ctx.globalAlpha *= 1 - slide;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 15px ${SANS}`;
+    const labelWidth = ctx.measureText(COPY.paper.loop).width + 22;
+    ctx.fillStyle = '#312A22';
+    roundRect(ctx, (g.W - labelWidth) / 2, 301, labelWidth, 26, 4);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.paper;
+    ctx.fillText(COPY.paper.loop, g.W / 2, 314);
+    ctx.restore();
   }
 
   _title(ctx, view = {}) {
@@ -854,6 +903,21 @@ export class Renderer {
     ctx.fillStyle = PALETTE.paper;
     roundRect(ctx, x, y, w, h, 6);
     ctx.fill();
+    if (g.won) {
+      ctx.save();
+      ctx.clip();
+      ctx.globalAlpha = 0.24;
+      paperBitmap(ctx, 'ending-card.webp', x, y + 30, w, w * 9 / 16);
+      ctx.restore();
+      if (g.paperImprint) {
+        drawPaperTrace(ctx, g.paperImprint, x + 49, y + 247, 63);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `600 10px ${SANS}`;
+        ctx.fillStyle = 'rgba(70, 61, 47, 0.78)';
+        ctx.fillText(COPY.paper.imprint, x + 49, y + 290);
+      }
+    }
     ctx.fillStyle = g.won ? PALETTE.ink : PALETTE.vermilion;
     ctx.fillRect(x, y, w, 30);
     ctx.fillStyle = PALETTE.paper;

@@ -490,6 +490,7 @@ function showTitleCodex(earned) {
 }
 
 export function showResultScreen(game, won) {
+  document.getElementById('result-overlay').dataset.won = String(won);
   document.getElementById('result-heading').textContent = resultHeading(game.reachedDimension, won);
 
   // Local persistence (§9.1 #8, localStorage only)
