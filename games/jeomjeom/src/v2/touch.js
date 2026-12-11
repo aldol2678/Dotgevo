@@ -45,7 +45,9 @@ export function mountTouchControls({ begin, dash, pause, mute, restart }) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); });
   return { clear, vector: () => ({x,y}), update(mode,paused,lock) {
     pauseBtn.disabled = mode !== 'play' && mode !== 'rip';
-    pauseBtn.textContent = paused ? COPY.mobile.resume : COPY.mobile.pause;
+    const label = paused ? COPY.mobile.resume : COPY.mobile.pause;
+    if (pauseBtn.textContent !== label) pauseBtn.textContent = label;
+    pauseBtn.setAttribute('aria-pressed', String(paused));
     restartBtn.disabled = mode !== 'result' || lock > 0;
   }};
 }

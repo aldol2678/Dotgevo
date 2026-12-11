@@ -7,7 +7,7 @@ import { LassoBot } from '../src/v2/bot.js';
 import { fingerprint } from '../src/v2/dmath.js';
 
 const DT = 1 / 60;
-export const RUNS = [1, 2, 3, 4, 5, 6].flatMap(seed => [{ seed }, { seed, god: true }, { seed, startWindow: 2 }]);
+export const RUNS = [1, 2, 3, 4, 5, 6].flatMap(seed => [{ seed }, { seed, god: true }, { seed, startWindow: 2 }, { seed, foldcut: true }, { seed, foldcut: true, startWindow: 2 }]);
 
 export function runDigest(tuning, opts, maxSeconds = opts.god ? 120 : 240) {
   const g = new CoreGame(tuning, opts), bot = new LassoBot();

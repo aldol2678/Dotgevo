@@ -63,6 +63,7 @@ async function boot() {
   const togglePause = () => {
     if (game.mode !== 'play' && game.mode !== 'rip') return;
     clearInput(); paused = !paused; audio.setPaused(paused);
+    touch?.update(game.mode, paused, game.restartLock);
   };
   if (opts.foldcut && (navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer: coarse)').matches)) {
     touch = mountTouchControls({ begin, dash: () => { if (!paused && (game.mode === 'ready' || game.mode === 'play')) { begin(); dashPressed = true; } },
@@ -84,7 +85,7 @@ async function boot() {
     if (code === 'Space' && !ev.repeat) { dashPressed = true; begin(); }
   });
   window.addEventListener('keyup', (ev) => { if (MOVE[ev.code]) held.delete(MOVE[ev.code]); });
-  window.addEventListener('blur', () => { clearInput(); if (game.mode === 'play') { paused = true; audio.setPaused(true); } });
+  window.addEventListener('blur', () => { clearInput(); if (game.mode === 'play' || game.mode === 'rip') { paused = true; audio.setPaused(true); touch?.update(game.mode, paused, game.restartLock); } });
   canvas.addEventListener('pointerdown', () => { begin(); canvas.focus?.(); });
 
   const input = () => {
