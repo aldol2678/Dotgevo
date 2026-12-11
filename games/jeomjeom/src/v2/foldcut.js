@@ -1,5 +1,6 @@
 // V2.1 experimental CUT/PASTE/FOLD. No DOM, renderer, RNG, or score dependencies.
 import { foldAxis } from './fold.js';
+import { hypot } from './dmath.js';
 export class Clipboard {
   constructor(minPieces) { this.minPieces = minPieces; this.fragment = null; }
   collect(caught, kind) {
@@ -105,7 +106,7 @@ export class FoldCut {
         sweptHit(h.x1,h.y1,h.x2,h.y2,{...w,h:w.h+2*r},0) ||
         corners.some(([x,y])=>{
           const u=len2?Math.max(0,Math.min(1,((x-h.x1)*dx+(y-h.y1)*dy)/len2)):0;
-          return Math.hypot(x-h.x1-u*dx,y-h.y1-u*dy)<=r;
+          return hypot(x-h.x1-u*dx,y-h.y1-u*dy)<=r;
         });
       if(hit) removed.push(w);
     }
@@ -114,7 +115,7 @@ export class FoldCut {
   }
   comboWall(x,y) {
     return this.walls.filter(w=>w.fold?.done&&w.hp>0&&w.life>1e-9)
-      .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y)||a.id-b.id)[0]||null;
+      .sort((a,b)=>hypot(a.x-x,a.y-y)-hypot(b.x-x,b.y-y)||a.id-b.id)[0]||null;
   }
   consumeCombo(x,y) {
     const w=this.comboWall(x,y);

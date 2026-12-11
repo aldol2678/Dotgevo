@@ -3,7 +3,10 @@
 Bot play (god mode, clock at 4x for the full run), synthetic keys. Not a human feel or timing measurement.
 Set V2_SHOTS=<dir> to save one screenshot per window.
 """
+import json
 import os
+import shutil
+import subprocess
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -182,6 +185,26 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_the_same_seed_plays_the_same_run_in_node_and_in_this_browser(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed, so there is no second engine to compare with")
+        out = subprocess.run([node, str(GAME / "tests" / "v2-run-digest.mjs")], capture_output=True, text=True, check=True)
+        in_node = json.loads(out.stdout)
+        page, errors = self.open("?seed=1")
+        in_browser = page.evaluate("""async () => {
+          const [{ digests }, balance] = await Promise.all([
+            import('./tests/v2-run-digest.mjs'), fetch('./balance.json').then(r => r.json()),
+          ]);
+          return digests(balance.v2);
+        }""")
+        self.assertEqual(in_browser["dmath"], in_node["dmath"], "the trig itself differs between the engines")
+        self.assertEqual(len(in_node["runs"]), 18)
+        for here, there in zip(in_browser["runs"], in_node["runs"]):
+            self.assertEqual(here, there, "the same seed and bot played a different run in the browser")
+        self.assertEqual(errors, [])
+        page.close()
+
     def test_listed_assets_load_and_the_game_runs_without_them(self):
         page, errors = self.open("?seed=3&window=2&god=1")
         page.evaluate("window.__dotgevoV2.bgReady")
@@ -346,6 +369,17 @@ class V2Smoke(TestCase):
         self.assertEqual(page.evaluate(STATE)["foldcut"]["walls"][0]["hp"],8)
         self.assertEqual(errors,[])
         self.shot(page,"12-m5-keyboard-fold")
+        # Controlled target fixture only; actual keyboard movement resolves EXTRUDE.
+        page.evaluate("""() => {
+          const g=window.__dotgevoV2.game;
+          const b=g.spawn('boss',900,350,{hp:5,maxHp:5,hitCd:0,stun:999});
+          g.boss=b; g.spawn('extrude',700,350);
+        }""")
+        e=page.evaluate("window.__dotgevoV2.game.entities.find(e=>e.kind==='extrude'&&!e.dead)")
+        loop(e["x"],e["y"])
+        page.wait_for_function("window.__dotgevoV2.log.some(e=>e.type==='foldExtrude')")
+        page.wait_for_function("window.__dotgevoV2.log.some(e=>e.type==='comboHit')")
+        self.assertEqual(errors,[])
 
     def test_m5_frame_samples(self):
         # Same controlled scene in both arms; software-rendered Chromium metrics, not GPU certification.
@@ -439,9 +473,42 @@ class V2Smoke(TestCase):
                 self.assertEqual(page.locator("body").get_attribute("data-committed"),"true")
                 self.assertEqual(page.evaluate("window.__freeFoldLab.state().angle"),160)
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
-                self.assertTrue(page.evaluate("[...document.querySelectorAll('button,.coords input')].every(e=>e.getBoundingClientRect().height>=44)"))
+                self.assertTrue(page.evaluate("[...document.querySelectorAll('button,.coords input,header a')].every(e=>e.getBoundingClientRect().height>=44)"))
                 self.assertEqual(errors,[])
                 self.shot(page,f"14-rc1-mobile-{width}")
+                ctx.close()
+
+    def test_rc2_touch_combat_move_cancel_dash(self):
+        for width in (320,390,430):
+            with self.subTest(width=width):
+                ctx=self.browser.new_context(viewport={"width":width,"height":844},is_mobile=True,has_touch=True)
+                self.addCleanup(ctx.close)
+                page=ctx.new_page(); errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.add_init_script(NO_WEBGL)
+                page.goto(self.url+"?seed=7&god=1&foldcut=1")
+                page.wait_for_function(f"{STATE}?.mode === 'ready'")
+                box=page.locator("#touch-stick").bounding_box()
+                x=box["x"]+box["width"]/2; y=box["y"]+box["height"]/2
+                cdp=ctx.new_cdp_session(page)
+                def touch(kind,xx=None,yy=None):
+                    cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":[] if xx is None else [{"x":xx,"y":yy,"id":1}]})
+                before=page.evaluate(STATE)["player"]["x"]
+                touch("touchStart",x,y); touch("touchMove",x+40,y)
+                page.wait_for_function(f"{STATE}?.player.x > {before+35}")
+                touch("touchCancel"); page.wait_for_timeout(100)
+                stopped=page.evaluate(STATE)["player"]["x"]
+                page.wait_for_timeout(250)
+                self.assertEqual(page.evaluate(STATE)["player"]["x"],stopped)
+                page.locator("#touch-dash").tap()
+                page.wait_for_function("window.__dotgevoV2.log.some(e=>e.type==='dash')")
+                page.locator("#touch-pause").tap()
+                self.assertEqual(page.locator("#touch-pause").inner_text(),"Resume")
+                page.locator("#touch-pause").tap()
+                self.assertEqual(page.locator("#touch-pause").inner_text(),"Pause")
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
+                self.assertTrue(page.evaluate("[...document.querySelectorAll('#touch-actions button')].every(e=>e.getBoundingClientRect().height>=44)"))
+                self.assertEqual(errors,[])
                 ctx.close()
 
     def test_a_lost_run_shows_its_result_keeps_the_best_and_restarts_on_r(self):

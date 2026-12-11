@@ -21,6 +21,7 @@ export const KEYS = {
 const n = (v) => v.toLocaleString('en-US');
 
 export const COPY = {
+  mobile: { move: 'Move to loop', dash: 'Dash', pause: 'Pause', resume: 'Resume', mute: 'Mute', restart: 'Restart' },
   title: {
     name: 'DOTGEVO',
     tagline: 'Loop it. Cut it. Tear through every window.',

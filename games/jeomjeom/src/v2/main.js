@@ -7,6 +7,7 @@ import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
 import { loadBest, recordBest } from './summary.js';
+import { mountTouchControls } from './touch.js';
 
 const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
 const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
@@ -40,8 +41,11 @@ async function boot() {
   let assisted = opts.god || !!bot || opts.startWindow > 0 || opts.foldcut;
   const held = new Set();
   let dashPressed = false;
+  let touch = null;
+  const clearInput = () => { held.clear(); dashPressed = false; touch?.clear(); };
 
   const restart = () => {
+    clearInput(); paused = false; audio.setPaused(false);
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
     newBest = false;
     assisted = game.opts.god || !!bot || opts.startWindow > 0 || opts.foldcut;
@@ -56,6 +60,15 @@ async function boot() {
     if (game.mode === 'ready') game.start();
   };
 
+  const togglePause = () => {
+    if (game.mode !== 'play' && game.mode !== 'rip') return;
+    clearInput(); paused = !paused; audio.setPaused(paused);
+  };
+  if (opts.foldcut && (navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer: coarse)').matches)) {
+    touch = mountTouchControls({ begin, dash: () => { if (!paused && (game.mode === 'ready' || game.mode === 'play')) { begin(); dashPressed = true; } },
+      pause: togglePause, mute: () => audio.toggleMute(), restart: () => { if (game.mode === 'result' && game.restartLock <= 0) restart(); } });
+  }
+
   const MOVE = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
   window.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return; // never steal browser shortcuts (Ctrl+F stays the browser's)
@@ -64,22 +77,22 @@ async function boot() {
     if (code === 'KeyR' && game.mode === 'result') { if (game.restartLock <= 0) restart(); return; }
     if (code === 'KeyM') { audio.toggleMute(); return; }
     if ((code === 'KeyP' || code === 'Escape') && (game.mode === 'play' || game.mode === 'rip')) {
-      paused = !paused;
-      audio.setPaused(paused);
+      togglePause();
       return;
     }
     if (MOVE[code]) { held.add(MOVE[code]); begin(); }
     if (code === 'Space' && !ev.repeat) { dashPressed = true; begin(); }
   });
   window.addEventListener('keyup', (ev) => { if (MOVE[ev.code]) held.delete(MOVE[ev.code]); });
-  window.addEventListener('blur', () => { held.clear(); if (game.mode === 'play') { paused = true; audio.setPaused(true); } });
+  window.addEventListener('blur', () => { clearInput(); if (game.mode === 'play') { paused = true; audio.setPaused(true); } });
   canvas.addEventListener('pointerdown', () => { begin(); canvas.focus?.(); });
 
-  const input = () => ({
-    x: (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0),
-    y: (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0),
-    dash: dashPressed,
-  });
+  const input = () => {
+    const t = touch?.vector() || { x: 0, y: 0 };
+    const kx = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
+    const ky = (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0);
+    return { x: kx || ky ? kx : t.x, y: kx || ky ? ky : t.y, dash: dashPressed };
+  };
 
   const playSounds = (events) => {
     for (const e of events) {
@@ -169,6 +182,7 @@ async function boot() {
       audio.update?.(elapsed);
     }
     renderer.draw(paused ? 0 : elapsed, { paused, restartLock: game.restartLock, best, newBest });
+    touch?.update(game.mode, paused, game.restartLock);
     canvas.dataset.mode = game.mode;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);
