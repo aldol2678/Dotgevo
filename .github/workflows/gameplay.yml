@@ -21,7 +21,7 @@ jobs:
   smoke:
     name: First input and zero-part 3D
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,3 +55,17 @@ jobs:
           path: rc2-evidence/paired.json
           if-no-files-found: error
           retention-days: 14
+      - name: RC3 PAINT controlled research
+        if: ${{ always() && !cancelled() && github.head_ref == 'ark/v2.1-rc3-paint-research-20261211' }}
+        run: |
+          mkdir -p rc3-evidence
+          node games/jeomjeom/tests/v21-rc3-paint-research.mjs > rc3-evidence/research.json
+          node -e 'const d=require("./rc3-evidence/research.json"); console.log(JSON.stringify({engine:d.engine,fingerprint:d.fingerprint,ranking:d.ranking,selected:d.selected,gate:d.gate,viewportOnlyExactPairs:d.viewportOnlyExactPairs,train:d.train,holdout:d.holdout},null,2))'
+      - name: Preserve RC3 research evidence
+        if: ${{ always() && !cancelled() && github.head_ref == 'ark/v2.1-rc3-paint-research-20261211' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc3-paint-research
+          path: rc3-evidence/research.json
+          if-no-files-found: error
+          retention-days: 30
