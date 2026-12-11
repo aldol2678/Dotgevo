@@ -21,7 +21,7 @@ jobs:
   smoke:
     name: First input and zero-part 3D
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,5 +67,19 @@ jobs:
         with:
           name: rc3-paint-research
           path: rc3-evidence/research.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: RC4 PASTE defense controlled research
+        if: ${{ always() && !cancelled() && github.head_ref == 'ark/v2.1-rc4-paste-defense-20261211' }}
+        run: |
+          mkdir -p rc4-evidence
+          node games/jeomjeom/tests/v21-rc4-paste-defense.mjs > rc4-evidence/research.json
+          node -e 'const d=require("./rc4-evidence/research.json"); console.log(JSON.stringify({engine:d.engine,fingerprint:d.fingerprint,microFixtures:d.microFixtures,ranking:d.ranking,selected:d.selected,gate:d.gate,viewportOnlyExactPairs:d.viewportOnlyExactPairs,train:d.train,holdout:d.holdout},null,2))'
+      - name: Preserve RC4 research evidence
+        if: ${{ always() && !cancelled() && github.head_ref == 'ark/v2.1-rc4-paste-defense-20261211' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc4-paste-defense
+          path: rc4-evidence/research.json
           if-no-files-found: error
           retention-days: 30
