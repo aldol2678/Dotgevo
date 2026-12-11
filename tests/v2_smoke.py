@@ -199,7 +199,8 @@ class V2Smoke(TestCase):
           return digests(balance.v2);
         }""")
         self.assertEqual(in_browser["dmath"], in_node["dmath"], "the trig itself differs between the engines")
-        self.assertEqual(len(in_node["runs"]), 18)
+        self.assertEqual(len(in_node["runs"]), 30)
+        self.assertEqual(len(in_browser["runs"]), 30)
         for here, there in zip(in_browser["runs"], in_node["runs"]):
             self.assertEqual(here, there, "the same seed and bot played a different run in the browser")
         self.assertEqual(errors, [])
