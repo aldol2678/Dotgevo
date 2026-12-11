@@ -5,6 +5,9 @@
 // point ('snap'). v2 keeps those two closes and adds what Qix needs: a trail can be cut by anything that
 // touches it, and something that passes close to the player without touching counts as a graze.
 
+// Lengths go through dmath so a loop closes on the same tick in every engine.
+import { hypot } from './dmath.js';
+
 export function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
   const rX = bx - ax, rY = by - ay;
   const sX = dx - cx, sY = dy - cy;
@@ -56,7 +59,7 @@ export function distToSegment(px, py, ax, ay, bx, by) {
   const len2 = dx * dx + dy * dy;
   let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
   t = Math.max(0, Math.min(1, t));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  return hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
 /** Shortest distance from a point to a closed polygon's outline. */
@@ -108,7 +111,7 @@ export class Trail {
   _dropOldest() {
     const p0 = this.points.shift();
     const p1 = this.points[0];
-    if (p0 && p1) this.length = Math.max(0, this.length - Math.hypot(p1.x - p0.x, p1.y - p0.y));
+    if (p0 && p1) this.length = Math.max(0, this.length - hypot(p1.x - p0.x, p1.y - p0.y));
   }
 
   update(dt, x, y) {
@@ -119,7 +122,7 @@ export class Trail {
     while (this.points.length > 2 && this.points[0].age > this.o.life) this._dropOldest();
 
     const last = this.tip;
-    const step = Math.hypot(x - last.x, y - last.y);
+    const step = hypot(x - last.x, y - last.y);
     if (step < this.o.minStep) return null;
     const np = { x, y, age: 0 };
     this.length += step;
@@ -141,7 +144,7 @@ export class Trail {
       }
       // 2) the tip comes back near an older point
       for (let i = 0; i < n - this.o.snapBack; i++) {
-        if (Math.hypot(x - pts[i].x, y - pts[i].y) > this.o.snap) continue;
+        if (hypot(x - pts[i].x, y - pts[i].y) > this.o.snap) continue;
         const loop = [...pts.slice(i).map(p => ({ x: p.x, y: p.y })), { x, y }];
         const res = this._close(loop, 'snap', x, y);
         if (res) return res;
@@ -171,7 +174,7 @@ export class Trail {
         const cut = { x: b.x, y: b.y };
         const removed = pts.splice(0, i + 1);
         this.length = 0;
-        for (let k = 1; k < pts.length; k++) this.length += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+        for (let k = 1; k < pts.length; k++) this.length += hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
         return { ...cut, removed: removed.length };
       }
     }
@@ -186,7 +189,7 @@ export class Trail {
       const cut = { x: pts[i + 1].x, y: pts[i + 1].y };
       pts.splice(0, i + 1);
       this.length = 0;
-      for (let k = 1; k < pts.length; k++) this.length += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+      for (let k = 1; k < pts.length; k++) this.length += hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
       return cut;
     }
     return null;
@@ -196,13 +199,13 @@ export class Trail {
   closableStart(x, y) {
     if (this.points.length < this.o.snapBack + 1) return null;
     const tail = this.points[0];
-    if (Math.hypot(x - tail.x, y - tail.y) <= this.o.snap) return null;
+    if (hypot(x - tail.x, y - tail.y) <= this.o.snap) return null;
     return polygonArea([...this.points, { x, y }]) >= this.o.minArea ? tail : null;
   }
 }
 
 /** A graze: something passed within `band` of the player's edge without touching. */
 export function grazes(px, py, pr, x, y, r, band) {
-  const d = Math.hypot(px - x, py - y) - pr - r;
+  const d = hypot(px - x, py - y) - pr - r;
   return d > 0 && d <= band;
 }

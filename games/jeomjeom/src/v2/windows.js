@@ -2,12 +2,13 @@
 // enemies, UI "weapons" lying on the canvas, and a way out. DOM-free: core.js drives it, render.js draws it.
 
 import { COPY } from './copy.js';
+import { sin, cos, atan2, hypot } from './dmath.js';
 
 const TXT_WORDS = COPY.lines;
 
 function towardPlayer(e, g, speed) {
   const dx = g.player.x - e.x, dy = g.player.y - e.y;
-  const d = Math.hypot(dx, dy) || 1;
+  const d = hypot(dx, dy) || 1;
   return { vx: dx / d * speed, vy: dy / d * speed, d };
 }
 
@@ -18,7 +19,7 @@ export function farSpot(g, minDist = 260, margin = 70) {
   for (let i = 0; i < 12; i++) {
     const x = a.x + margin + g.rand() * (a.w - margin * 2);
     const y = a.y + margin + g.rand() * (a.h - margin * 2);
-    const d = Math.hypot(x - g.player.x, y - g.player.y);
+    const d = hypot(x - g.player.x, y - g.player.y);
     if (d >= minDist) return { x, y };
     if (d > bestD) { bestD = d; best = { x, y }; }
   }
@@ -32,8 +33,8 @@ export function farSpot(g, minDist = 260, margin = 70) {
 export function nearSpot(g, dist = 200, margin = 90) {
   const a = g.arena, p = g.player;
   let dx = a.x + a.w / 2 - p.x, dy = a.y + a.h / 2 - p.y;
-  if (Math.hypot(dx, dy) < dist) { dx = p.x < a.x + a.w / 2 ? 1 : -1; dy = 0.35; }
-  const d = Math.hypot(dx, dy);
+  if (hypot(dx, dy) < dist) { dx = p.x < a.x + a.w / 2 ? 1 : -1; dy = 0.35; }
+  const d = hypot(dx, dy);
   return {
     x: Math.max(a.x + margin, Math.min(a.x + a.w - margin, p.x + dx / d * dist)),
     y: Math.max(a.y + margin, Math.min(a.y + a.h - margin, p.y + dy / d * dist)),
@@ -83,7 +84,7 @@ export const KINDS = {
       const a = g.arena;
       e.x += e.vx * dt;
       if (e.x < a.x + 20 || e.x > a.x + a.w - 20) { e.vx = -e.vx; e.x = Math.max(a.x + 20, Math.min(a.x + a.w - 20, e.x)); }
-      e.y += Math.sin(e.t * 1.3 + e.id) * 14 * dt;
+      e.y += sin(e.t * 1.3 + e.id) * 14 * dt;
       e.fireIn -= dt;
       if (e.fireIn <= 0) {
         e.fireIn = g.WT.CARET_FIRE_S;
@@ -102,7 +103,7 @@ export const KINDS = {
     update(e, g, dt) {
       const a = g.arena;
       e.x = a.x + a.w - 34;
-      e.y = a.y + a.h * 0.5 + Math.sin(e.t * 0.7) * a.h * 0.32;
+      e.y = a.y + a.h * 0.5 + sin(e.t * 0.7) * a.h * 0.32;
     },
     onCapture(e, g) {
       // Scroll the page: every line of text and every flying glyph goes with it.
@@ -122,6 +123,9 @@ export const KINDS = {
     update: exitDrift,
   },
 
+  // V2.1 experiment: handled separately in core to avoid farming points/TEAR/combos.
+  paste: { r: 28, ui: true, capture: 'centre', label: COPY.weapon.paste },
+  fold: { r: 26, ui: true, capture: 'centre', label: COPY.weapon.fold },
   // ---- PAINT.EXE
   // Swarmers follow the player, so they would walk along the trail all the time: their bodies hurt but do
   // not cut. Cutting is for bullets, carets, the boss and its rub.
@@ -131,8 +135,8 @@ export const KINDS = {
     update(e, g, dt) {
       const sp = Math.min(g.WT.PIXEL_SPEED_MAX, g.WT.PIXEL_SPEED + g.windowTime * 0.5);
       const v = towardPlayer(e, g, sp);
-      e.x += (v.vx + Math.sin(e.t * 3 + e.wob) * 30) * dt;
-      e.y += (v.vy + Math.cos(e.t * 3 + e.wob) * 30) * dt;
+      e.x += (v.vx + sin(e.t * 3 + e.wob) * 30) * dt;
+      e.y += (v.vy + cos(e.t * 3 + e.wob) * 30) * dt;
     },
   },
   brush: {
@@ -142,17 +146,17 @@ export const KINDS = {
       const a = g.arena;
       e.home.x += (g.player.x - e.home.x) * 0.08 * dt;
       e.home.y += (g.player.y - e.home.y) * 0.08 * dt;
-      e.x = Math.max(a.x + 30, Math.min(a.x + a.w - 30, e.home.x + Math.cos(e.t * 0.9) * 120));
-      e.y = Math.max(a.y + 30, Math.min(a.y + a.h - 30, e.home.y + Math.sin(e.t * 1.3) * 80));
+      e.x = Math.max(a.x + 30, Math.min(a.x + a.w - 30, e.home.x + cos(e.t * 0.9) * 120));
+      e.y = Math.max(a.y + 30, Math.min(a.y + a.h - 30, e.home.y + sin(e.t * 1.3) * 80));
       e.fireIn -= dt;
       if (e.fireIn <= 0) {
         e.fireIn = g.WT.BRUSH_FIRE_S;
         if (g.buffs.eye > 0) return;
-        const base = Math.atan2(g.player.y - e.y, g.player.x - e.x);
+        const base = atan2(g.player.y - e.y, g.player.x - e.x);
         const n = g.WT.PAINT_FAN;
         for (let i = 0; i < n; i++) {
           const ang = base + (i - (n - 1) / 2) * 0.22;
-          g.spawn('paint', e.x, e.y, { vx: Math.cos(ang) * g.WT.PAINT_SPEED, vy: Math.sin(ang) * g.WT.PAINT_SPEED, color: e.color });
+          g.spawn('paint', e.x, e.y, { vx: cos(ang) * g.WT.PAINT_SPEED, vy: sin(ang) * g.WT.PAINT_SPEED, color: e.color });
         }
       }
     },
@@ -187,7 +191,7 @@ export const KINDS = {
         e.hop -= dt;
         e.x += e.vx * dt;
         e.y += e.vy * dt;
-        e.z = Math.sin(Math.max(0, e.hop) / 0.45 * Math.PI) * 18;
+        e.z = sin(Math.max(0, e.hop) / 0.45 * Math.PI) * 18;
       } else e.z = 0;
     },
   },
@@ -199,7 +203,8 @@ export const KINDS = {
     r: 26, ui: true, capture: 'centre', value: 3, rip: 0,
     onCapture(e, g) {
       g.weapon(COPY.weapon.extrude, e.x, e.y);
-      if (g.boss) g.pillars.push({ x: g.boss.x, y: g.boss.y, t: 0, delay: g.WT.PILLAR_DELAY_S, r: g.WT.PILLAR_R, track: true });
+      if (g.edit) g.queueExtrude(e);
+      else if (g.boss) g.pillars.push({ x: g.boss.x, y: g.boss.y, t: 0, delay: g.WT.PILLAR_DELAY_S, r: g.WT.PILLAR_R, track: true });
       g.timers.extrudeAt = g.windowTime + g.WT.EXTRUDE_RESPAWN_S;
     },
   },
@@ -240,7 +245,7 @@ function exitDrift(e, g, dt) {
   if (e.t < g.T.EXIT_NUDGE_S) return;
   e.r = Math.min(46, e.r + 4 * dt);
   const dx = g.player.x - e.x, dy = g.player.y - e.y;
-  const d = Math.hypot(dx, dy);
+  const d = hypot(dx, dy);
   if (d > 140) { e.x += dx / d * g.T.EXIT_DRIFT * dt; e.y += dy / d * g.T.EXIT_DRIFT * dt; }
 }
 
@@ -250,7 +255,7 @@ function bossUpdate(e, g, dt) {
   if (e.stun > 0) { e.stun -= dt; e.tele = null; return; }
   // Keep a distance from the player and drift round them.
   const dx = g.player.x - e.x, dy = g.player.y - e.y;
-  const d = Math.hypot(dx, dy) || 1;
+  const d = hypot(dx, dy) || 1;
   const want = d - W.BOSS_KEEP;
   const sp = W.BOSS_SPEED * (e.hp <= 1 ? 1.4 : 1);
   e.x += (dx / d * Math.sign(want) * Math.min(1, Math.abs(want) / 60) + -dy / d * 0.5) * sp * dt;
@@ -271,7 +276,7 @@ function bossUpdate(e, g, dt) {
         const n = W.CRUMBS + (e.hp <= 1 ? 4 : 0);
         for (let i = 0; i < n; i++) {
           const ang = (i / n) * Math.PI * 2 + e.t;
-          g.spawn('crumb', e.x, e.y, { vx: Math.cos(ang) * W.CRUMB_SPEED, vy: Math.sin(ang) * W.CRUMB_SPEED });
+          g.spawn('crumb', e.x, e.y, { vx: cos(ang) * W.CRUMB_SPEED, vy: sin(ang) * W.CRUMB_SPEED });
         }
         g.emit('crumbs', { x: e.x, y: e.y });
       } else if (tl.type === 'summon') {
@@ -286,8 +291,8 @@ function bossUpdate(e, g, dt) {
   e.attackIn = W.BOSS_ATTACK_S * (e.hp <= 1 ? 0.75 : 1);
   const roll = g.rand();
   const type = roll < 0.45 ? 'rub' : roll < 0.8 ? 'crumbs' : 'summon';
-  const ang = Math.atan2(g.player.y - e.y, g.player.x - e.x);
-  const tl = { type, t: 0, x1: e.x, y1: e.y, x2: e.x + Math.cos(ang) * W.RUB_LEN, y2: e.y + Math.sin(ang) * W.RUB_LEN };
+  const ang = atan2(g.player.y - e.y, g.player.x - e.x);
+  const tl = { type, t: 0, x1: e.x, y1: e.y, x2: e.x + cos(ang) * W.RUB_LEN, y2: e.y + sin(ang) * W.RUB_LEN };
   e.tele = tl;
   g.emit('telegraph', { attack: type, x: e.x, y: e.y });
 }
@@ -388,7 +393,7 @@ export const WINDOWS = {
       // The Extrude button is there before the Eraser is, a short walk from the player: the header says to
       // loop it, so it has to be the first thing seen. Kept clear of where the boss comes in (top centre).
       const p = nearSpot(g, W.OPEN_EXTRUDE_DIST);
-      if (Math.hypot(p.x - (a.x + a.w / 2), p.y - (a.y + 120)) < 240) p.y = Math.min(a.y + a.h - 90, a.y + 120 + 240);
+      if (hypot(p.x - (a.x + a.w / 2), p.y - (a.y + 120)) < 240) p.y = Math.min(a.y + a.h - 90, a.y + 120 + 240);
       g.spawn('extrude', p.x, p.y);
       for (let i = 0; i < W.OPEN_CUBES; i++) { const c = farSpot(g, W.OPEN_KEEP, 60); g.spawn('cube', c.x, c.y); }
     },
