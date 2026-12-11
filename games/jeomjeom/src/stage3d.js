@@ -5,6 +5,7 @@ import { KEY, legendKey, drawKeyTag } from './keys.js';
 import { LegacySupport } from './legacy-support.js';
 import { LegacySupportView, LEGACY_PAPER_HEX } from './legacy-support3d.js';
 import { FoldParts } from './fold-parts.js';
+import { paperAim, paperFoldGuide } from './paper-assets.js';
 import { drawPurifiedStamp, placePlatform, terrainFaces, validLegacy, PLATFORM_LIMIT, PLATFORM_RISE } from './legacy.js';
 import {
   paperHex,
@@ -1849,6 +1850,13 @@ export class Stage3D {
    * Everything here is readable with the sound off: a key cap plus a shape, never a sound cue alone.
    */
   renderOverlay(ctx) {
+    if (this.phase === 'intro' && this.platformsUp < 1 && this.foldAngle > Math.PI / 3) {
+      for (const p of this.platforms) {
+        const corners = [[p.x0, p.z0], [p.x0, p.z1], [p.x1, p.z1], [p.x1, p.z0]]
+          .map(([x, z]) => this.toScreen(x, p.top + 0.02, z));
+        paperFoldGuide(ctx, corners, this.platformsUp > 0.65);
+      }
+    }
     if (this.phase !== 'play') return;
     const p = this.player;
     const t = this.t;
@@ -1893,11 +1901,13 @@ export class Stage3D {
         ctx.strokeStyle = PALETTE.vermilion;
         ctx.globalAlpha = 0.35 + 0.6 * k;
         ctx.lineWidth = 1.5;
-        ctx.setLineDash([3, 6]);
-        ctx.beginPath();
-        ctx.moveTo(from.x, from.y);
-        ctx.lineTo(to.x, to.y);
-        ctx.stroke();
+        if (!paperAim(ctx, from, to, k, 0.55)) {
+          ctx.setLineDash([3, 6]);
+          ctx.beginPath();
+          ctx.moveTo(from.x, from.y);
+          ctx.lineTo(to.x, to.y);
+          ctx.stroke();
+        }
         ctx.setLineDash([]);
         ctx.lineWidth = 2;
         ctx.beginPath();

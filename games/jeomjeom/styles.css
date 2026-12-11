@@ -1166,7 +1166,9 @@ html, body {
   font: 400 clamp(10px, 1.2vw, 14px)/1.24 var(--sans); color: var(--ink); text-align: left; cursor: pointer;
 }
 #augment-cards button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: -2px; background: var(--paper-shade); }
-#augment-cards .augment-mark { color: #953b25; font: 700 clamp(16px, 2.5vw, 27px)/1 var(--mono); }
+.augment-mark { display: inline-grid; place-items: center; flex-shrink: 0; width: 1em; height: 1em; font-style: normal; line-height: 1; }
+.augment-mark img { display: block; width: 100%; height: 100%; }
+#augment-cards .augment-mark { color: #953b25; font: 700 clamp(18px, 2.5vw, 27px)/1 var(--mono); }
 #augment-cards small { color: #51493d; font-size: .94em; }
 #augment-help { display: flex; justify-content: space-between; gap: .5em; margin: .8em 0 0; font: 500 clamp(9px, 1.1vw, 13px)/1.2 var(--mono); }
 #augment-countdown { white-space: nowrap; }
@@ -1175,7 +1177,15 @@ html, body {
 #augment-stamps span[data-spent="true"] { text-decoration: line-through; opacity: .55; }
 #result-augments:empty { display: none; }
 #result-augments { flex-wrap: wrap; justify-content: center; font: 600 11px/1.2 var(--sans); }
-#result-augments span { border: 1px solid var(--frame-border); padding: 2px 5px; }
+#result-augments .augment-badge { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--frame-border); padding: 2px 5px; }
+#augment-stamps .augment-stamp, #result-augments .augment-mark { font-size: 16px; }
+#augment-stamps .augment-stamp { position: relative; display: inline-flex; }
+#augment-stamps .augment-stamp[data-spent="true"]::after { content: ""; position: absolute; inset: 50% 1px auto; border-top: 1px solid currentColor; }
+#result-overlay[data-won="true"] .result-card {
+  background-image: linear-gradient(rgba(244, 239, 228, .82), rgba(244, 239, 228, .96)), url('assets/paper/ending-card.webp');
+  background-size: cover;
+  background-position: 75% top;
+}
 #augment-archive { max-width: 100%; font: 400 12px/1.4 var(--sans); }
 #augment-archive summary { cursor: pointer; text-align: center; }
 #augment-archive-content { max-height: 6rem; overflow: auto; }

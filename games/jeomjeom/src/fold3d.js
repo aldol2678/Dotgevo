@@ -1,4 +1,5 @@
 import { PALETTE, getElementHex, clamp } from './rng.js';
+import { paperFoldGuide } from './paper-assets.js';
 
 /**
  * 2D -> 3D Paper Fold Transition (§3.8.1, §8.8).
@@ -144,6 +145,11 @@ export class FoldTransition {
     ctx.lineWidth = 2;
     ctx.strokeRect(0, 0, flapW, this.H);
     ctx.restore();
+
+    paperFoldGuide(ctx, [
+      { x: creaseX, y: 0 }, { x: creaseX, y: this.H },
+      { x: this.W - 1, y: this.H }, { x: this.W - 1, y: 0 },
+    ], foldE > 0.55);
 
     // Step 1: Pencil crease line drawing top -> bottom
     ctx.save();

@@ -1,5 +1,7 @@
 import { PALETTE, clamp } from './rng.js';
 
+import { paperBitmap, paperEraserWarning } from './paper-assets.js';
+
 // Boss stage 1. The eraser and the player take turns: it attacks once, then stops and bares
 // its heart. Nothing it owns can hurt the eye while the heart is open. Its numbers are the
 // stage's entry in balance.json (`boss.stages`).
@@ -250,6 +252,8 @@ export class Eraser {
     this.caught = false;
     this.flinch = 0.5;
     const { x, y } = this.heart;
+    stage.game.audio.playPaperCue?.('eraser');
+    stage.game.paperEffects?.add('eraserImpact', this.body.x, this.body.y, 130);
     const particles = stage.game.particles;
     particles.ring(x, y, 68, 'vermilion', 0.45);
     particles.ring(x, y, 104, 'vermilion', 0.6);
@@ -373,16 +377,23 @@ export class Eraser {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(-0.15 + (this.flinch > 0 ? Math.sin(this.flinch * 40) * 0.12 : 0) + (tired ? 0.05 : 0));
-    ctx.fillStyle = 'rgba(20, 20, 20, 0.16)';
-    ctx.fillRect(-48, -17, 104, 46);
-    ctx.fillStyle = this.flinch > 0.3 ? '#f2e3de' : RUBBER;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 3;
-    ctx.lineJoin = 'round';
-    ctx.fillRect(-52, -23, 104, 46); ctx.strokeRect(-52, -23, 104, 46);
-    ctx.fillStyle = PALETTE.paperShade; ctx.fillRect(12, -22, 39, 44);
-    ctx.strokeRect(12, -23, 40, 46);
+    ctx.save();
+    ctx.rotate(Math.PI / 4);
+    const hasPaperSprite = paperBitmap(ctx, 'boss-eraser.png', -48, -48, 96, 96);
+    ctx.restore();
+    if (!hasPaperSprite) {
+      ctx.fillStyle = 'rgba(20, 20, 20, 0.16)';
+      ctx.fillRect(-48, -17, 104, 46);
+      ctx.fillStyle = this.flinch > 0.3 ? '#f2e3de' : RUBBER;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.fillRect(-52, -23, 104, 46); ctx.strokeRect(-52, -23, 104, 46);
+      ctx.fillStyle = PALETTE.paperShade; ctx.fillRect(12, -22, 39, 44);
+      ctx.strokeRect(12, -23, 40, 46);
+    }
     // One crack for every heart already lost.
+    ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 2;
     for (let i = 0; i < r.HP - this.hp; i++) {
       const cx = -40 + i * 17;
@@ -395,6 +406,8 @@ export class Eraser {
       ctx.fillRect(-43 + i * 16, -4, 10, 8);
     }
     if (warming) {
+      const warningTime = this.pattern === 'charge' ? r.CHARGE_WARN_S : r.CRUMB_WARN_S;
+      paperEraserWarning(ctx, 0, 0, 154, this.turnAge / warningTime);
       ctx.fillStyle = WARNING;
       ctx.font = '800 22px ui-monospace, monospace';
       ctx.textAlign = 'center';

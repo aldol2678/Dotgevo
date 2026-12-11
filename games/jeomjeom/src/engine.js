@@ -9,6 +9,7 @@ import {
 import { AUGMENT_ENABLED, AugmentArchive, createAugmentState, handoffAugments, offerAugments, pickAugment, readHandoffAugments } from './augments.js';
 import { AugmentChoice, showAugmentResult } from './augment-ui.js';
 import { AudioSystem } from './audio.js';
+import { PaperEffects, paperBitmap } from './paper-assets.js';
 import { ParticlePool } from './particles.js';
 import { HudController } from './hud.js';
 import { resultHeading, restartLabel } from './result.js';
@@ -38,6 +39,7 @@ export class GameEngine {
     this.paperBg = createPaperTextureCanvas(this.W, this.H);
 
     this.audio = new AudioSystem();
+    this.paperEffects = new PaperEffects();
     this.particles = new ParticlePool(balance.common.PARTICLE_CAP);
     this.hud = new HudController(
       balance,
@@ -135,6 +137,7 @@ export class GameEngine {
   }
 
   _initRunState(seed = null) {
+    this.paperEffects.clear();
     this.seed = seed ?? (Math.floor(Date.now() % 900000) + 100000);
     this.runId = generateRunId();
     this.choice.reset();
@@ -391,6 +394,8 @@ export class GameEngine {
       this.completeness = clamp(this.completeness + this.balance.completeness.COMPLETE_PER_DROP, 0, 100);
     }
     this.audio.playPickup(this.combo);
+    this.audio.playPaperCue?.('pickup', 0.24);
+    this.paperEffects?.add('inkPickup', x, y, 58);
   }
 
   addQuills(amount) {
@@ -481,6 +486,8 @@ export class GameEngine {
     else if (this.ink > 0) this.eraserExe?.say('hit', this.hitCount);
     if (onGaugePenalty) onGaugePenalty();
     this.audio.playHit();
+    this.audio.playPaperCue?.('hit');
+    this.paperEffects?.add('paperHit', x, y, 84);
     this.particles.burst(x, y, 14, 'vermilion', 180, 'scrap', 0.45);
     this.particles.ring(x, y, 65, 'vermilion', 0.35);
 
@@ -734,6 +741,8 @@ export class GameEngine {
     this._lockActions();
     this.time0dEndMs = this.timeMs;
     this.triggerEvolution('G4', 'PAINT_1D.BMP', this.eyeX, this.eyeY);
+    this.paperEffects?.add('dotToLine', this.eyeX, this.eyeY, 136);
+    this.audio.playPaperCue?.('dotToLine');
     this.audio.playNarration('n1'); // "A dot learns to draw a line." (Option A: plays over the 1.5 s stun)
     this.audio.setMusicLayer(2);
     if (this.stageFactories.create1D) {
@@ -777,6 +786,8 @@ export class GameEngine {
     this._lockActions();
     this.audio.playNarration('n3'); // "A flat face learns to fold."
     this._render();
+    this.paperEffects?.add('crane', this.W / 2, this.H * 0.34, 170);
+    this.audio.playPaperCue?.('fold');
     this.time2dEndMs = this.timeMs;
     this.completeness = Math.max(90, this.completeness);
     this.generation = 5;
@@ -1458,6 +1469,7 @@ export class GameEngine {
 
     // Active run timer
     this.timeMs += dt * 1000;
+    this.paperEffects.advance(dt);
     this.audio.update(dt);
     this.hud.updateToasts(dt, this.timeMs / 1000);
     if (this.tip.left > 0) this.tip.left -= dt;
@@ -1595,6 +1607,7 @@ export class GameEngine {
         if (this.stage3d.renderOverlay) this.stage3d.renderOverlay(ctx);
         this._renderCrumple(ctx);
         this.particles.render(ctx);
+        this.paperEffects.draw(ctx);
       }
       if (this.flashTimer > 0) {
         ctx.save();
@@ -1618,6 +1631,10 @@ export class GameEngine {
       ctx.fillRect(0, 0, this.W, this.H);
     } else if (this.mode !== 'fold' && this.mode !== '3d') {
       ctx.drawImage(this.paperBg, 0, 0);
+      ctx.save();
+      ctx.globalAlpha = 0.32;
+      paperBitmap(ctx, 'paper-quiet.webp', 0, 0, this.W, this.H);
+      ctx.restore();
     }
 
     if (this.mode === 'ready') {
@@ -1658,6 +1675,8 @@ export class GameEngine {
       if (this.mode !== 'result') this._renderCrumple(ctx);
       this.particles.render(ctx);
     }
+
+    if (this.mode !== 'ready' && this.mode !== 'result') this.paperEffects.draw(ctx);
 
     // Visual flash cue (< 0.4s, single flash for photosensitive safety §5.4)
     if (this.flashTimer > 0) {

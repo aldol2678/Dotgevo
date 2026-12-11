@@ -45,6 +45,15 @@ const SFX_FILES = {
   blast: 'sfx/sfx-14-blast.mp3', // v2: ink blast (4+ hostiles in one close)
   tear: 'sfx/sfx-15-tear.mp3', // v2: window tear (escape UI lassoed)
 };
+const PAPER_SFX = {
+  dotToLine: 'dot-to-line.wav',
+  faceClose: 'face-close.wav',
+  fold: 'plane-to-crane.wav',
+  eraser: 'eraser-land.wav',
+  pickup: 'ink-pickup.wav',
+  hit: 'paper-hit.wav',
+};
+const PAPER_AUDIO_BASE = 'assets/paper/audio/';
 const NARR_FILES = {
   n1: 'narr/narr-01-dot-to-line.mp3', // 0D → 1D
   n2: 'narr/narr-02-line-to-face.mp3', // 1D → 2D
@@ -93,7 +102,7 @@ export class AudioSystem {
    * bad (caller falls back to synthesis). A play() rejection (e.g. file 404s
    * at play time) marks the file bad and runs `fallback` once.
    */
-  _playMp3(key, file, { rate = 1, volume = 0.8, narration = false, fallback = null } = {}) {
+  _playMp3(key, file, { rate = 1, volume = 0.8, narration = false, fallback = null, base = MP3_BASE } = {}) {
     if (this.muted) return null;
     if (this._mp3Ok[key] === false) {
       if (fallback) fallback();
@@ -108,7 +117,7 @@ export class AudioSystem {
       this._activeClips.delete(this._narrClip);
       this._narrClip = null;
     }
-    const el = new Audio(MP3_BASE + file);
+    const el = new Audio(base + file);
     el.preload = 'auto';
     el.playbackRate = rate;
     // A changed rate is a changed note (the face-close chain climbs a scale), not a faster clip.
@@ -131,6 +140,12 @@ export class AudioSystem {
       if (fallback) fallback();
     });
     return el;
+  }
+
+  playPaperCue(cue, volume = 0.32) {
+    if (!this.paused && Object.hasOwn(PAPER_SFX, cue)) {
+      this._playMp3(`paper:${cue}`, PAPER_SFX[cue], { volume, base: PAPER_AUDIO_BASE });
+    }
   }
 
   unlock() {
