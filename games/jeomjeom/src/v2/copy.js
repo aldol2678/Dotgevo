@@ -21,6 +21,11 @@ export const KEYS = {
 const n = (v) => v.toLocaleString('en-US');
 
 export const COPY = {
+  studio: { tools: ["Type", "Brush", "Mesh"], mode: "Loop", zoom: "100%", dash: "DASH",
+    sheet: "Artboard 01", welcome: "Welcome", size: "1200 × 604 px", rgb: "RGB / 8",
+    tabs: ["untitled.txt", "canvas.png", "scene.blend"], title: "Studio",
+    settings: ["Monospace   14 px", "Round   4 px", "Perspective"],
+  },
   title: {
     name: 'DOTGEVO',
     tagline: 'Loop it. Cut it. Tear through every window.',
