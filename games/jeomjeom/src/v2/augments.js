@@ -1,10 +1,10 @@
-// The twelve v1 identities reworked for v2. Draw from a private stream so that
+// The v1 identities reworked for v2, plus a PAINT stencil. Draw from a private stream so that
 // looking at the offer never changes the next spawn or boss attack.
 import { mulberry32 } from '../rng.js';
 
 export const POOLS = [
   ['margin', 'velocity', 'long_memory', 'precision'],
-  ['double_stroke', 'magnetism', 'purification', 'reverberation'],
+  ['double_stroke', 'magnetism', 'purification', 'reverberation', 'stencil'],
   ['paper_wings', 'fortress', 'architect', 'restore'],
 ];
 
@@ -43,6 +43,7 @@ export function applyCard(game, id) {
     // Both trigger on successful loops in CoreGame._rewardCut.
     case 'purification':
     case 'reverberation':
+    case 'stencil': // Empty loops arm it in CoreGame._resolveLoop.
       break;
     case 'paper_wings':
       t.DASH_CD = a.DASH_CD;

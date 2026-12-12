@@ -7,6 +7,8 @@ import { ParticlePool } from '../particles.js';
 import { PaperEffects, paperBitmap, paperEraserWarning } from '../paper-assets.js';
 import { drawFolds } from './fold-art.js';
 import { FoldFx } from './fold-fx.js';
+import { drawStencil } from './stencil-art.js';
+import { drawPaperCube, drawViewportClips } from './viewport-paper.js';
 import { FOLD_MESH_DIR, preloadFoldArt } from './fold-assets.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
@@ -68,6 +70,7 @@ export class Renderer {
     this.rip = null;
     this.tiltT = 0;
     this.clock = 0;
+    this.toolEquip = null;
     this.tools = new ToolEffects();
     this.cuts = new CutEffects(reducedMotion);
     this.ripSnap = document.createElement('canvas');
@@ -83,6 +86,9 @@ export class Renderer {
       this.tools.consume(e);
       this.foldFx.consume(e, this.g);
       switch (e.type) {
+        case 'picked':
+          if (!this.reducedMotion) this.toolEquip = { id: e.id, run: this.g.picks, until: this.clock + 0.45 };
+          break;
         case 'fold': {
           if (!e.ally) break;
           const c = P(e.x, e.y);
@@ -116,7 +122,7 @@ export class Renderer {
           let cx = 0, cy = 0;
           for (const q of e.loop) { cx += q.x / e.loop.length; cy += q.y / e.loop.length; }
           const c = P(cx, cy);
-          this.particles.floatText(c.x, c.y, COPY.guide.empty, 'pencil', 0.8);
+          this.particles.floatText(c.x, c.y - (e.stencilArmed ? 18 : 0), e.stencilArmed ? COPY.guide.stencil : COPY.guide.empty, e.stencilArmed ? 'cobalt' : 'pencil', 0.8);
           break;
         }
         case 'scrap': {
@@ -255,7 +261,8 @@ export class Renderer {
     if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
     surround(ctx, g, false, this.cam);
-    loadout(ctx, g);
+    const equip = this.toolEquip;
+    loadout(ctx, g, equip?.run === g.picks && equip.until > this.clock ? equip.id : null);
     ctx.save();
     const a = g.arena;
     ctx.beginPath();
@@ -263,6 +270,7 @@ export class Renderer {
     ctx.clip();
     this._page(ctx);
     if (g.windowName === 'paint') this.tools.paint(ctx, g, this.reducedMotion);
+    drawStencil(ctx, this.cam, g, this.reducedMotion);
     this._pillars(ctx, 'under');
     this._flashes(ctx);
     // Hazards, live targets and the player's line stay above the debris.
@@ -324,6 +332,7 @@ export class Renderer {
       for (let y = 0; y < a.h / s; y++) for (let x = (y % 2); x < a.w / s; x += 2) ctx.fillRect(a.x + x * s, a.y + y * s, s, s);
     } else {
       this._grid(ctx);
+      drawViewportClips(ctx,this.cam,a);
     }
   }
 
@@ -344,9 +353,9 @@ export class Renderer {
     const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
     const ax0 = P(a.x, cy), ax1 = P(a.x + a.w, cy), ay0 = P(cx, a.y), ay1 = P(cx, a.y + a.h);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(228,69,31,0.6)';
+    ctx.strokeStyle = 'rgba(228,69,31,0.32)';
     ctx.beginPath(); ctx.moveTo(ax0.x, ax0.y); ctx.lineTo(ax1.x, ax1.y); ctx.stroke();
-    ctx.strokeStyle = 'rgba(120,180,60,0.6)';
+    ctx.strokeStyle = 'rgba(120,180,60,0.28)';
     ctx.beginPath(); ctx.moveTo(ay0.x, ay0.y); ctx.lineTo(ay1.x, ay1.y); ctx.stroke();
   }
 
@@ -579,6 +588,7 @@ export class Renderer {
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.beginPath(); ctx.ellipse(sh.x, sh.y, e.r * sh.s, e.r * sh.s * 0.45, 0, 0, Math.PI * 2); ctx.fill();
       }
+      if (vp && e.kind === 'cube') { drawPaperCube(ctx,this.cam,e); continue; }
       if (vp && this._model(ctx, e)) continue; // drawn in 3D; otherwise the 2D sprite below
       const s = this.cam.project(e.x, e.y, h + (vp ? e.r * 0.6 : 0));
       ctx.save();

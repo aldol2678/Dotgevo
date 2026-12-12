@@ -607,6 +607,7 @@
         "DRAGON": { "WINDOW": 2, "SHAPES": 3, "MIN_ENEMIES": 3, "PER_RUN": 1, "SPEED": 320, "HITS": 4, "REST": 0.5, "SHOTS": 6, "SHOT_R": 34, "BOSS_DAMAGE": 1, "BOSS_MIN_HP": 2 }
       }
     },
+    "STENCIL": { "LIFE": 7, "HOLD": 0.9, "IMPORT_S": 2.4 },
     "AUGMENT": {
       "FIRST_DELAY": 1.4, "CONFIRM_LOCK_S": 0.35, "MARGIN": 15, "MOVE": 1.1, "LIFE": 5, "SNAP": 52,
       "RADIUS": 45, "THRESHOLD": 3, "HEAL_BONUS": 6, "FREEZE": 0.65, "FREEZE_CD": 3,

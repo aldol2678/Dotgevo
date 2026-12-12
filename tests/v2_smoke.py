@@ -171,6 +171,12 @@ class V2Smoke(TestCase):
         page.evaluate("window.__dotgevoV2.game._offerCards()")
         page.wait_for_function("document.querySelector('canvas').dataset.mode === 'augment'")
         page.wait_for_timeout(500)
+        # The offer pool can grow. Select Gold by identity, not by its old middle position.
+        offer = page.evaluate(STATE)["offer"]
+        self.assertIn("double_stroke", offer)
+        gold = offer.index("double_stroke")
+        if gold != 1:
+            page.keyboard.press("ArrowLeft" if gold == 0 else "ArrowRight")
         page.keyboard.press("Space")
         page.evaluate("""() => {
             const g = window.__dotgevoV2.game;
