@@ -233,7 +233,7 @@ function clearBullets(g) {
   for (const o of g.entities) {
     if (o.dead || !KINDS[o.kind].bullet) continue;
     o.dead = true;
-    g.emit('scrap', { x: o.x, y: o.y, kind: o.kind });
+    g._scrap(o, 'eye');
   }
 }
 

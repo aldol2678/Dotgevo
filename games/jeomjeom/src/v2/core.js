@@ -277,7 +277,13 @@ export class CoreGame {
     const K = KINDS[e.kind];
     this.rip += K.rip || 0;
     this.addScore((K.value || 0) * 100 * this.multiplier, e.x, e.y);
-    this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by });
+    this._scrap(e, by);
+  }
+
+  // Snapshot just the visual data needed after the entity has left the board.
+  _scrap(e, by) {
+    const { id, kind, x, y, z, r, color, text, ch } = e;
+    this.emit('scrap', { id, kind, x, y, z, r, color, text: text ?? ch, by });
   }
 
   /** The heart of the game: a loop closed. */
@@ -317,7 +323,7 @@ export class CoreGame {
       }
       if (K.exit) exit = e;
       else if (K.ui) ui.push(e);
-      this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by: 'lasso' });
+      this._scrap(e, 'lasso');
     }
     // Keep the first cut on a tie. A later blast, projectile or captured UI cannot improve it.
     if (this.windowName === 'paint' && enemies > (this.paperImprint?.enemies ?? 0)) {

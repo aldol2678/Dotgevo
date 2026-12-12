@@ -14,6 +14,7 @@ import { BgSet } from './bg.js';
 import { ModelSet } from './models.js';
 import { ModelLayer } from './layer3d.js';
 import { drawFoldedPaper, drawPaperTrace } from './paper-imprint.js';
+import { CutEffects } from './cut-effects.js';
 import { ToolEffects, brushPose, brushCue, wetDrop, eraseBand } from './tool-effects.js';
 import { surround, cover, imprintSlot as PAPER_IN_VIEWPORT } from './studio.js';
 
@@ -57,6 +58,7 @@ export class Renderer {
     this.tiltT = 0;
     this.clock = 0;
     this.tools = new ToolEffects();
+    this.cuts = new CutEffects(reducedMotion);
     this.ripSnap = document.createElement('canvas');
     this.ripSnap.width = canvas.width;
     this.ripSnap.height = canvas.height;
@@ -65,6 +67,7 @@ export class Renderer {
   // ------------------------------------------------------------ events → visual fx
   consume(events) {
     const P = (x, y, h = 0) => this.cam.project(x, y, h);
+    let cutBanner;
     for (const e of events) {
       this.tools.consume(e);
       switch (e.type) {
@@ -72,8 +75,22 @@ export class Renderer {
           this.flashes.push({ loop: e.loop, t: 0, n: e.n });
           const c = P(e.x, e.y);
           const label = COPY.banner.cut(e.n);
-          this.banners.push({ text: e.closeCall ? `${label}  ${COPY.banner.closeCall}` : label, x: c.x, y: c.y, t: 0, big: e.n >= 3 || e.closeCall });
-          if (e.combo > 1) this.particles.floatText(c.x, c.y + 30, COPY.banner.combo(e.combo), 'cobalt', 0.9);
+          // Leave the cut itself visible. Near the top, use the space below it.
+          const a = this.g.arena;
+          let top = c.y, bottom = c.y;
+          for (const point of e.loop) {
+            const y = P(point.x, point.y).y;
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
+          const below = top < a.y + 62 && bottom < a.y + a.h - 62;
+          cutBanner = {
+            text: e.closeCall ? `${label}  ${COPY.banner.closeCall}` : label,
+            x: c.x, y: below ? bottom + 34 : top - 34, t: 0, direction: below ? 1 : -1,
+            accent: THEME[this.g.windowName].accent, at: e.t,
+          };
+          if (e.combo > 1) cutBanner.text += `  ·  ${COPY.banner.combo(e.combo)}`;
+          this.banners.push(cutBanner);
           break;
         }
         case 'emptyLoop': {
@@ -85,17 +102,20 @@ export class Renderer {
           break;
         }
         case 'scrap': {
+          if (this.cuts.add(e, this.g.windowName, this.clock)) break;
           const c = P(e.x, e.y);
-          const col = e.kind === 'paint' || e.kind === 'pixel' ? ['vermilion', 'cobalt', 'ochre'][(e.x | 0) % 3] : 'ink';
-          this.particles.burst(c.x, c.y, e.by === 'lasso' ? 12 : 7, col, 200, 'scrap', 0.55);
+          this.particles.burst(c.x, c.y, e.by === 'lasso' ? 12 : 7, e.color || 'ink', 200, 'scrap', 0.55);
           break;
         }
         case 'blast': {
           const c = P(e.x, e.y);
-          this.particles.ring(c.x, c.y, e.r * this.cam.project(e.x, e.y).s, 'vermilion', 0.5);
-          this.particles.burst(c.x, c.y, 30, 'vermilion', 340, 'dot', 0.6);
-          this.paperEffects.add('impact', c.x, c.y, 140);
-          this.banners.push({ text: COPY.banner.blast, x: c.x, y: c.y - 46, t: 0, big: true });
+          this.particles.ring(c.x, c.y, e.r * c.s, 'vermilion', 0.5);
+          if (!this.cuts.add(e, this.g.windowName, this.clock)) {
+            this.particles.burst(c.x, c.y, 30, 'vermilion', 340, 'dot', 0.6);
+            this.paperEffects.add('impact', c.x, c.y, 140);
+          }
+          if (cutBanner?.at === e.t) cutBanner.text += `  ·  ${COPY.banner.blast}`;
+          else this.banners.push({ text: COPY.banner.blast, x: c.x, y: c.y - 46, t: 0, big: true });
           break;
         }
         case 'graze': {
@@ -136,6 +156,7 @@ export class Renderer {
           this.ripSnap.getContext('2d').drawImage(this.canvas, 0, 0);
           break;
         case 'window':
+          this.cuts.clear();
           this.dashGhost = null;
           this.tiltT = 0;
           this.guideTarget = null;
@@ -205,8 +226,10 @@ export class Renderer {
     this._page(ctx);
     if (g.windowName === 'paint') this.tools.paint(ctx, g, this.reducedMotion);
     this._pillars(ctx, 'under');
-    this._hazards(ctx);
     this._flashes(ctx);
+    // Hazards, live targets and the player's line stay above the debris.
+    this.cuts.draw(ctx, this.cam, this.clock);
+    this._hazards(ctx);
     this._entities(ctx);
     this._guides(ctx);
     this._trail(ctx);
@@ -666,13 +689,24 @@ export class Renderer {
     ctx.lineJoin = 'round';
     for (const b of this.banners) {
       const k = b.t / 1.0;
-      const pop = b.t < 0.08 ? 1 + (0.08 - b.t) * 5 : 1;
+      const pop = !this.reducedMotion && b.t < 0.08 ? 1 + (0.08 - b.t) * 5 : 1;
       ctx.globalAlpha = 1 - k * k;
-      ctx.font = `900 ${Math.round((b.big ? 30 : 22) * pop)}px ${SANS}`;
+      ctx.font = b.accent ? `800 19px ${SANS}` : `900 ${Math.round((b.big ? 30 : 22) * pop)}px ${SANS}`;
       // A word about something at the edge (an exit in a corner) stays whole inside the canvas.
       const half = ctx.measureText(b.text).width / 2 + 8;
       const x = Math.max(a.x + half, Math.min(a.x + a.w - half, b.x));
-      const y = Math.max(a.y + 26, Math.min(a.y + a.h - 20, b.y - k * 30));
+      const shift = this.reducedMotion ? 0 : b.accent ? b.direction * k * 14 : -k * 30;
+      const y = clamp(b.y + shift, a.y + 26, a.y + a.h - 20);
+      if (b.accent) {
+        ctx.fillStyle = '#191c24';
+        roundRect(ctx, x - half, y - 16, half * 2, 32, 4);
+        ctx.fill();
+        ctx.fillStyle = b.accent;
+        ctx.fillRect(x - half, y - 14, 3, 28);
+        ctx.fillStyle = PALETTE.paper;
+        ctx.fillText(b.text, x, y);
+        continue;
+      }
       ctx.lineWidth = 5;
       ctx.strokeStyle = PALETTE.paper;
       ctx.strokeText(b.text, x, y);
