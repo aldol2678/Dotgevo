@@ -1,4 +1,4 @@
-import { finishOf, pattern, unfold, tickFold, enemySpeed } from './folds.js';
+import { alliesOn, finishOf, pattern, unfold, tickFold, enemySpeed } from './folds.js';
 // v2.0 core: one action from start to finish. Wrap a loop of ink round enemies, bullets or the UI lying on
 // the canvas and everything inside is cut out at once (the "Ctrl+X" cut). DOM-free on purpose: the browser
 // entry (main.js) feeds it input and draws `events`, and node tests drive whole runs with a bot.
@@ -554,7 +554,7 @@ export class CoreGame {
     return {
       mode: this.mode, window: this.windowName, windowIndex: this.windowIndex, windowTime: +this.windowTime.toFixed(2),
       time: +this.time.toFixed(2), score: this.score, combo: this.combo, multiplier: +this.multiplier.toFixed(2),
-      fold: this.fold?.shape ?? null, ally: this.fold?.ally?.kind ?? null, allyUse: { ...this.allyUse, shapes: [...this.allyUse.shapes] }, finish: finishOf(this), foldCooldown: +this.foldTimer.toFixed(2),
+      fold: this.fold?.shape ?? null, ally: this.fold?.ally?.kind ?? null, allies: alliesOn(this), allyUse: { ...this.allyUse, shapes: [...this.allyUse.shapes] }, finish: finishOf(this), foldCooldown: +this.foldTimer.toFixed(2),
       inkMax: this.T.INK_MAX, shield: p.shield, shieldCap: p.shieldCap, refill: this.refill,
       offer: this.offer?.slice() ?? null, picks: this.picks.map(p => p.id), reserve: this.reserve,
       ink: p.ink, player: { x: +p.x.toFixed(1), y: +p.y.toFixed(1), invuln: +p.invuln.toFixed(2), dashCd: +p.dashCd.toFixed(2) },

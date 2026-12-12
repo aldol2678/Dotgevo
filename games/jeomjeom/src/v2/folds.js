@@ -19,12 +19,15 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const minor = (e) => !e.dead && KINDS[e.kind].harm && !KINDS[e.kind].boss && !KINDS[e.kind].bullet;
 const shot = (e) => !e.dead && KINDS[e.kind].bullet;
 
+export const alliesOn = (g) => !!(g.opts?.allies ?? g.T.FOLD.ALLIES?.ENABLED);
+
 // PROPOSAL (balance.json FOLD.ALLIES): one extra paper ally may join a fold the player earned.
 // It never makes a loop, never lands the last hit on the boss, and every heal has a cap.
 export function allyFor(g, shape, enemies) {
   const a = g.T.FOLD.ALLIES,
     use = g.allyUse;
-  if (!a || !use) return null;
+  // Off by default (ALLIES.ENABLED): the support effects are reviewed apart from the art. `?allies=1` turns them on.
+  if (!a || !use || !alliesOn(g)) return null;
   const shapes = new Set(use.shapes).add(shape).size;
   const d = a.DRAGON,
     b = a.BUTTERFLY,

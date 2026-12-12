@@ -75,6 +75,7 @@ export class ModelLayer {
     this.items = new Map(); // kind → { root, fit, mats }
     this.props = new Map(); // fold companion → the same, drawn by drawProp()
     this.propFrames = {};
+    this.propsOff = null; // why the companions were dropped, once they have been
     this.frames = {}; // kind → frames drawn (QA)
     this.reason = 'not started';
   }
@@ -151,7 +152,7 @@ export class ModelLayer {
 
   /** Browser only, after init(). Adds the fold companions. Never throws: without them the WebP art stands in. */
   addProps(models, fits = PROP_FIT) {
-    if (!this.THREE || !models) return false;
+    if (!this.THREE || !models || this.propsOff) return false;
     try {
       const THREE = this.THREE;
       for (const key of models.keys().filter((k) => fits[k] && !this.props.has(k))) {
@@ -186,6 +187,7 @@ export class ModelLayer {
       return this.props.size > 0;
     } catch (err) {
       console.warn('[DOTGEVO v2] fold companions stay 2D:', err?.message || err);
+      this._dropProps(String(err?.message || err));
       return false;
     }
   }
@@ -199,6 +201,7 @@ export class ModelLayer {
   drawProp(ctx, key, pose) {
     const it = this.props.get(key);
     if (!this.ok || !it || !this.cam) return false;
+    let saved = false;
     try {
       const s = (it.fit.width / it.longest) * (pose.size ?? 1);
       const lift = (pose.z || 0) + it.fit.lift * (1 - (pose.press || 0));
@@ -216,17 +219,30 @@ export class ModelLayer {
       this.camera.setViewOffset(this.W, this.H, view.x, view.y, view.w, view.h);
       this.gl.render(this.scene, this.camera);
       ctx.save();
+      saved = true;
       ctx.globalAlpha *= pose.alpha ?? 1;
       ctx.drawImage(this.canvas, at.x, at.y);
-      ctx.restore();
-      it.root.visible = false;
       this.propFrames[key]++;
       return true;
     } catch (err) {
       console.warn('[DOTGEVO v2] fold companions stay 2D:', err?.message || err);
-      this.props.clear();
+      this._dropProps(String(err?.message || err));
       return false;
+    } finally {
+      // Whatever happened, the 2D canvas gets its state back and this model is not left in the next render.
+      if (saved) ctx.restore();
+      it.root.visible = false;
     }
+  }
+
+  /** A companion failed to draw: take every companion out of the scene, so the boss and gizmo render alone. */
+  _dropProps(reason) {
+    for (const prop of this.props.values()) {
+      prop.root.visible = false;
+      this.scene?.remove(prop.root);
+    }
+    this.props.clear();
+    this.propsOff = reason || 'stopped'; // stays 2D (WebP) for the rest of the session
   }
 
   /** True when this kind would be drawn in 3D right now. */
@@ -286,7 +302,7 @@ export class ModelLayer {
     for (const [kind, it] of this.items) tallPerWide[kind] = it.tall / it.longest;
     return {
       ok: this.ok, reason: this.reason, kinds: [...this.items.keys()].sort(), frames: { ...this.frames }, tallPerWide,
-      props: [...this.props.keys()].sort(), propFrames: { ...this.propFrames },
+      props: [...this.props.keys()].sort(), propFrames: { ...this.propFrames }, propsOff: this.propsOff || null,
     };
   }
 }

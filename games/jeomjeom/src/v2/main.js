@@ -23,6 +23,7 @@ async function boot() {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
+    ...(params.get('allies') === '1' ? { allies: true } : {}), // QA: the proposed fold allies (off by default)
   };
   let speed = Math.max(1, Math.min(8, Number(params.get('speed')) || 1)); // QA: run the clock faster
   const game = new CoreGame(balance.v2, opts);
@@ -32,7 +33,15 @@ async function boot() {
   const bgReady = renderer.bg.load();
   const modelsReady = renderer.models.load();
   const layerReady = modelsReady.then(() => renderer.layer3d.init(renderer.models)); // false: code-drawn art stays
-  const foldReady = modelsReady.then(() => renderer.foldModels.load(renderer.foldModels.dir)).then(() => layerReady).then(() => renderer.layer3d.addProps(renderer.foldModels));
+  // Fold companions: nothing is fetched until the 3D layer is known to work AND the run has reached PAINT
+  // (the first window that can fold). The VIEWPORT change never waits for them: the WebP stands in until then.
+  let foldLoad = null;
+  const loadFoldModels = () => foldLoad ??= layerReady.then((ok) => {
+    if (!ok) return false;
+    const wanted = game.opts.allies ?? balance.v2.FOLD.ALLIES.ENABLED ? null : ['crane', 'stairs'];
+    return renderer.foldModels.load(renderer.foldModels.dir, wanted).then(() => renderer.layer3d.addProps(renderer.foldModels));
+  }).catch(() => false);
+  if (opts.startWindow >= 1) loadFoldModels();
   const audio = new AudioSystem();
   audio.preloadFoldCues(FOLD_CUES);
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
@@ -41,7 +50,7 @@ async function boot() {
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
   let best = loadBest(storage);
   let newBest = false;
-  let assisted = opts.god || !!bot || opts.startWindow > 0;
+  let assisted = opts.god || !!bot || opts.startWindow > 0 || !!opts.allies;
   const held = new Set();
   let dashPressed = false;
   let selection = 1;
@@ -61,7 +70,7 @@ async function boot() {
   const restart = () => {
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
     newBest = false;
-    assisted = game.opts.god || !!bot || opts.startWindow > 0;
+    assisted = game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies;
     renderer.flashes = [];
     renderer.banners = [];
     renderer.rip = null;
@@ -191,7 +200,10 @@ async function boot() {
     modelsReady,
     layer3d: () => renderer.layer3d.state(), // the three.js layer: on or off, and frames drawn per kind
     layerReady,
-    foldReady, // companion GLBs joined the 3D layer (false: WebP stands in)
+    get foldReady() { return foldLoad; }, // null until PAINT; then true once companion GLBs joined the 3D layer (false: WebP stands in)
+    foldModels: () => renderer.foldModels.keys(),
+    renderer, // QA only: tests reach the 3D layer through it to inject a failure
+    allies(on = true) { game.opts.allies = on; if (on) assisted = true; foldLoad = null; if (game.windowIndex >= 1) loadFoldModels(); return on; },
     foldArt: () => foldArtState(), // which fold WebPs loaded
     foldFx: () => renderer.foldFx.state(),
     audio,
@@ -214,6 +226,7 @@ async function boot() {
         acc -= DT;
       }
       if (game.events.length) {
+        if (game.events.some((e) => e.type === 'window' && e.index >= 1)) loadFoldModels();
         renderer.consume(game.events);
         playSounds(game.events);
         keepBest(game.events);

@@ -3,18 +3,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { CoreGame } from '../src/v2/core.js';
-import { allyFor, tickFold, unfold } from '../src/v2/folds.js';
+import { alliesOn, allyFor, tickFold, unfold } from '../src/v2/folds.js';
 import { FOLD_CUES, foldCues } from '../src/v2/fold-sounds.js';
 import { FOLD_ART, FOLD_ART_DIR, FOLD_MESH_DIR } from '../src/v2/fold-assets.js';
-import { PROP_FIT, MODEL_FIT } from '../src/v2/layer3d.js';
+import { PROP_FIT, MODEL_FIT, ModelLayer } from '../src/v2/layer3d.js';
+import { BoardCamera } from '../src/v2/camera.js';
 import { FoldFx } from '../src/v2/fold-fx.js';
 
 const ROOT = new URL('../', import.meta.url);
 const T = JSON.parse(readFileSync(new URL('balance.json', ROOT))).v2;
 const A = T.FOLD.ALLIES;
 
-function game(stage = 1, card) {
-  const g = new CoreGame(T, { seed: 7, startWindow: stage });
+// The allies are off by default (ALLIES.ENABLED). These tests turn them on the way `?allies=1` does.
+function game(stage = 1, card, allies = true) {
+  const g = new CoreGame(T, { seed: 7, startWindow: stage, ...(allies === null ? {} : { allies }) });
   g.start();
   g.entities = [];
   g.boss = null;
@@ -30,6 +32,31 @@ function advance(g, seconds) {
 }
 const types = (g) => g.events.map((e) => e.type);
 const loop = [{ x: 380, y: 200 }, { x: 580, y: 200 }, { x: 580, y: 400 }, { x: 380, y: 400 }];
+
+test('by default the support effects are off: every unlock met, no ally, no heal, no boss damage', () => {
+  assert.equal(A.ENABLED, false, 'the proposal ships switched off');
+  const g = game(2, 'reverberation', null);
+  assert.equal(alliesOn(g), false);
+  assert.equal(g.debugState().allies, false);
+  const p = g.player;
+  p.ink = 20;
+  p.shield = 0;
+  g.stats.folds = 9;
+  g.allyUse.shapes = ['triangle', 'square', 'poly'];
+  const boss = (g.boss = g.spawn('boss', p.x + 120, p.y, { hp: 5 }));
+  for (let i = 0; i < 4; i++) g.spawn('cube', p.x + 140, p.y - 40 + i * 30);
+  const f = unfold(g, 'poly', p, { enemies: 9, carried: true });
+  assert.equal(f.ally, null);
+  assert.equal(g.events.find((e) => e.type === 'fold').ally, null);
+  advance(g, f.life + 0.1);
+  assert.deepEqual([p.ink, p.shield, boss.hp, g.stats.allies, g.stats.allyHealed], [20, 0, 5, 0, 0]);
+  assert.equal(g.stats.foldKills, T.FOLD.CRANE_HITS, 'the crane is exactly the crane it was');
+  // The art still plays: the carried crane stands up.
+  const fx = new FoldFx(false);
+  for (const e of g.events) fx.consume(e, g);
+  assert.equal(fx.seen.rise, 1);
+  assert.equal(alliesOn(game(1, null, true)), true);
+});
 
 test('a first fold brings no extra ally, and the three shapes are what they were', () => {
   for (const shape of ['triangle', 'square', 'poly']) {
@@ -293,4 +320,56 @@ test('the build ships exactly the fold files the code names', () => {
   for (const key of listed) assert.ok(FOLD_ART.includes(key), `${key}.webp stands in when ${key}.glb cannot draw`);
   for (const key of Object.keys(PROP_FIT)) assert.ok(!MODEL_FIT[key], 'companions are not board entities');
   for (const extra of ['README.md', 'manifest.json', 'Sheet.jpg', 'Listen.mp3']) assert.ok(!existsSync(new URL(`assets/v2/fold/${extra}`, ROOT)));
+});
+
+// Review (Ion, 9b14b58): a companion whose stamp throws must not leave the 2D canvas state pushed, nor stay in
+// the scene for the boss's render that follows.
+test('3D layer: a failed companion stamp restores the canvas and leaves the next boss frame clean', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const node = () => ({ visible: false, position: { set() {} }, scale: { set() {} }, rotation: {} });
+  const layer = new ModelLayer(1280, 720);
+  const scene = { children: new Set(), remove(o) { this.children.delete(o); } };
+  const shown = []; // what was visible at each render
+  const boss = { root: node(), fit: { width: 2.2, perR: true, lift: 0, turn: 0 }, mats: [], longest: 1, tall: 0.3 };
+  const fox = { root: node(), lean: node(), fit: PROP_FIT.fox, mats: [], longest: 1, tall: 1.4 };
+  const crane = { root: node(), lean: node(), fit: PROP_FIT.crane, mats: [], longest: 1, tall: 0.5 };
+  for (const it of [boss, fox, crane]) scene.children.add(it.root);
+  Object.assign(layer, {
+    ok: true,
+    scene,
+    canvas: {},
+    camera: { setViewOffset() {}, position: { set() {} }, up: { set() {} }, lookAt() {} },
+    gl: { render: () => shown.push([...scene.children].filter((o) => o.visible)) },
+  });
+  layer.items.set('boss', boss);
+  layer.frames.boss = 0;
+  layer.props.set('fox', fox).set('crane', crane);
+  layer.propFrames = { fox: 0, crane: 0 };
+  layer.frame(new BoardCamera(T.ARENA));
+
+  let depth = 0,
+    fail = false;
+  const ctx = {
+    globalAlpha: 1,
+    save() { depth++; },
+    restore() { depth--; },
+    drawImage() { if (fail) throw new Error('stamp refused'); },
+  };
+  assert.equal(layer.drawProp(ctx, 'fox', { x: 500, y: 300 }), true);
+  assert.deepEqual([depth, fox.root.visible, shown.at(-1)], [0, false, [fox.root]]);
+
+  fail = true;
+  assert.equal(layer.drawProp(ctx, 'fox', { x: 500, y: 300 }), false, 'the caller falls back to the WebP');
+  assert.equal(depth, 0, 'save() and restore() stay paired when the stamp throws');
+  assert.equal(fox.root.visible, false);
+  assert.deepEqual([...scene.children], [boss.root], 'every companion left the scene, not just the tracking map');
+  assert.deepEqual([layer.propReady('fox'), layer.propReady('crane'), layer.state().props], [false, false, []]);
+  assert.equal(layer.state().propsOff, 'stamp refused');
+  assert.equal(layer.addProps({ keys: () => ['fox'] }), false, 'and they are not added back');
+
+  // The very next thing drawn is the boss: it renders alone, and the layer itself is still on.
+  fail = false;
+  assert.equal(layer.draw(ctx, { kind: 'boss', x: 600, y: 300 }, { r: 64 }), true);
+  assert.deepEqual(shown.at(-1), [boss.root]);
+  assert.deepEqual([layer.ok, depth, layer.frames.boss], [true, 0, 1]);
 });

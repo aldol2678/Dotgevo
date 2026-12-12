@@ -148,6 +148,11 @@ code). Left out: `sentry.webp` / `sentry.glb` (no fixed turret yet), the pack's 
   silhouette cross-fades into the GLB while it un-presses and turns. Butterfly and dragon are tinted mint and
   vermilion to match their 2D art; the butterfly stays front-on, leaned to the camera. Planes and the wall keep their
   code-drawn folds. GLBs are static: bob, turn, press and the butterfly's width "flap" are code.
+- **Loading.** No companion GLB is fetched until the 3D layer is known to work and the run has reached PAINT
+  (the first window that can fold), so the title, TXT and a browser without WebGL download none. The VIEWPORT
+  change never waits for them. With the allies off only `crane` and `stairs` are fetched.
+- **A failed stamp.** If drawing a companion throws, `drawProp` restores the 2D canvas state in `finally`, takes
+  every companion out of the scene (`_dropProps`) and keeps them 2D for the session; the boss and gizmo go on in 3D.
 - **Fallbacks.** No WebGL, a lost context or a GLB still loading: the same-named WebP. No WebP: a plain folded
   diamond. `prefers-reduced-motion`: no rise, no growth or flip, marks simply fade.
 - **Sound.** `AudioSystem.playFoldCue` goes through `_playMp3`, so mute, pause and volume behave as for every other
@@ -159,7 +164,11 @@ code). Left out: `sentry.webp` / `sentry.glb` (no fixed turret yet), the pack's 
 - The sponsor folder `sponsors/elevenlabs/` is untouched (19 MP3, 522,051 bytes). The eight new cues are game-ready
   re-encodes and sit under `assets/`, not with the sponsor originals.
 
-### Extra allies — PROPOSAL, not final
+### Extra allies — PROPOSAL, not final, OFF by default
+
+`FOLD.ALLIES.ENABLED` is `false`: the default run has the art (finishes, fold moments, the rise of the plane, wall
+or crane) and none of the support effects below, so the base route can be compared with them. `?allies=1` (or
+`__dotgevoV2.allies(true)`) turns them on for QA; such a run is never recorded as a best score.
 
 Numbers are in `balance.json` → `v2.FOLD.ALLIES`. The three shapes are unchanged; at most one extra ally joins a fold
 the player earned, in this order when several apply.
@@ -175,7 +184,7 @@ The sentry (fixed support) is a candidate and is not in the build.
 
 ## Tests
 
-- `v2-fold-allies.test.mjs`: ally unlocks, caps, bounded healing, no last hit on the boss, restart reset, cue rules, shipped files.
+- `v2-fold-allies.test.mjs`: allies off by default, ally unlocks, caps, bounded healing, no last hit on the boss, restart reset, cue rules, shipped files, and the boss frame right after a failed companion stamp.
 
 - `games/jeomjeom/tests/v2-lasso.test.mjs`, `v2-core.test.mjs`, `v2-sprites.test.mjs` (run with the other unit tests).
 - `v2-copy.test.mjs`: the wording rules (English, one verb, guide length, only real keys, no text written outside `copy.js`).
@@ -185,5 +194,7 @@ The sentry (fixed support) is a candidate and is not in the build.
   a lost run's result screen with its best score and restart on R; listed assets load and the 3D layer draws (models fit the tile);
   the run plays with every asset missing, and with no WebGL (one warning, no console error).
   Fold Studio: cues with a play spy (wall, reflect not block, unfold, nothing when muted or restarted), pause,
-  the dragon standing up in VIEWPORT, the same without WebGL, and with reduced motion.
+  the dragon standing up in VIEWPORT, the same without WebGL, and with reduced motion; the default run without
+  allies; no GLB request without WebGL or before PAINT, and a held download not blocking VIEWPORT; a companion
+  stamp made to throw (boss keeps drawing, canvas state stack does not grow).
   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.

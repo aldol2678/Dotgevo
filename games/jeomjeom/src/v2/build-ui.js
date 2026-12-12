@@ -1,4 +1,4 @@
-import { finishes, finishOf } from './folds.js';
+import { alliesOn, finishes, finishOf } from './folds.js';
 import { paint, swatch, texture } from './fold-art.js';
 import { foldImage } from './fold-assets.js';
 import { COPY } from './copy.js';
@@ -184,7 +184,7 @@ export function drawPause(c, g) {
     const finish = finishOf(g);
     swatch(c, 277, 508, 28, 16, finish);
     text(c, COPY.folds.finish[finish].join('   /   '), 317, 516, 17, mint, 750, 'left');
-    [...COPY.folds.details, COPY.folds.extra].forEach((msg, i) => text(c, msg, 277, 545 + i * 22, i === 3 ? 15 : 16, i === 3 ? blue : ivory, 500, 'left', 730));
+    [...COPY.folds.details, ...(alliesOn(g) ? [COPY.folds.extra] : [])].forEach((msg, i) => text(c, msg, 277, 545 + i * 22, i === 3 ? 15 : 16, i === 3 ? blue : ivory, 500, 'left', 730));
   }
   text(c, COPY.pause.resume, 640, g.windowIndex ? 652 : 544, 18);
   c.restore();
