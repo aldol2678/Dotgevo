@@ -108,6 +108,8 @@ test('PAINT carries the strongest enemy loop into VIEWPORT without changing the 
   assert.equal(g.mode, 'rip');
   g.step(0.011, {});
   assert.equal(g.windowName, 'viewport');
+  assert.equal(g.mode, 'augment');
+  assert.ok(g.pick(1));
   assert.equal(g.mode, 'play');
   assert.equal(g.paperImprint, winner);
   g.reset(8);
@@ -159,11 +161,12 @@ test('swarmers hurt but do not cut the line', () => {
   assert.ok(g.trail.points.length >= n);
 });
 
-test('a hit costs one ink, drops the loop, gives invulnerability; no ink ends the run', () => {
+test('a shot depletes the starting shield, drops the loop, gives invulnerability; no ink ends the run', () => {
   const g = fresh();
   g.spawn('glyph', g.player.x, g.player.y, { vx: 0, vy: 0 });
   g.step(DT, {});
-  assert.equal(g.player.ink, T.INK_MAX - 1);
+  assert.equal(g.player.ink, T.INK_MAX);
+  assert.equal(g.player.shield, 0);
   assert.ok(g.player.invuln > 0);
   assert.equal(g.trail.points.length, 1);
   g.player.ink = 1; g.player.invuln = 0; g.hitstop = 0;
@@ -208,9 +211,14 @@ test('the rip gauge brings the way out; looping it tears into the next window', 
   g.step(DT, {});
   const exit = g.entities.find(e => e.kind === 'findbox');
   assert.ok(exit, 'find box appeared');
+  g.step(DT);
+  assert.equal(g.mode, 'augment');
+  assert.ok(g.pick(1), 'even a fast exit gives a TXT pick');
   assert.ok(circleAround(g, exit.x, exit.y, 70));
   assert.equal(g.mode, 'rip');
   drain(g, T.RIP_S + T.CUT_HITSTOP_MAX + 0.1);
+  assert.equal(g.mode, 'augment');
+  assert.ok(g.pick(1));
   assert.equal(g.mode, 'play');
   assert.equal(g.windowName, 'paint');
   assert.ok(g.player.invuln > 0);

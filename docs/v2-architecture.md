@@ -1,4 +1,5 @@
 # DOTGEVO v2.0 — core architecture (ARK's part, done by Claude for Aldol, 12-10)
+> Studio branch update: see [ink, shields and augments](gdd/v2-ink-and-augments.md). The original v2.0 notes below predate these changes. The `augment` mode freezes the simulation while `build-ui.js` displays the three choices from `augments.js`. `transition.js` draws the two material changes.
 
 The GDD v2.0 reboot plays one action from start to finish: wrap a loop of ink round enemies, bullets or UI on
 the canvas and everything inside is cut out at once. This note is the engineering side; the rules belong in

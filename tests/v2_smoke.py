@@ -109,6 +109,38 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_card_controls_and_restart(self):
+        page, errors = self.open("?seed=7")
+        self.addCleanup(page.close)
+        page.set_viewport_size({"width": 800, "height": 600})
+        page.keyboard.press("w")
+        page.evaluate("window.__dotgevoV2.game._offerCards()")
+        page.wait_for_function("document.querySelector('canvas').dataset.mode === 'augment'")
+        before = page.evaluate(STATE)
+        self.assertEqual(len(before["offer"]), 3)
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_timeout(180)
+        self.assertEqual(page.evaluate(STATE), before)
+        page.keyboard.press("Space")
+        page.wait_for_function(f"{STATE}.time > {before['time']}")
+        chosen = page.evaluate(STATE)
+        self.assertEqual(chosen["picks"], [before["offer"][0]])
+        self.assertEqual(chosen["player"]["dashCd"], 0)
+        page.evaluate("window.__dotgevoV2.setWindow(1);window.__dotgevoV2.game._offerCards()")
+        page.wait_for_timeout(100)
+        cards = page.evaluate(STATE)["offer"]
+        rect = page.locator("canvas").bounding_box()
+        def click(x, y):
+            page.mouse.click(rect["x"] + x * rect["width"] / 1280, rect["y"] + y * rect["height"] / 720)
+        click(460, 300)
+        self.assertEqual(page.evaluate(STATE)["mode"], "augment")
+        click(1000, 300)
+        self.assertEqual(page.evaluate(STATE)["picks"], [before["offer"][0], cards[2]])
+        page.evaluate("window.__dotgevoV2.restart()")
+        fresh = page.evaluate(STATE)
+        self.assertEqual((fresh["picks"], fresh["ink"], fresh["shield"]), ([], 100, 15))
+        self.assertEqual(errors, [])
+
     def test_keyboard_loop_cuts(self):
         page, errors = self.open("?seed=5&god=1")
         page.keyboard.press("w")
@@ -213,6 +245,9 @@ class V2Smoke(TestCase):
         page.wait_for_function("paperLabels.has('Your PAINT loop')")
         page.wait_for_function(f"{STATE}?.window === 'viewport' && paperLabels.has('PAINT loop')")
         self.assertEqual(page.evaluate("window.__dotgevoV2.game.paperImprint.enemies"), 2)
+        self.assertEqual(page.evaluate(STATE)["mode"], "augment")
+        page.keyboard.press("Space")
+        self.assertEqual(page.evaluate(STATE)["mode"], "play")
         page.evaluate("window.__dotgevoV2.game._finish(true)")
         page.wait_for_function("paperLabels.has('PAINT imprint')")
         self.assertTrue(page.evaluate(STATE)["won"])
@@ -298,7 +333,7 @@ class V2Smoke(TestCase):
         page.wait_for_function(f"{STATE}?.mode === 'play'")
         # one ink left, a cursor on top of the player: the run ends on the next step
         page.evaluate(
-            "(() => { const g = window.__dotgevoV2.game; g.player.ink = 1; g.player.invuln = 0; g.score = 4321;"
+            "(() => { const g = window.__dotgevoV2.game; g.player.ink = 1; g.player.shield = 0; g.player.invuln = 0; g.score = 4321;"
             " g.spawn('caret', g.player.x, g.player.y); })()"
         )
         page.wait_for_function(f"{STATE}?.mode === 'result'")
