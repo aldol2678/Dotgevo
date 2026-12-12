@@ -69,8 +69,17 @@ class WorkshopTest(TestCase):
                     page.wait_for_selector("#apply:enabled")
                     self.assertIn("SELECTION 01", page.locator(".selection").inner_text())
                     self.assertEqual(page.locator(".tool").count(), 3)
+                    self.assertIn("3 tool calls", page.locator("summary").inner_text())
+                    self.assertIn("Apply when mesh is ready", page.locator("#apply-note").inner_text(timeout=1500))
+                    self.assertEqual(page.locator("#mesh").get_attribute("data-state"), "ready")
+                    self.assertGreater(page.locator("polygon.gorge-base").count(), 0)
+                    self.assertGreater(page.locator(".paper-rise").count(), 0)
+                    for width in (1440, 900):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+                    page.set_viewport_size({"width": 1440, "height": 900})
                     self.assertGreaterEqual(page.locator(".cliff-face").count(), 6)
-                    self.assertEqual(page.locator(".gorge").count(), 4)
+                    self.assertEqual(page.locator(".gorge-facet").count(), 2)
                     preview_points = page.locator(".tile-top").get_attribute("points")
                     shot = os.getenv("WORKSHOP_SHOT")
                     if shot:

@@ -5,7 +5,7 @@ import { NEAR, FAR, RAILS, BRIDGE, EXIT } from './workshop.js';
 const camera = new BoardCamera({x:0, y:0, w:980, h:540}, { pitchDeg:49, fovDeg:39 });
 camera.setTilt(1, -.22);
 camera.oy += 58; // Leave negative space; cliff cuts continue off the lower frame.
-const stops = [[28,-35],[142,-33],[240,-17],[316,10],[365,35],[400,48]];
+const stops = [[28,-37],[133,-37],[148,-22],[213,-22],[229,-2],[295,-2],[310,20],[357,20],[373,42],[400,48]];
 const xEnd = BRIDGE.x + BRIDGE.w;
 const profile = x => {
   if (x >= xEnd) return 60;
@@ -59,13 +59,14 @@ export function buildStage(board) {
     cast(workshopMeshes.bridge,(x,y,z)=>({x:49+x*37+y*7,y:28+y*11-x*11-z*8}),sample,['#a895ce','#9480bf','#c7b8e4']);
   }
   const world = query('land'), rails=query('rail'), tile=query('tile');
-  const gorge = [
-    [[270,276,-14],[650,160,-10],[1000,630,-260],[280,625,-240]],
-    [[400,150,0],[615,160,12],[775,630,-245],[544,630,-295]],
-    [[490,175,-19],[612,170,20],[812,600,-231],[727,648,-260]],
-    [[445,390,-36],[592,280,-76],[656,625,-325],[485,645,-270]]
-  ];
-  gorge.forEach((f,i)=>poly(f.map(v=>Point(...v)),'gorge gorge-'+i,world));
+  // A single continuous deep cut fills behind the cliff walls, with only three paper facets.
+  const throatA=point(Point(336,126,11)), throatB=point(Point(679,126,16));
+  const pit = [throatA,throatB,{x:971,y:640},{x:245,y:640}];
+  svg('polygon',{points:pit.map(xy).join(' '),class:'gorge-base'},world);
+  const centre=point(Point(530,245,-39));
+  svg('polygon',{points:[throatA,centre,{x:452,y:640},{x:245,y:640}].map(xy).join(' '),class:'gorge-facet near-facet'},world);
+  svg('polygon',{points:[throatB,centre,{x:672,y:640},{x:971,y:640}].map(xy).join(' '),class:'gorge-facet far-facet'},world);
+  svg('polygon',{points:pit.map(xy).join(' '),fill:'url(#gorge-fade)'},world);
   const face = (a,b,low,k,parent) => poly([a,b,depth(b,low),depth(a,low)],k,parent);
   const paperLayers = (a,b,bottom,parent) => {
     const a1=Point(a.x,a.y,a.z-5), b1=Point(b.x,b.y,b.z-5);
@@ -88,10 +89,11 @@ export function buildStage(board) {
       poly([d,split,depth(c,bottom),depth(d,bottom)],'cliff-facet',world,{opacity:i%2?.25:.5});
       if(left&&i===xCuts.length-1) paperLayers(c,b,bottom,world);
       if(!left&&i===1) paperLayers(a,d,bottom,world);
-      poly([a,b,c,d],'paper-face',world,{fill:'url(#paper'+(left?'-front':'-back')+')'});
+      const rise = left && b.z - a.z > 10 && next - x < 20;
+      poly([a,b,c,d],rise ? 'paper-rise' : 'paper-face',world,{fill:rise?'url(#paper-rise)':'url(#paper'+(left?'-front':'-back')+')'});
       if (i>1) line([a,d],'crease',world);
       const size=next-x;
-      for(let j=0;j<6;j++) {
+      for(let j=0;j<6&&size>35;j++) {
         const y=184+j*25+Math.sin(i*12+j*3)*3;
         line([Point(x+size*.16,y,profile(x+size*.16)+1),Point(x+size*(.78-j%3*.11),y,profile(x+size*(.78-j%3*.11))+1)],'ink-rule',world);
       }
@@ -104,7 +106,7 @@ export function buildStage(board) {
   addBank(FAR,[xEnd,695,810,952],false);
   for (const r of RAILS) poly(cut(r,1),'rail',rails);
   word(50,116,'01  /  SOURCE SHEET',world);
-  word(667,113,'02  /  EXPORT SHEET',world);
+  word(620,135,'02  /  EXPORT SHEET',world);
   word(421,111,'EDIT RAIL',rails,'rail-text');
 
   // Same exact bridge mesh for floating mint preview and solid paper. It unfolds from its left hinge.

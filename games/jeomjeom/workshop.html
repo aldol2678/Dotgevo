@@ -11,36 +11,52 @@
 <div class="toolbelt"><span>Installed Tools</span><span>↗ Lasso Selection</span><span>◇ Bridge Patch</span><span>≋ Paper Foley</span></div>
 <main class="workspace">
   <aside class="conversation" aria-label="Workshop chat">
-    <h1>AI Workshop</h1>
-    <div class="file">◈ &nbsp; scene.blend <small>VIEWPORT EXPORT</small></div>
-    <div class="user" id="prompt">Edit one tile. Keep the rest of the scene.</div>
-    <div class="reply">
-      <small>WORKSHOP</small>
-      <p id="reply">Draw a loop around the missing tile. The dotted edit rail is safe to walk on.</p>
+    <div class="chat-header"><small>WORKSPACE / 04</small><h1>AI Workshop</h1><div class="session-badge"><i aria-hidden="true"></i> LOCAL PREVIEW</div></div>
+    <div class="thread">
+      <div class="chat-turn operator">
+        <span class="chat-avatar user-avatar" aria-hidden="true"></span>
+        <div class="user">
+          <small>YOU · SCENE EDIT</small>
+          <p id="prompt">Edit one tile. Keep the rest of the scene.</p>
+          <span class="file">◈ &nbsp; scene.blend <small>VIEWPORT EXPORT</small></span>
+        </div>
+      </div>
+      <div class="chat-turn assistant">
+        <span class="chat-avatar assistant-avatar" aria-hidden="true">✧</span>
+        <div class="reply">
+          <small>WORKSHOP</small>
+          <p id="reply">Outline the missing tile from the dotted edit rail.</p>
       <div id="calls" hidden>
         <div class="selection"><span class="cursor" aria-hidden="true">↖</span> SELECTION 01 · Missing tile</div>
         <details open>
-          <summary>3 tool calls <span>LOCAL DEMO</span></summary>
-          <div class="tool"><i class="mesh">◇</i><span><b>Meshy</b><small>Folded bridge geometry</small></span><svg id="mesh-sample" class="tool-sample" viewBox="0 0 96 48" aria-hidden="true"></svg><em id="mesh">Queued</em></div>
-          <div class="tool"><i class="fal">▧</i><span><b>fal</b><small>Paper surface</small></span><span class="tool-sample paper-sample" aria-hidden="true"></span><em id="fal">Queued</em></div>
-          <div class="tool"><i class="sound">≋</i><span><b>ElevenLabs</b><small>Paper unfolding cue</small></span><svg class="tool-sample wave-sample" viewBox="0 0 96 48" aria-hidden="true"><path d="M8 21v6m7-9v12m7-17v22m7-30v38m7-35v32m7-23v14m7-24v34m7-29v24m7-18v12m7-17v22m7-16v10m7-7v4"/></svg><button id="listen" type="button">Play</button></div>
+          <summary>3 tool calls <span id="tool-progress">LOCAL DEMO</span></summary>
+          <div class="tool"><i class="mesh">◇</i><span><b>Meshy</b><small>Folded bridge geometry</small></span><svg id="mesh-sample" class="tool-sample" viewBox="0 0 96 48" aria-hidden="true"></svg><em class="tool-status" id="mesh" data-state="queued">Queued</em></div>
+          <div class="tool"><i class="fal">▧</i><span><b>fal</b><small>Paper surface</small></span><span class="tool-sample paper-sample" aria-hidden="true"></span><em class="tool-status" id="fal" data-state="queued">Queued</em></div>
+          <div class="tool"><i class="sound">≋</i><span><b>ElevenLabs</b><small>Paper unfolding cue</small></span><svg class="tool-sample wave-sample" viewBox="0 0 96 48" aria-hidden="true"><path d="M8 21v6m7-9v12m7-17v22m7-30v38m7-35v32m7-23v14m7-24v34m7-29v24m7-18v12m7-17v22m7-16v10m7-7v4"/></svg><button id="listen" type="button" aria-label="Preview the paper unfolding sound">▶ Play</button></div>
         </details>
       </div>
-      <button id="apply" type="button" hidden disabled>Apply bridge <span>↵</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="apply-area">
+      <p id="apply-note">Circle a tile to attach a selection.</p>
+      <button id="apply" type="button" hidden disabled><span class="apply-icon" aria-hidden="true">◇</span> Apply bridge <span class="apply-key">↵</span></button>
     </div>
   </aside>
   <section class="artifact" aria-label="Artifact preview">
-    <div class="artifact-bar"><b>Artifact preview</b><span>scene.blend / bridge-01</span><span id="version">SOURCE</span></div>
-    <svg id="board" viewBox="0 0 980 540" tabindex="0" role="group" aria-label="Workshop field. Use arrow keys or WASD to draw a loop around the missing tile.">
+    <div class="artifact-bar"><b>Artifact preview</b><span class="artifact-path">scene.blend <i>/</i> bridge-01</span><span id="version">SOURCE</span></div>
+    <svg id="board" viewBox="0 0 980 620" tabindex="0" role="group" aria-label="Workshop field. Use arrow keys or WASD to draw a loop around the missing tile.">
       <defs>
         <pattern id="paper-front" width="260" height="175" patternUnits="userSpaceOnUse"><rect width="260" height="175" fill="#e7c9aa"/><image href="./assets/v2/workshop/paper-ivory.webp" width="260" height="175" opacity=".40" preserveAspectRatio="xMidYMid slice"/></pattern>
         <pattern id="paper-back" width="266" height="180" patternUnits="userSpaceOnUse"><rect width="266" height="180" fill="#efdec7"/><image href="./assets/paper/paper-creased.webp" width="266" height="180" opacity=".24" preserveAspectRatio="xMidYMid slice"/></pattern>
         <pattern id="paper-under" width="195" height="195" patternUnits="userSpaceOnUse"><rect width="195" height="195" fill="#302846"/><image href="./assets/v2/workshop/paper-cobalt.webp" width="195" height="195" opacity=".14"/></pattern>
         <radialGradient id="dot-ball" cx=".37" cy=".28" r=".75"><stop stop-color="#4d4e60"/><stop offset=".48" stop-color="#1c1c2a"/><stop offset="1" stop-color="#101019"/></radialGradient>
-        <linearGradient id="preview-paper" x2="0" y2="1"><stop stop-color="#f4e6d7"/><stop offset="1" stop-color="#ddbea5"/></linearGradient>
+        <linearGradient id="preview-paper" x2="0%" y2="100%"><stop stop-color="#f5e7d8"/><stop offset=".66" stop-color="#e5c6a7"/><stop offset="1" stop-color="#d4ad90"/></linearGradient>
+        <radialGradient id="gorge-fade" cx="36%" cy="20%" r="86%"><stop stop-color="#524866" stop-opacity=".2"/><stop offset="1" stop-color="#110f25" stop-opacity=".84"/></radialGradient>
+        <linearGradient id="paper-rise" x2="0%" y2="100%"><stop stop-color="#b89a80"/><stop offset="1" stop-color="#ead1b2"/></linearGradient>
       </defs>
-      <rect width="980" height="540" fill="url(#preview-paper)"/>
-      <rect width="980" height="540" fill="url(#paper-front)" opacity=".38"/>
+      <rect width="980" height="620" fill="url(#preview-paper)"/>
+      <rect width="980" height="620" fill="url(#paper-front)" opacity=".38"/>
       <g id="land"></g><g id="rail"></g><g id="tile"></g>
       <g id="waypoint"><circle r="16"/><path d="M-3-5l6 5-6 5"/></g>
       <polyline id="ink-path" points=""/><polygon id="selected" points=""/>

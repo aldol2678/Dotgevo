@@ -53,8 +53,8 @@ window.addEventListener('keyup', e => { if (key[e.code]) held.delete(key[e.code]
 window.addEventListener('blur', () => held.clear());
 
 const copy = {
-  select: ['SOURCE', 'MISSING TILE', 'Outline the missing tile.', 'Draw a loop around the missing tile. The dotted edit rail is safe to walk on.'],
-  preview: ['PATCH PREVIEW', 'PREVIEW ONLY', 'Inspect the patch, then apply.', 'Patch only the selected gap. All other tiles are locked.'],
+  select: ['SOURCE', 'MISSING TILE', 'Outline the missing tile.', 'Outline the missing tile from the dotted edit rail.'],
+  preview: ['PATCH PREVIEW', 'PREVIEW ONLY', 'Inspect the patch, then apply.', 'I’ll repair this gap and leave the rest of the scene untouched.'],
   fold: ['APPLYING', 'FOLDING', 'Unfolding the bridge…', 'Applying the patch.'],
   cross: ['REVISION 01', 'BRIDGE 01', 'Cross the bridge and reach the marker.', 'Bridge applied. Your original scene is intact.'],
   done: ['COMPLETE', 'BRIDGE 01', 'Revision complete. You crossed your own edit.', 'Revision complete.'],
@@ -76,6 +76,7 @@ function frame(now) {
     if (room.phase === 'done') play();
     $('objective').textContent = objective; $('reply').textContent = reply;
     $('calls').hidden = $('apply').hidden = room.phase !== 'preview';
+    $('apply-note').textContent = room.phase === 'preview' ? 'Apply when mesh is ready · paper can finish in the background.' : 'Circle a tile to attach a selection.';
     if (room.phase === 'preview') $('prompt').textContent = 'Bridge the missing tile in Selection 01.';
   }
   stage.draw(room, title, reduced);
@@ -84,10 +85,16 @@ function frame(now) {
     if (meshState !== t.mesh) {
       meshState = t.mesh;
       $('mesh').textContent = t.mesh === 'ready' ? 'Ready' : 'Meshing';
+      $('mesh').dataset.state = t.mesh;
       $('apply').disabled = t.mesh !== 'ready';
     }
     const fal = t.fal === 'ready' ? 'Ready' : 'Rendering';
-    if ($('fal').textContent !== fal) $('fal').textContent = fal;
+    if ($('fal').textContent !== fal) {
+      $('fal').textContent = fal;
+      $('fal').dataset.state = t.fal;
+    }
+    const progress = `${1 + Number(t.mesh === 'ready') + Number(t.fal === 'ready')}/3 READY`;
+    if ($('tool-progress').textContent !== progress) $('tool-progress').textContent = progress;
   }
   if (room.phase !== 'done') requestAnimationFrame(frame);
 }
