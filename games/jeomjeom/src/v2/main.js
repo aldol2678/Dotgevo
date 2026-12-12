@@ -41,9 +41,11 @@ async function boot() {
   const held = new Set();
   let dashPressed = false;
   let selection = 1;
+  // A dash press or click aimed at the board must not confirm a card that has only just opened.
+  let offerAt = 0;
+  const CONFIRM_LOCK_MS = balance.v2.AUGMENT.CONFIRM_LOCK_S * 1000;
   const choose = i => {
-    if (paused || !game.pick(i)) return;
-    held.clear();
+    if (paused || performance.now() - offerAt < CONFIRM_LOCK_MS || !game.pick(i)) return;
     dashPressed = false;
     audio.unlock();
   };
@@ -76,6 +78,8 @@ async function boot() {
     if (code === 'KeyR' && game.mode === 'result') { if (game.restartLock <= 0) restart(); return; }
     if (code === 'KeyM') { audio.toggleMute(); return; }
     if (game.mode === 'augment') {
+      // Keep tracking held directions so movement resumes the moment a card is taken.
+      if (MOVE[code]) held.add(MOVE[code]);
       if (!ev.repeat && !paused) {
         if (MOVE[code] === 'left') selection = (selection + 2) % 3;
         if (MOVE[code] === 'right') selection = (selection + 1) % 3;
@@ -115,9 +119,9 @@ async function boot() {
     for (const e of events) {
       switch (e.type) {
         case 'offer':
-          held.clear();
           dashPressed = false;
           selection = 1;
+          offerAt = performance.now();
           audio.playToast();
           break;
         case 'picked': audio.playFaceClose(true, 7); break;

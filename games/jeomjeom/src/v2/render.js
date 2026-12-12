@@ -760,6 +760,7 @@ export class Renderer {
     ctx.fillText(COPY.hud.score(g.score), 313, y, 128);
     ctx.fillText(COPY.hud.multiplier(g.multiplier), 451, y);
     const gx = 510, gw = 245;
+    let bx = 763; // buffs start here, or after the boss pips when those run wider than the gauge
     if (g.window.exitKind) {
       const k = clamp(g.rip / g.WT.RIP_GOAL, 0, 1);
       const label = g.exitSpawned ? COPY.hud.exitOpen(g.window.exitLabel) : COPY.hud.tear;
@@ -778,12 +779,12 @@ export class Renderer {
         ctx.fillStyle = i < g.boss.hp ? PALETTE.vermilion : 'rgba(236,231,220,0.25)';
         ctx.fillRect(px + i * 34, y - 6, 28, 12);
       }
+      bx = Math.max(bx, px + g.boss.maxHp * 34 + 6);
     }
     ctx.fillStyle = g.player.dashCd > 0 ? '#b4b7c3' : '#74e4c6';
     ctx.fillText(COPY.studio.dash, 1026, y);
     ctx.fillRect(1068, y - 2, 49 * clamp(1 - g.player.dashCd / g.T.DASH_CD, 0, 1), 4);
     // buffs
-    let bx = 763;
     ctx.font = 'bold 12px system-ui';
     for (const [k, label] of Object.entries(COPY.hud.buffs)) {
       if (g.buffs[k] <= 0) continue;
