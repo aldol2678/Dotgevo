@@ -105,3 +105,11 @@ details{background:#f0e4d7;border-color:#b9a69b}
 #ink-path{stroke:#e57665;stroke-width:3.3}
 #selected{stroke:#238b73;stroke-width:2.4;fill:#87eeca28}
 @media(max-width:790px){.bar nav span{display:none}.workspace{grid-template-columns:minmax(0,1fr);min-height:0}.artifact{min-height:300px}.conversation{padding:14px}.toolbelt{flex-wrap:wrap}}
+
+.tool-sample{width:69px;height:32px;flex:0 0 69px;margin-left:auto;border-radius:5px;background:#e5d9e9}
+.paper-sample{background:linear-gradient(145deg,transparent 47%,#8c694342 48%,#9a70342a 54%),url("../../assets/v2/workshop/paper-ivory.webp") center/cover,#ddc09e}
+.wave-sample{background:transparent}.wave-sample path{fill:none;stroke:#81739d;stroke-width:3;stroke-linecap:round}
+@media(max-width:1080px){.tool-sample{width:40px;flex-basis:40px}}
+
+.gorge-0{fill:url(#paper-under)}
+.workshop-cast{stroke-linejoin:round;stroke-width:.4;pointer-events:none}

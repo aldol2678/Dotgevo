@@ -241,7 +241,10 @@ async function boot() {
     renderer.draw(paused || game.mode === 'augment' ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest });
     if (workshop) {
       const open = game.mode === 'result' && game.won;
-      if (open && workshop.hidden) workshop.hash = 'ink=' + game.player.ink / game.T.INK_MAX;
+      if (open) {
+        const hash = '#ink=' + game.player.ink / game.T.INK_MAX + (audio.muted ? '&mute=1' : '');
+        if (workshop.hash !== hash) workshop.hash = hash;
+      }
       workshop.hidden = !open;
     }
     canvas.dataset.mode = game.mode;

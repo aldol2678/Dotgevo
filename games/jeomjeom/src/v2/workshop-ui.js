@@ -3,14 +3,18 @@ import { buildStage } from './workshop-stage.js';
 import { PaperFoley } from './workshop-foley.js';
 
 const $ = id => document.getElementById(id);
-const raw = new URLSearchParams(location.hash.slice(1)).get('ink');
+const session = new URLSearchParams(location.hash.slice(1));
+const raw = session.get('ink');
 const room = new Workshop(raw === null ? 1 : Number(raw));
 const stage = buildStage($('board'));
 const foley = new PaperFoley();
+let muted = session.get('mute') === '1';
+const updateMute = () => { $('mute').textContent = muted ? 'M / Muted' : 'M / Sound'; $('mute').setAttribute('aria-pressed', String(muted)); };
+const toggleMute = () => { muted = !muted; if (muted) { sound?.pause(); unfold?.pause(); foley.ctx?.suspend().catch(()=>{}); } updateMute(); };
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const held = new Set();
 const key = { KeyW:'up', ArrowUp:'up', KeyA:'left', ArrowLeft:'left', KeyS:'down', ArrowDown:'down', KeyD:'right', ArrowRight:'right' };
-let oldPhase, meshState, sound, title = 'MISSING TILE';
+let oldPhase, meshState, sound, unfold, title = 'MISSING TILE';
 const ink = Math.round(room.ink * 100);
 $('ink-ring').setAttribute('stroke-dasharray', ink === 100 ? 'none' : `${ink} 100`);
 $('ink-ring').classList.toggle('low', room.ink < .25);
@@ -18,20 +22,31 @@ $('ink-ring').style.visibility = room.ink > 0 ? 'visible' : 'hidden';
 $('ink-number').textContent = ink + '%';
 $('ink-meter-fill').style.width = ink + '%';
 function play() {
+  if (muted) return;
   sound ??= new Audio('./sponsors/elevenlabs/sfx/sfx-13-land.mp3');
   sound.currentTime = 0;
   sound.play().catch(() => {});
 }
+function playUnfold() {
+  if (muted) return;
+  unfold ??= new Audio('./assets/v2/workshop/paper-unfold.ogg');
+  unfold.volume = .65;
+  unfold.currentTime = 0;
+  unfold.play().catch(() => { if (!muted) foley.unfold(); });
+}
 function apply() {
   if (!room.apply()) return;
-  foley.unfold();
+  playUnfold();
   $('board').focus({preventScroll:true});
 }
+$('mute').addEventListener('click', toggleMute);
+updateMute();
 $('apply').addEventListener('click', apply);
-$('listen').addEventListener('click', play);
+$('listen').addEventListener('click', playUnfold);
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (key[e.code]) { e.preventDefault(); held.add(key[e.code]); foley.unlock(); }
+  if (e.code === 'KeyM' && !e.repeat) toggleMute();
+  if (key[e.code]) { e.preventDefault(); held.add(key[e.code]); if (!muted) foley.unlock(); }
   if (e.code === 'Enter' && !e.repeat && !e.target.closest('button,a,summary')) apply();
 });
 window.addEventListener('keyup', e => { if (key[e.code]) held.delete(key[e.code]); });
@@ -57,7 +72,7 @@ function frame(now) {
     document.body.dataset.phase = room.phase;
     const [version, tile, objective, reply] = copy[room.phase];
     $('version').textContent = version; title = tile;
-    if (room.phase === 'preview') foley.mark();
+    if (room.phase === 'preview' && !muted) foley.mark();
     if (room.phase === 'done') play();
     $('objective').textContent = objective; $('reply').textContent = reply;
     $('calls').hidden = $('apply').hidden = room.phase !== 'preview';

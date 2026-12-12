@@ -1,3 +1,4 @@
+import { workshopMeshes } from './workshop-mesh-data.js';
 import { BoardCamera } from './camera.js';
 import { NEAR, FAR, RAILS, BRIDGE, EXIT } from './workshop.js';
 
@@ -40,6 +41,23 @@ export function buildStage(board) {
     const s=projected(x,y,4), el=svg('text',{x:s.x,y:s.y,class:klass},parent);
     el.textContent=copy; return el;
   };
+  function cast(model, map, target, palette) {
+    const coords = model.v.map(v=>map(...v));
+    const fragments = model.f.map(f=>f.map(i=>coords[i]));
+    fragments.sort((a,b)=>(a[0].y+a[1].y+a[2].y)-(b[0].y+b[1].y+b[2].y));
+    for (const f of fragments) {
+      const ab=f[1].x-f[0].x, cd=f[2].x-f[0].x;
+      const signed=ab*(f[2].y-f[0].y)-cd*(f[1].y-f[0].y);
+      if (signed < .03) continue;
+      const band=Math.min(palette.length-1,Math.floor(Math.abs(ab-cd)/9));
+      svg('polygon',{points:f.map(xy).join(' '),fill:palette[band],stroke:palette[band],class:'workshop-cast'},target);
+    }
+  }
+  const sample=document.getElementById('mesh-sample');
+  if (sample) {
+    cast(workshopMeshes.cliff,(x,y,z)=>({x:5+x*35+y*8,y:19+y*15-z*12}),sample,['#a798cd','#8d7bb8','#ae9cd6']);
+    cast(workshopMeshes.bridge,(x,y,z)=>({x:49+x*37+y*7,y:28+y*11-x*11-z*8}),sample,['#a895ce','#9480bf','#c7b8e4']);
+  }
   const world = query('land'), rails=query('rail'), tile=query('tile');
   const gorge = [
     [[270,276,-14],[650,160,-10],[1000,630,-260],[280,625,-240]],
@@ -79,6 +97,9 @@ export function buildStage(board) {
       }
     }
   };
+  // Vendor cliff geometry adds a low, decorative fold under each flat walkable bank.
+  cast(workshopMeshes.cliff,(x,y,z)=>point(Point(106+x*259,397+y*68,-182+z*78)),world,['#978178','#a68b7e','#b49a88','#8a7481']);
+  cast(workshopMeshes.cliff,(x,y,z)=>point(Point(659+x*243,399+y*66,-203+z*73)),world,['#867489','#9a7f80','#aa9088','#786681']);
   addBank(NEAR,stops.map(([x])=>x),true);
   addBank(FAR,[xEnd,695,810,952],false);
   for (const r of RAILS) poly(cut(r,1),'rail',rails);
@@ -88,6 +109,7 @@ export function buildStage(board) {
 
   // Same exact bridge mesh for floating mint preview and solid paper. It unfolds from its left hinge.
   const slabSide = poly([],'tile-side',tile);
+  const underside = svg('g',{},tile);
   const slab = poly([],'tile-top',tile);
   const creases = Array.from({length:3},()=>line([],'tile-creases',tile));
   const label = word(505,266,'MISSING TILE',tile,'tile-label');
@@ -129,6 +151,8 @@ export function buildStage(board) {
     const cp=(x,y,z=0)=>Point(x,y,profile(x)+lift(x)+z);
     const a=cp(plate.x,plate.y), b=cp(plate.x+plate.w,plate.y),
       c=cp(plate.x+plate.w,plate.y+plate.h), d=cp(plate.x,plate.y+plate.h);
+    underside.replaceChildren();
+    if (phase==='cross'||phase==='done') cast(workshopMeshes.bridge,(x,y,z)=>point(cp(plate.x+x*plate.w,plate.y+5+y*(plate.h-8),-18+z*14)),underside,['#ae9083','#bc9c83','#d1b093','#987d82']);
     slab.setAttribute('points',polygonPoints([a,b,c,d]));
     slabSide.setAttribute('points',polygonPoints([d,c,cp(c.x,c.y,-9),cp(d.x,d.y,-9)]));
     for(let i=0;i<3;i++) {

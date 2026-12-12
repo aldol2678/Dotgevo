@@ -25,10 +25,10 @@ class WorkshopTest(TestCase):
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH") or None)
                     page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
-                    errors, external, bad = [], [], []
+                    errors, external, bad, status_ok = [], [], [], []
                     page.on("pageerror", lambda e: errors.append(str(e)))
                     page.on("request", lambda r: external.append(r.url) if r.url.startswith(("http://", "https://")) and not r.url.startswith(root + "/") else None)
-                    page.on("response", lambda r: bad.append(r.url) if r.status >= 400 else None)
+                    page.on("response", lambda r: bad.append(r.url) if r.status >= 400 else status_ok.append(r.url))
                     page.goto(root + "/")
                     page.wait_for_function("window.__dotgevoV2")
                     self.assertFalse(page.locator("#open-workshop").is_visible())
@@ -86,6 +86,8 @@ class WorkshopTest(TestCase):
                     finally:
                         page.keyboard.up("ArrowRight")
                     self.assertEqual(page.locator("#ink-number").inner_text(), "72%")
+                    for name in ("paper-ivory.webp", "paper-cobalt.webp", "paper-unfold.ogg", "workshop-mesh-data.js"):
+                        self.assertTrue(any(url.endswith("/"+name) for url in status_ok), name)
                     self.assertEqual((errors, external, bad), ([], [], []))
             finally:
                 server.shutdown()
