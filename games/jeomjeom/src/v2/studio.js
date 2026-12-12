@@ -1,5 +1,6 @@
 // Editor surround. All measurements are in the game's 1280 × 720 design space.
 // The rails sit outside the collision rectangle, including at maximum camera tilt.
+import { foldSlot } from './fold-art.js';
 import { COPY } from './copy.js';
 import { WINDOW_ORDER } from './windows.js';
 import { drawFoldedPaper } from './paper-imprint.js';
@@ -97,7 +98,8 @@ export function surround(c, g, ready, cam) {
   icon(c, 1, 21, 48, accent);
   label(c, S.mode, 41, 49, white);
   label(c, ready ? S.sheet : S.tools[i], 117, 49, accent);
-  label(c, ready ? S.size : S.settings[i], 210, 49, grey);
+  if (i && !ready) foldSlot(c, g);
+  else label(c, ready ? S.size : S.settings[i], 210, 49, grey);
   if (!ready && i === 2 && g.paperImprint) {
     drawFoldedPaper(c, g.paperImprint, imprintSlot.x, imprintSlot.y, 20, 0.8);
     label(c, COPY.paper.layer, 450, 49, white);

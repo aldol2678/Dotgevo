@@ -54,6 +54,9 @@ const PAPER_SFX = {
   hit: 'paper-hit.wav',
 };
 const PAPER_AUDIO_BASE = 'assets/paper/audio/';
+// v2 Fold Studio cues (Ark, 2026-12-12): game-ready re-encodes, kept apart from the sponsor originals.
+const FOLD_AUDIO_BASE = 'assets/v2/fold/sfx/';
+const FOLD_VOLUME = { airWing: 0.7, bulwark: 0.7, block: 0.55, reflect: 0.75, wash: 0.6, hanji: 0.65, prism: 0.75, unfold: 0.55 };
 const NARR_FILES = {
   n1: 'narr/narr-01-dot-to-line.mp3', // 0D → 1D
   n2: 'narr/narr-02-line-to-face.mp3', // 1D → 2D
@@ -146,6 +149,30 @@ export class AudioSystem {
     if (!this.paused && Object.hasOwn(PAPER_SFX, cue)) {
       this._playMp3(`paper:${cue}`, PAPER_SFX[cue], { volume, base: PAPER_AUDIO_BASE });
     }
+  }
+
+  /** v2 only: probe the fold cues so the first one plays without a gap. `files` is FOLD_CUES. */
+  preloadFoldCues(files) {
+    this._foldFiles = files;
+    if (typeof Audio === 'undefined') return;
+    for (const [cue, file] of Object.entries(files)) {
+      try {
+        const probe = new Audio();
+        probe.preload = 'auto';
+        probe.src = FOLD_AUDIO_BASE + file;
+        probe.addEventListener('error', () => { this._mp3Ok[`fold:${cue}`] = false; }, { once: true });
+        probe.load();
+      } catch {
+        this._mp3Ok[`fold:${cue}`] = false;
+      }
+    }
+  }
+
+  /** A Fold Studio cue through the same mute, pause and volume path as every other clip. */
+  playFoldCue(cue, fallback = null) {
+    const file = this._foldFiles?.[cue];
+    if (this.paused || !file) return null;
+    return this._playMp3(`fold:${cue}`, file, { volume: FOLD_VOLUME[cue] ?? 0.65, base: FOLD_AUDIO_BASE, fallback });
   }
 
   unlock() {

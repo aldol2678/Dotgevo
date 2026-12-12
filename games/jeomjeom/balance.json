@@ -593,6 +593,20 @@
       "SHOT": 15, "BODY": 20, "HEAVY": 25,
       "HEAL_EVERY": 3, "HEAL": 6, "WINDOW_HEAL": 10, "WINDOW_SHIELD": 10
     },
+    "FOLD": {
+      "COOLDOWN": 8, "WINDUP": 0.5, "ECHO": 1.2, "RADIUS": 165,
+      "LIFE": { "triangle": 3, "square": 5, "poly": 6 },
+      "PLANE_SPEED": 500, "CRANE_SPEED": 365, "CRANE_HITS": 2, "CRANE_REST": 1.1,
+      "SEEK": 460, "BLOCKS": 3, "WALL_R": 64, "PUSH": 82, "WALL_HOLD": 0.45,
+      "STUN": 1.5, "HANJI": 5, "SLOW": 0.55, "REFLECT": 240,
+      "ALLIES": {
+        "ENABLED": false,
+        "_note": "PROPOSAL 2026-12-12, not final, and OFF by default (ENABLED). QA turns it on for one run with ?allies=1; such a run is never recorded as a best score. One extra ally at most joins a fold the player earned. Fox: from the 3rd fold of a run, a loop of 2+ enemies. Butterfly: ink at or under INK_BELOW, PER_WINDOW times a window. Dragon: VIEWPORT, all three shapes folded this run, a loop of 3+ enemies, once a run. Order when several apply: dragon, butterfly, fox.",
+        "FOX": { "AFTER_FOLDS": 2, "MIN_ENEMIES": 2, "SPEED": 420, "HITS": 2, "REST": 0.9, "INK": 2, "INK_PER_WINDOW": 8 },
+        "BUTTERFLY": { "INK_BELOW": 50, "PER_WINDOW": 2, "SPEED": 260, "HEAL": 4, "SHIELD": 5 },
+        "DRAGON": { "WINDOW": 2, "SHAPES": 3, "MIN_ENEMIES": 3, "PER_RUN": 1, "SPEED": 320, "HITS": 4, "REST": 0.5, "SHOTS": 6, "SHOT_R": 34, "BOSS_DAMAGE": 1, "BOSS_MIN_HP": 2 }
+      }
+    },
     "AUGMENT": {
       "FIRST_DELAY": 1.4, "CONFIRM_LOCK_S": 0.35, "MARGIN": 15, "MOVE": 1.1, "LIFE": 5, "SNAP": 52,
       "RADIUS": 45, "THRESHOLD": 3, "HEAL_BONUS": 6, "FREEZE": 0.65, "FREEZE_CD": 3,

@@ -1,3 +1,6 @@
+import { alliesOn, finishes, finishOf } from './folds.js';
+import { paint, swatch, texture } from './fold-art.js';
+import { foldImage } from './fold-assets.js';
 import { COPY } from './copy.js';
 const B = COPY.build;
 const ivory = '#fbf7ec',
@@ -77,25 +80,61 @@ function card(c, id, i, active) {
     y = cardY,
     mid = x + w / 2;
   const [name, tag, line1, line2] = B.cards[id];
+  const finish = finishes[id];
   const color = ['#98bcff', '#ff876a', '#7ee9bf'][i];
   box(c, x, y + 6, w, h, '#0c0e16', 7);
   box(c, x, y, w, h, active ? ivory : '#343947', 7);
-  box(c, x + 6, y + 6, w - 12, 143, active ? color : '#262b37', 4);
+  box(c, x + 6, y + 6, w - 12, 143, finish ? paint[finish][active ? 1 : 2] : active ? color : '#262b37', 4);
+  if (finish) {
+    // The card wears the sheet its folds will be made of. An unselected card is the same sheet in shade.
+    c.beginPath();
+    c.roundRect(x + 6, y + 6, w - 12, 143, 4);
+    texture(c, x + 6, y + 6, w - 12, w - 12, finish, 4);
+    if (!active) box(c, x + 6, y + 6, w - 12, 143, '#14182678', 4);
+  }
   c.save();
   c.translate(mid, y + 79);
-  for (let a = -140; a <= 140; a += 20) for (let b = -50; b <= 50; b += 20) box(c, a, b, 2, 2, '#10142f30');
-  c.lineWidth = 5;
+  if (!finish) for (let a = -140; a <= 140; a += 20) for (let b = -50; b <= 50; b += 20) box(c, a, b, 2, 2, '#10142f30');
   c.lineJoin = c.lineCap = 'round';
-  c.strokeStyle = active ? dark : color;
+  if (finish) {
+    // Keep the icon legible on any sheet: a pale edge under the dark stroke (or the reverse in shade).
+    c.lineWidth = 10;
+    c.strokeStyle = active ? '#fffdf4cc' : '#0c0e16cc';
+    c.stroke(new Path2D(icons[id]));
+  }
+  c.lineWidth = 5;
+  c.strokeStyle = finish ? (active ? dark : ivory) : active ? dark : color;
   c.stroke(new Path2D(icons[id]));
   c.restore();
-  text(c, '0' + (i + 1), x + 28, y + 26, 14, active ? dark : color, 800);
+  if (finish) box(c, x + 12, y + 14, 32, 24, active ? '#fffdf4d9' : '#0c0e16d9', 3);
+  text(c, '0' + (i + 1), x + 28, y + 26, 14, finish ? (active ? dark : ivory) : active ? dark : color, 800);
+  const tape = foldImage('tape');
+  if (tape) {
+    // Decoration only: a strip of tape holding the card to the desk.
+    c.save();
+    c.translate(mid, y - 1);
+    c.rotate([-0.05, 0.03, -0.02][i]);
+    c.globalAlpha = active ? 1 : 0.8;
+    c.drawImage(tape, -56, -13, 112, 26);
+    c.restore();
+  }
   if (active) {
     for (const ax of [x, x + w])
       for (const ay of [y, y + h]) {
         box(c, ax - 6, ay - 6, 12, 12, '#3159fc');
         box(c, ax - 4, ay - 4, 8, 8, ivory);
       }
+  }
+  if (finish) {
+    const [material, effect] = COPY.folds.finish[finish];
+    const fg = active ? dark : ivory;
+    text(c, name, mid, y + 173, 24, fg, 850);
+    text(c, line1 + ' ' + line2, mid, y + 203, 15, fg, 550, 'center', 312);
+    box(c, x+12, y+223, w-24, 69, active ? '#e8e5dc' : '#272c37', 4);
+    swatch(c, x+25, y+237, 28, 15, finish);
+    text(c, material, x+62, y+244, 16, fg, 800, 'left');
+    text(c, effect, x+25, y+272, 15, fg, 550, 'left', 288);
+    return;
   }
   text(c, tag.toUpperCase(), mid, y + 171, 13, active ? '#224cd1' : color, 850);
   text(c, name, mid, y + 203, 28, active ? dark : ivory, 850);
@@ -108,12 +147,13 @@ export function drawOffer(c, g, index) {
   box(c, 0, 0, g.W, 680, '#0b0f19ec');
   text(c, B.layer(g.windowIndex + 1) + '   /   ' + g.window.key, 640, 76, 16, mint);
   text(c, B.title, 640, 121, 43, ivory, 900);
-  text(c, B.note, 640, 166, 17, '#c7cedd', 500);
+  text(c, g.windowIndex === 1 ? COPY.folds.line : B.note, 640, 166, 17, '#c7cedd', 500);
   g.offer.forEach((id, i) => card(c, id, i, i === index));
   text(c, B.controls, 640, 570, 19, ivory);
   const v = g.T.VITALS;
   const hint = g.windowIndex ? B.crossing(v.WINDOW_HEAL, v.WINDOW_SHIELD) : B.recovery(v.HEAL_EVERY, v.HEAL);
   text(c, hint, 640, 618, 16, mint, 650);
+  if (g.windowIndex) text(c, COPY.folds.map, 640, 650, 16, blue);
   c.restore();
 }
 
@@ -139,6 +179,13 @@ export function drawPause(c, g) {
     text(c, name, 277, y, 18, blue, 800, 'left');
     text(c, id === 'restore' && !g.reserve ? B.spent : a + ' ' + b, 463, y, 17, ivory, 500, 'left', 540);
   });
-  text(c, COPY.pause.resume, 640, 544, 18);
+  if (g.windowIndex) {
+    box(c, 230, 491, 820, 186, '#212632', 10);
+    const finish = finishOf(g);
+    swatch(c, 277, 508, 28, 16, finish);
+    text(c, COPY.folds.finish[finish].join('   /   '), 317, 516, 17, mint, 750, 'left');
+    [...COPY.folds.details, ...(alliesOn(g) ? [COPY.folds.extra] : [])].forEach((msg, i) => text(c, msg, 277, 545 + i * 22, i === 3 ? 15 : 16, i === 3 ? blue : ivory, 500, 'left', 730));
+  }
+  text(c, COPY.pause.resume, 640, g.windowIndex ? 652 : 544, 18);
   c.restore();
 }

@@ -8,6 +8,8 @@ import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
 import { loadBest, recordBest } from './summary.js';
+import { FOLD_CUES, foldCues, shieldCue } from './fold-sounds.js';
+import { foldArtState } from './fold-assets.js';
 
 const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
 const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
@@ -21,6 +23,7 @@ async function boot() {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
+    ...(params.get('allies') === '1' ? { allies: true } : {}), // QA: the proposed fold allies (off by default)
   };
   let speed = Math.max(1, Math.min(8, Number(params.get('speed')) || 1)); // QA: run the clock faster
   const game = new CoreGame(balance.v2, opts);
@@ -30,14 +33,24 @@ async function boot() {
   const bgReady = renderer.bg.load();
   const modelsReady = renderer.models.load();
   const layerReady = modelsReady.then(() => renderer.layer3d.init(renderer.models)); // false: code-drawn art stays
+  // Fold companions: nothing is fetched until the 3D layer is known to work AND the run has reached PAINT
+  // (the first window that can fold). The VIEWPORT change never waits for them: the WebP stands in until then.
+  let foldLoad = null;
+  const loadFoldModels = () => foldLoad ??= layerReady.then((ok) => {
+    if (!ok) return false;
+    const wanted = game.opts.allies ?? balance.v2.FOLD.ALLIES.ENABLED ? null : ['crane', 'stairs'];
+    return renderer.foldModels.load(renderer.foldModels.dir, wanted).then(() => renderer.layer3d.addProps(renderer.foldModels));
+  }).catch(() => false);
+  if (opts.startWindow >= 1) loadFoldModels();
   const audio = new AudioSystem();
+  audio.preloadFoldCues(FOLD_CUES);
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
   let paused = false;
   // Best score (GDD v2.0 §9). A run that had QA help at any point is shown but never recorded.
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
   let best = loadBest(storage);
   let newBest = false;
-  let assisted = opts.god || !!bot || opts.startWindow > 0;
+  let assisted = opts.god || !!bot || opts.startWindow > 0 || !!opts.allies;
   const held = new Set();
   let dashPressed = false;
   let selection = 1;
@@ -57,12 +70,13 @@ async function boot() {
   const restart = () => {
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
     newBest = false;
-    assisted = game.opts.god || !!bot || opts.startWindow > 0;
+    assisted = game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies;
     renderer.flashes = [];
     renderer.banners = [];
     renderer.rip = null;
     renderer.particles.clear();
     renderer.paperEffects.clear();
+    renderer.foldFx.clear(); // no farewell: a restart is not a fold running its course
   };
 
   const begin = () => {
@@ -115,7 +129,10 @@ async function boot() {
     dash: dashPressed,
   });
 
+  // What the old sounds fall back to when a fold cue cannot play.
+  const CUE_FALLBACK = { airWing: () => audio.playFold(2), bulwark: () => audio.playRollBeat(), prism: () => audio.playRollBeat() };
   const playSounds = (events) => {
+    for (const cue of foldCues(events)) audio.playFoldCue(cue, CUE_FALLBACK[cue]);
     for (const e of events) {
       switch (e.type) {
         case 'offer':
@@ -125,7 +142,7 @@ async function boot() {
           audio.playToast();
           break;
         case 'picked': audio.playFaceClose(true, 7); break;
-        case 'recover': audio.playPickup(3); break;
+        case 'recover': if (!shieldCue(e)) audio.playPickup(3); break;
         case 'start': audio.playStart(); break;
         case 'cut':
           audio.playCut();
@@ -141,7 +158,13 @@ async function boot() {
         case 'exitSpawn': audio.playToast(); break;
         case 'ripStart': audio.playTear(); break;
         case 'window': if (NARRATION_ON_ENTER[e.name]) audio.playNarration(NARRATION_ON_ENTER[e.name]); break;
-        case 'bossIn': audio.playVoiceWave(); break;
+        case 'bossIn': audio.playLand(); break;
+        case 'fold':
+          if (e.shape === 'poly') audio.playVoiceWave();
+          else audio.playFold(e.shape === 'square' ? 1 : 2);
+          break;
+        // Planes, wall and the hologram echo have their own cues (fold-sounds.js). The tear stays the window's.
+        case 'pulse': if (e.shape === 'poly' && !e.echo) audio.playRollBeat(); break;
         case 'telegraph': audio.playShot('vermilion'); break;
         case 'pillar': audio.playFold(3); break;
         case 'bossHit': audio.playHit(); audio.playPaperCue('eraser', 0.3); break;
@@ -177,6 +200,13 @@ async function boot() {
     modelsReady,
     layer3d: () => renderer.layer3d.state(), // the three.js layer: on or off, and frames drawn per kind
     layerReady,
+    get foldReady() { return foldLoad; }, // null until PAINT; then true once companion GLBs joined the 3D layer (false: WebP stands in)
+    foldModels: () => renderer.foldModels.keys(),
+    renderer, // QA only: tests reach the 3D layer through it to inject a failure
+    allies(on = true) { game.opts.allies = on; if (on) assisted = true; foldLoad = null; if (game.windowIndex >= 1) loadFoldModels(); return on; },
+    foldArt: () => foldArtState(), // which fold WebPs loaded
+    foldFx: () => renderer.foldFx.state(),
+    audio,
     log: [],
   };
 
@@ -196,11 +226,12 @@ async function boot() {
         acc -= DT;
       }
       if (game.events.length) {
+        if (game.events.some((e) => e.type === 'window' && e.index >= 1)) loadFoldModels();
         renderer.consume(game.events);
         playSounds(game.events);
         keepBest(game.events);
         const log = window.__dotgevoV2.log;
-        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack });
+        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack, ally: e.ally, echo: e.echo, reflect: e.reflect, by: e.by });
         if (log.length > 400) log.splice(0, log.length - 400);
         game.events.length = 0;
       }
