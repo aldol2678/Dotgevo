@@ -124,7 +124,67 @@ opening moved the start of every run, and the rest follows from that: no PAINT o
 The spread between the two is the size of the noise in this bot, so neither number says the game got
 harder or easier.
 
+## Fold Studio (Ark's asset pack, 2026-12-12)
+
+Assets live in `games/jeomjeom/assets/v2/fold/`: `art/` 14 WebP, `mesh/` 5 GLB + `index.json`, `sfx/` 8 MP3
+(771,096 bytes). Only files the code names are shipped (`v2-fold-allies.test.mjs` checks the folders against the
+code). Left out: `sentry.webp` / `sentry.glb` (no fixed turret yet), the pack's README, manifest, `Sheet.jpg`,
+`Listen.mp3` and the originals ZIP.
+
+| File | Part |
+|---|---|
+| `fold-assets.js` | Lazy WebP loader, tinted masks (`torn`, `splash`), the watercolor sheet turned into an alpha stain |
+| `fold-art.js` | Finish sheets cut into each facet and card, the 15 px chip with its own edge, 2D silhouettes, `drawFolds` |
+| `fold-fx.js` | Moments that outlive a frame: emerge from the cut, unfold crease, torn, splash, gold glint, hanji disc, prism band, the VIEWPORT rise |
+| `fold-sounds.js` | Which cue a batch of core events plays (pure, unit-tested) |
+| `layer3d.js` → `PROP_FIT`, `addProps`, `drawProp` | Companion GLBs in the same tile renderer, apart from the board entities |
+
+- **Finishes.** Gold flashes only on `foldBlock.reflect` (a shot that really went back). Watercolor is multiplied on
+  facets; its slow field is the stain masked to the real radius (alpha from darkness, so it also shows on the dark
+  VIEWPORT page). Hanji shows a disc only when shield was gained. Hologram draws the second pulse as a prism band.
+- **Masks.** `torn`: the player's shield breaking, the wall's last guard, a blocked shot (small), and the edge of an
+  unfolded sheet. `splash`: a kill by a fold, 0.3 s. `tape`: card decoration only.
+- **VIEWPORT rise.** The carried fold (`fold.carried`) stands up over 1.35 s: paper stairs fold out, the flat
+  silhouette cross-fades into the GLB while it un-presses and turns. Butterfly and dragon are tinted mint and
+  vermilion to match their 2D art; the butterfly stays front-on, leaned to the camera. Planes and the wall keep their
+  code-drawn folds. GLBs are static: bob, turn, press and the butterfly's width "flap" are code.
+- **Loading.** No companion GLB is fetched until the 3D layer is known to work and the run has reached PAINT
+  (the first window that can fold), so the title, TXT and a browser without WebGL download none. The VIEWPORT
+  change never waits for them. With the allies off only `crane` and `stairs` are fetched.
+- **A failed stamp.** If drawing a companion throws, `drawProp` restores the 2D canvas state in `finally`, takes
+  every companion out of the scene (`_dropProps`) and keeps them 2D for the session; the boss and gizmo go on in 3D.
+- **Fallbacks.** No WebGL, a lost context or a GLB still loading: the same-named WebP. No WebP: a plain folded
+  diamond. `prefers-reduced-motion`: no rise, no growth or flip, marks simply fade.
+- **Sound.** `AudioSystem.playFoldCue` goes through `_playMp3`, so mute, pause and volume behave as for every other
+  clip. Cues: `air-wing` first triangle pulse, `bulwark` first square pulse, `block` once per batch, `reflect`
+  instead of `block`, `wash` when a watercolor fold appears, `hanji` only for shield really gained, `prism` the second
+  pulse, `unfold` on natural expiry (`unfolded` is not emitted by a restart or a new window). Unchanged: the crane's
+  `sfx-12-voice-wave`, the window tear, the boss landing. `plane-to-crane.wav` was reviewed for the window change
+  and left out: the tear and the narration line already play there.
+- The sponsor folder `sponsors/elevenlabs/` is untouched (19 MP3, 522,051 bytes). The eight new cues are game-ready
+  re-encodes and sit under `assets/`, not with the sponsor originals.
+
+### Extra allies — PROPOSAL, not final, OFF by default
+
+`FOLD.ALLIES.ENABLED` is `false`: the default run has the art (finishes, fold moments, the rise of the plane, wall
+or crane) and none of the support effects below, so the base route can be compared with them. `?allies=1` (or
+`__dotgevoV2.allies(true)`) turns them on for QA; such a run is never recorded as a best score.
+
+Numbers are in `balance.json` → `v2.FOLD.ALLIES`. The three shapes are unchanged; at most one extra ally joins a fold
+the player earned, in this order when several apply.
+
+| Ally | Joins when (proposal) | Does | Cap (proposal) |
+|---|---|---|---|
+| Dragon | VIEWPORT, all three shapes folded this run, loop of 3+ enemies | Hunts 4 foes, stops 6 shots, wounds the Eraser by 1 | Once a run; never when the Eraser has 1 HP (no last hit), uses the boss's own hit cooldown |
+| Butterfly | Ink ≤ 50 | +4 ink, +5 shield at the first pulse | One gift a fold, 2 butterflies a window |
+| Fox | From the 3rd fold of a run, loop of 2+ enemies | Hunts 2 foes, carries 2 ink each back to the player | 8 ink a window |
+
+No ally closes a loop, folds, feeds the loop-heal counter or the combo. Stairs are used only for the VIEWPORT rise.
+The sentry (fixed support) is a candidate and is not in the build.
+
 ## Tests
+
+- `v2-fold-allies.test.mjs`: allies off by default, ally unlocks, caps, bounded healing, no last hit on the boss, restart reset, cue rules, shipped files, and the boss frame right after a failed companion stamp.
 
 - `games/jeomjeom/tests/v2-lasso.test.mjs`, `v2-core.test.mjs`, `v2-sprites.test.mjs` (run with the other unit tests).
 - `v2-copy.test.mjs`: the wording rules (English, one verb, guide length, only real keys, no text written outside `copy.js`).
@@ -133,4 +193,8 @@ harder or easier.
 - `tests/v2_smoke.py`: first key, a square drawn with real keys, sprites, bot through all three windows at 4×,
   a lost run's result screen with its best score and restart on R; listed assets load and the 3D layer draws (models fit the tile);
   the run plays with every asset missing, and with no WebGL (one warning, no console error).
+  Fold Studio: cues with a play spy (wall, reflect not block, unfold, nothing when muted or restarted), pause,
+  the dragon standing up in VIEWPORT, the same without WebGL, and with reduced motion; the default run without
+  allies; no GLB request without WebGL or before PAINT, and a held download not blocking VIEWPORT; a companion
+  stamp made to throw (boss keeps drawing, canvas state stack does not grow).
   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.

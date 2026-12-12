@@ -34,13 +34,14 @@ export class ModelSet {
   keys() { return [...this.models.keys()].sort(); }
   statusOf(key) { return this.status.get(key) || 'missing'; }
 
-  async load(dir = MODEL_DIR) {
+  /** `only`: load just these listed keys (the rest stay unloaded and are never fetched). */
+  async load(dir = MODEL_DIR, only = null) {
     let list = [];
     try {
       const res = await fetch(`${dir}index.json`);
       if (res.ok) list = (await res.json()).models || [];
     } catch { /* no list: every kind keeps its code-drawn sprite */ }
-    list = list.filter(k => /^[a-z0-9_]+$/.test(k));
+    list = list.filter(k => /^[a-z0-9_]+$/.test(k) && (!only || only.includes(k)) && !this.models.has(k));
     if (!list.length) return this.keys();
     // Lazy: three.js + loaders only load when at least one model is listed.
     const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
