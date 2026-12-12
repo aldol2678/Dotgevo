@@ -14,6 +14,7 @@ import { BgSet } from './bg.js';
 import { ModelSet } from './models.js';
 import { ModelLayer } from './layer3d.js';
 import { drawFoldedPaper, drawPaperTrace } from './paper-imprint.js';
+import { ToolEffects, brushPose, brushCue, wetDrop, eraseBand } from './tool-effects.js';
 import { surround, cover, imprintSlot as PAPER_IN_VIEWPORT } from './studio.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
@@ -55,6 +56,7 @@ export class Renderer {
     this.rip = null;
     this.tiltT = 0;
     this.clock = 0;
+    this.tools = new ToolEffects();
     this.ripSnap = document.createElement('canvas');
     this.ripSnap.width = canvas.width;
     this.ripSnap.height = canvas.height;
@@ -64,6 +66,7 @@ export class Renderer {
   consume(events) {
     const P = (x, y, h = 0) => this.cam.project(x, y, h);
     for (const e of events) {
+      this.tools.consume(e);
       switch (e.type) {
         case 'cut': {
           this.flashes.push({ loop: e.loop, t: 0, n: e.n });
@@ -200,6 +203,7 @@ export class Renderer {
     ctx.rect(a.x, a.y, a.w, a.h);
     ctx.clip();
     this._page(ctx);
+    if (g.windowName === 'paint') this.tools.paint(ctx, g, this.reducedMotion);
     this._pillars(ctx, 'under');
     this._hazards(ctx);
     this._flashes(ctx);
@@ -419,11 +423,17 @@ export class Renderer {
 
   _hazards(ctx) {
     const g = this.g;
-    // boss telegraph: the band it is about to rub, filling up
+    const rub = this.tools.rub;
+    if (rub && g.windowName === 'viewport' && !g.hazards.some(h => h.type === 'band')) {
+      const age = Math.max(0, g.time - rub.t - g.WT.RUB_ACTIVE_S);
+      if (age < 1.25) eraseBand(ctx, this.cam, g, rub, 'residue', age / 1.25, this.reducedMotion);
+      else this.tools.rub = null;
+    }
+    // The outline marks the entire hazardous strip even while the fill is moving.
     const b = g.boss;
     if (b && b.tele) {
       const k = b.tele.t / g.WT.TELEGRAPH_S;
-      if (b.tele.type === 'rub') this._band(ctx, b.tele.x1, b.tele.y1, b.tele.x2, b.tele.y2, g.WT.RUB_W, `rgba(228,69,31,${0.12 + 0.2 * k})`, k);
+      if (b.tele.type === 'rub') eraseBand(ctx, this.cam, g, b.tele, 'warning', k, this.reducedMotion);
       else {
         const s = this.cam.project(b.x, b.y);
         ctx.strokeStyle = `rgba(228,69,31,${0.3 + 0.6 * k})`;
@@ -433,25 +443,15 @@ export class Renderer {
       }
     }
     for (const h of g.hazards) {
-      if (h.type === 'band') this._band(ctx, h.x1, h.y1, h.x2, h.y2, h.w, 'rgba(244,239,228,0.85)', 1);
+      if (h.type === 'band') eraseBand(ctx, this.cam, g, h, 'active', h.t / h.life, this.reducedMotion);
     }
   }
 
-  _band(ctx, x1, y1, x2, y2, w, fill, k) {
-    const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1;
-    const nx = -dy / l * w / 2, ny = dx / l * w / 2;
-    const ex = x1 + dx * k, ey = y1 + dy * k;
-    this._poly(this.ctx, [{ x: x1 + nx, y: y1 + ny }, { x: ex + nx, y: ey + ny }, { x: ex - nx, y: ey - ny }, { x: x1 - nx, y: y1 - ny }]);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    this._poly(this.ctx, [{ x: x1 + nx, y: y1 + ny }, { x: x2 + nx, y: y2 + ny }, { x: x2 - nx, y: y2 - ny }, { x: x1 - nx, y: y1 - ny }]);
-    ctx.closePath();
-    ctx.strokeStyle = 'rgba(228,69,31,0.7)';
-    ctx.setLineDash([8, 6]);
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.setLineDash([]);
+  _press(e) {
+    if (this.reducedMotion || e.stun > 0) return 0;
+    if (e.tele) return 0.22 * (e.tele.t / this.g.WT.TELEGRAPH_S) ** 2;
+    const band = this.g.hazards.find(h => h.type === 'band');
+    return band ? 0.22 * (1 - band.t / band.life) : 0;
   }
 
   _pillars(ctx, layer) {
@@ -507,6 +507,16 @@ export class Renderer {
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.scale(s.s, s.s);
+      if (e.kind === 'brush') {
+        const pose = brushPose(e, g, this.reducedMotion);
+        ctx.rotate(pose.angle);
+        brushCue(ctx, e, g, pose);
+      }
+      if (KINDS[e.kind].boss) {
+        const compression = this._press(e);
+        ctx.translate(0, compression * e.r * 0.55);
+        ctx.scale(1, 1 - compression);
+      }
       const key = spriteKey(e, this.sprites.has);
       if (key) this._pixelSprite(ctx, e, this.sprites.get(key));
       else fn(ctx, e, this.clock, g);
@@ -534,6 +544,7 @@ export class Renderer {
       // It turns a little toward the side the player is on; the hit circle does not turn with it.
       const dx = g.player.x - e.x, d = Math.hypot(dx, g.player.y - e.y) || 1;
       pose.yaw = -0.32 * dx / d;
+      pose.press = this._press(e);
       pose.wobble = e.stun > 0 ? Math.sin(t * 40) * 3 : 0;
       pose.flash = e.hitCd > 0 && Math.floor(t * 20) % 2 === 1;
     } else {
@@ -560,7 +571,6 @@ export class Renderer {
     const K = KINDS[e.kind], t = this.clock;
     if (K.ui) uiPulse(ctx, e, t);
     if (K.exit) ctx.scale(e.r / K.r, e.r / K.r); // an exit left alone grows
-    if (e.kind === 'brush') ctx.rotate(Math.sin(t * 2 + e.id) * 0.4);
     if (K.boss && e.stun > 0) ctx.translate(Math.sin(t * 40) * 3, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, -img.width / 2, -img.height / 2);
@@ -1108,8 +1118,7 @@ export const SPRITES = {
     ctx.fillRect(-4, -3, 3, 3);
     ctx.fillRect(2, -3, 3, 3);
   },
-  brush(ctx, e, t) {
-    ctx.rotate(Math.sin(t * 2 + e.id) * 0.4);
+  brush(ctx, e) {
     ctx.fillStyle = PALETTE.ochre;
     ctx.fillRect(-4, -4, 8, 30);
     ctx.fillStyle = '#9b9b9b';
@@ -1119,10 +1128,7 @@ export const SPRITES = {
     ctx.moveTo(-8, -10); ctx.quadraticCurveTo(0, -34, 8, -10); ctx.closePath();
     ctx.fill();
   },
-  paint(ctx, e) {
-    ctx.fillStyle = PALETTE[e.color] || PALETTE.vermilion;
-    ctx.beginPath(); ctx.arc(0, 0, e.r + 1, 0, Math.PI * 2); ctx.fill();
-  },
+  paint: wetDrop,
   tool_eraser(ctx, e, t) {
     uiPulse(ctx, e, t);
     card(ctx, 44, 44);

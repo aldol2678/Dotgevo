@@ -164,11 +164,12 @@ export class ModelLayer {
       const [x, y, z] = boardToWorld(this.cam, e.x + (pose.wobble || 0), e.y, (e.z || 0) + it.fit.lift);
       for (const other of this.items.values()) other.root.visible = other === it;
       it.root.position.set(x, y, z);
-      it.root.scale.setScalar(s);
+      const height = s * (1 - (pose.press || 0));
+      it.root.scale.set(s, height, s);
       it.root.rotation.y = it.fit.turn + (pose.yaw || 0);
       for (const m of it.mats) m.emissive.setScalar(pose.flash ? 0.55 : 0);
       // Render only the tile round the model's middle (half its height above where it stands).
-      const mid = this.cam.project(e.x, e.y, (e.z || 0) + it.fit.lift + it.tall * s / 2);
+      const mid = this.cam.project(e.x, e.y, (e.z || 0) + it.fit.lift + it.tall * height / 2);
       const { at, view } = tileAround(mid.x, mid.y, this.shift);
       this.camera.setViewOffset(this.W, this.H, view.x, view.y, view.w, view.h); // also updates the projection
       this.gl.render(this.scene, this.camera);
