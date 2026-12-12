@@ -1,0 +1,144 @@
+import { COPY } from './copy.js';
+const B = COPY.build;
+const ivory = '#fbf7ec',
+  dark = '#191d29',
+  mint = '#73ebc0',
+  blue = '#87baff';
+const cardX = (i) => 116 + 354 * i,
+  cardY = 211,
+  w = 338,
+  h = 304;
+export function cardAt(x, y) {
+  if (y < cardY || y > cardY + h) return -1;
+  return [0, 1, 2].findIndex((i) => x >= cardX(i) && x <= cardX(i) + w);
+}
+
+function box(c, x, y, w, h, color, r = 0) {
+  c.fillStyle = color;
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.fill();
+}
+function text(c, msg, x, y, size, color = ivory, weight = 700, align = 'center', limit = 1100) {
+  c.font = weight + ' ' + size + 'px system-ui,sans-serif';
+  c.fillStyle = color;
+  c.textAlign = align;
+  c.textBaseline = 'middle';
+  c.fillText(msg, x, y, limit);
+}
+
+export function vitals(c, g) {
+  c.save();
+  const p = g.player,
+    v = g.T.VITALS;
+  const hp = p.ink <= 30 ? '#ff8464' : mint;
+  const rows = [
+    [B.health, p.ink, g.T.INK_MAX, hp],
+    [B.shield, p.shield, p.shieldCap, blue],
+  ];
+  rows.forEach(([name, value, max, color], i) => {
+    const y = 691 + i * 18;
+    text(c, name, 16, y, 12, color, 800, 'left');
+    box(c, 76, y - 4, 100, 8, '#414753', 3);
+    if (value) box(c, 76, y - 4, (100 * value) / max, 8, color, 3);
+    text(c, value + '/' + max, 184, y, 13, ivory, 700, 'left');
+  });
+  text(c, '+', 272, 691, 15, mint);
+  for (let i = 0; i < v.HEAL_EVERY; i++) box(c, 255 + i * 12, 705, 9, 7, i < g.refill ? mint : '#494e59', 2);
+  c.restore();
+}
+
+export function loadout(c, g) {
+  c.save();
+  g.picks.forEach(({ id }, i) => {
+    const x = 548 + i * 115;
+    box(c, x, 37, 110, 23, '#181b24', 3);
+    text(c, B.cards[id][0], x + 55, 49, 12, id === 'restore' && !g.reserve ? '#a4aaba' : mint, 700, 'center', 104);
+  });
+  c.restore();
+}
+
+const icons = {
+  margin: 'M0 -44L38 -28V0Q33 28 0 44Q-33 28 -38 0V-28Z M-16 -3L-4 11L18 -14',
+  fortress: 'M-39 36V-34H-21V-15H-8V-34H8V-15H21V-34H39V36Z M-10 35V10A10 10 0 0 1 10 10V35',
+  precision: 'M-40 0A40 40 0 1 0 40 0A40 40 0 1 0 -40 0 M0 -48V-17M0 48V17M-48 0H-17M48 0H17M-3 0H3',
+  velocity: 'M-40 -32L-8 0L-40 32M-14 -32L18 0L-14 32M12 -32L44 0L12 32',
+  long_memory: 'M-1 0C-63 -85 -63 85 -1 0C61 -85 61 85 -1 0Z',
+  double_stroke: 'M-38 34L-9 -34H12L-17 34ZM2 34L31 -34H52L23 34Z',
+  magnetism: 'M-37 -34V4A37 37 0 0 0 37 4V-34H14V4A14 14 0 0 1 -14 4V-34Z M-37 -13H-14M14 -13H37',
+  purification: 'M0 -46Q3 -4 38 0Q3 5 0 46Q-5 6 -38 0Q-5 -5 0 -46ZM34 -38V-22M26 -30H42',
+  reverberation: 'M-29 -35Q-59 0 -29 35M-14 -21Q-32 0 -14 21M29 -35Q59 0 29 35M14 -21Q32 0 14 21M0 -6V6',
+  paper_wings: 'M-50 -12L47 -40L16 41L-3 13L47 -40L-21 2L-17 29L-3 13',
+  architect: 'M0 -42L38 -21V22L0 43L-38 22V-21ZM-38 -21L0 0L38 -21M0 0V43',
+  restore: 'M-12 -40H12V-12H40V12H12V40H-12V12H-40V-12H-12Z',
+};
+function card(c, id, i, active) {
+  const x = cardX(i),
+    y = cardY,
+    mid = x + w / 2;
+  const [name, tag, line1, line2] = B.cards[id];
+  const color = ['#98bcff', '#ff876a', '#7ee9bf'][i];
+  box(c, x, y + 6, w, h, '#0c0e16', 7);
+  box(c, x, y, w, h, active ? ivory : '#343947', 7);
+  box(c, x + 6, y + 6, w - 12, 143, active ? color : '#262b37', 4);
+  c.save();
+  c.translate(mid, y + 79);
+  for (let a = -140; a <= 140; a += 20) for (let b = -50; b <= 50; b += 20) box(c, a, b, 2, 2, '#10142f30');
+  c.lineWidth = 5;
+  c.lineJoin = c.lineCap = 'round';
+  c.strokeStyle = active ? dark : color;
+  c.stroke(new Path2D(icons[id]));
+  c.restore();
+  text(c, '0' + (i + 1), x + 28, y + 26, 14, active ? dark : color, 800);
+  if (active) {
+    for (const ax of [x, x + w])
+      for (const ay of [y, y + h]) {
+        box(c, ax - 6, ay - 6, 12, 12, '#3159fc');
+        box(c, ax - 4, ay - 4, 8, 8, ivory);
+      }
+  }
+  text(c, tag.toUpperCase(), mid, y + 171, 13, active ? '#224cd1' : color, 850);
+  text(c, name, mid, y + 203, 28, active ? dark : ivory, 850);
+  text(c, line1, mid, y + 247, 17, active ? dark : ivory, 550);
+  text(c, line2, mid, y + 270, 17, active ? dark : ivory, 550);
+}
+
+export function drawOffer(c, g, index) {
+  c.save();
+  box(c, 0, 0, g.W, 680, '#0b0f19ec');
+  text(c, B.layer(g.windowIndex + 1) + '   /   ' + g.window.key, 640, 76, 16, mint);
+  text(c, B.title, 640, 121, 43, ivory, 900);
+  text(c, B.note, 640, 166, 17, '#c7cedd', 500);
+  g.offer.forEach((id, i) => card(c, id, i, i === index));
+  text(c, B.controls, 640, 570, 19, ivory);
+  const v = g.T.VITALS;
+  const hint = g.windowIndex ? B.crossing(v.WINDOW_HEAL, v.WINDOW_SHIELD) : B.recovery(v.HEAL_EVERY, v.HEAL);
+  text(c, hint, 640, 618, 16, mint, 650);
+  c.restore();
+}
+
+export function drawPause(c, g) {
+  c.save();
+  box(c, 0, 0, g.W, g.H, '#0b0f19bf');
+  box(c, 230, 130, 820, 460, '#212632', 10);
+  text(c, COPY.pause.head, 640, 190, 37, ivory, 900);
+  const v = g.T.VITALS;
+  text(
+    c,
+    B.recovery(v.HEAL_EVERY, v.HEAL + (g.has('purification') ? g.T.AUGMENT.HEAL_BONUS : 0)),
+    640,
+    242,
+    18,
+    mint,
+  );
+  text(c, B.crossing(v.WINDOW_HEAL, v.WINDOW_SHIELD), 640, 274, 16, blue);
+  if (!g.picks.length) text(c, B.empty, 640, 392, 18, '#adb5c7');
+  g.picks.forEach(({ id }, i) => {
+    const [name, , a, b] = B.cards[id];
+    const y = 342 + i * 60;
+    text(c, name, 277, y, 18, blue, 800, 'left');
+    text(c, id === 'restore' && !g.reserve ? B.spent : a + ' ' + b, 463, y, 17, ivory, 500, 'left', 540);
+  });
+  text(c, COPY.pause.resume, 640, 544, 18);
+  c.restore();
+}

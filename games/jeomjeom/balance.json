@@ -587,7 +587,17 @@
     },
     "PLAYER_R": 7,
     "PLAYER_SPEED": 300,
-    "INK_MAX": 3,
+    "INK_MAX": 100,
+    "VITALS": {
+      "SHIELD_START": 15, "SHIELD_CAP": 40,
+      "SHOT": 15, "BODY": 20, "HEAVY": 25,
+      "HEAL_EVERY": 3, "HEAL": 6, "WINDOW_HEAL": 10, "WINDOW_SHIELD": 10
+    },
+    "AUGMENT": {
+      "FIRST_DELAY": 1.4, "MARGIN": 15, "MOVE": 1.1, "LIFE": 5, "SNAP": 52,
+      "RADIUS": 45, "THRESHOLD": 3, "HEAL_BONUS": 6, "FREEZE": 0.65, "FREEZE_CD": 3,
+      "FORTRESS": 25, "RESTORE": 30, "RESTORE_AT": 50, "DASH_CD": 0.5, "EXTRUDE_CD": 4
+    },
     "INVULN_S": 1.2,
     "DASH_SPEED": 900,
     "DASH_S": 0.16,
@@ -621,7 +631,7 @@
     "ENTITY_CAP": 90,
     "EXIT_NUDGE_S": 15,
     "EXIT_DRIFT": 45,
-    "RIP_S": 0.9,
+    "RIP_S": 1.65,
     "RIP_INVULN_S": 1.0,
     "RESULT_DELAY_WIN_S": 2.0,
     "RESULT_DELAY_FAIL_S": 0.6,

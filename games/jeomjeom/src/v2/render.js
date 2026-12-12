@@ -14,19 +14,20 @@ import { BgSet } from './bg.js';
 import { ModelSet } from './models.js';
 import { ModelLayer } from './layer3d.js';
 import { drawFoldedPaper, drawPaperTrace } from './paper-imprint.js';
+import { drawOffer, drawPause, loadout, vitals } from './build-ui.js';
+import { transitionArt } from './transition.js';
+import { CutEffects } from './cut-effects.js';
+import { ToolEffects, brushPose, brushCue, wetDrop, eraseBand } from './tool-effects.js';
+import { surround, cover, imprintSlot as PAPER_IN_VIEWPORT } from './studio.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-const FRAME = { x: 24, y: 18, w: 1232, h: 686 };
-const TITLE_H = 30;
-const MENU_H = 24;
-const PAPER_IN_VIEWPORT = { x: FRAME.x + 285, y: FRAME.y + TITLE_H + MENU_H / 2 };
 const smooth = (n) => n * n * (3 - 2 * n);
 
 const THEME = {
-  txt: { page: '#FBF8F1', chrome: '#E9E3D5', title: '#141414', accent: PALETTE.cobalt },
-  paint: { page: '#F7F4EE', chrome: '#E4DCC8', title: '#141414', accent: PALETTE.vermilion },
-  viewport: { page: '#2B2B2E', chrome: '#3A3A3F', title: '#ECE7DC', accent: PALETTE.ochre },
+  txt: { page: '#FBF8F1', accent: PALETTE.cobalt },
+  paint: { page: '#F7F4EE', accent: PALETTE.vermilion },
+  viewport: { page: '#2B2B2E', accent: PALETTE.ochre },
 };
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -58,6 +59,8 @@ export class Renderer {
     this.rip = null;
     this.tiltT = 0;
     this.clock = 0;
+    this.tools = new ToolEffects();
+    this.cuts = new CutEffects(reducedMotion);
     this.ripSnap = document.createElement('canvas');
     this.ripSnap.width = canvas.width;
     this.ripSnap.height = canvas.height;
@@ -66,14 +69,30 @@ export class Renderer {
   // ------------------------------------------------------------ events → visual fx
   consume(events) {
     const P = (x, y, h = 0) => this.cam.project(x, y, h);
+    let cutBanner;
     for (const e of events) {
+      this.tools.consume(e);
       switch (e.type) {
         case 'cut': {
           this.flashes.push({ loop: e.loop, t: 0, n: e.n });
           const c = P(e.x, e.y);
           const label = COPY.banner.cut(e.n);
-          this.banners.push({ text: e.closeCall ? `${label}  ${COPY.banner.closeCall}` : label, x: c.x, y: c.y, t: 0, big: e.n >= 3 || e.closeCall });
-          if (e.combo > 1) this.particles.floatText(c.x, c.y + 30, COPY.banner.combo(e.combo), 'cobalt', 0.9);
+          // Leave the cut itself visible. Near the top, use the space below it.
+          const a = this.g.arena;
+          let top = c.y, bottom = c.y;
+          for (const point of e.loop) {
+            const y = P(point.x, point.y).y;
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
+          const below = top < a.y + 62 && bottom < a.y + a.h - 62;
+          cutBanner = {
+            text: e.closeCall ? `${label}  ${COPY.banner.closeCall}` : label,
+            x: c.x, y: below ? bottom + 34 : top - 34, t: 0, direction: below ? 1 : -1,
+            accent: THEME[this.g.windowName].accent, at: e.t,
+          };
+          if (e.combo > 1) cutBanner.text += `  ·  ${COPY.banner.combo(e.combo)}`;
+          this.banners.push(cutBanner);
           break;
         }
         case 'emptyLoop': {
@@ -85,17 +104,21 @@ export class Renderer {
           break;
         }
         case 'scrap': {
+          if (e.kind === 'textline') this.lastWord = e.text;
+          if (this.cuts.add(e, this.g.windowName, this.clock)) break;
           const c = P(e.x, e.y);
-          const col = e.kind === 'paint' || e.kind === 'pixel' ? ['vermilion', 'cobalt', 'ochre'][(e.x | 0) % 3] : 'ink';
-          this.particles.burst(c.x, c.y, e.by === 'lasso' ? 12 : 7, col, 200, 'scrap', 0.55);
+          this.particles.burst(c.x, c.y, e.by === 'lasso' ? 12 : 7, e.color || 'ink', 200, 'scrap', 0.55);
           break;
         }
         case 'blast': {
           const c = P(e.x, e.y);
-          this.particles.ring(c.x, c.y, e.r * this.cam.project(e.x, e.y).s, 'vermilion', 0.5);
-          this.particles.burst(c.x, c.y, 30, 'vermilion', 340, 'dot', 0.6);
-          this.paperEffects.add('impact', c.x, c.y, 140);
-          this.banners.push({ text: COPY.banner.blast, x: c.x, y: c.y - 46, t: 0, big: true });
+          this.particles.ring(c.x, c.y, e.r * c.s, 'vermilion', 0.5);
+          if (!this.cuts.add(e, this.g.windowName, this.clock)) {
+            this.particles.burst(c.x, c.y, 30, 'vermilion', 340, 'dot', 0.6);
+            this.paperEffects.add('impact', c.x, c.y, 140);
+          }
+          if (cutBanner?.at === e.t) cutBanner.text += `  ·  ${COPY.banner.blast}`;
+          else this.banners.push({ text: COPY.banner.blast, x: c.x, y: c.y - 46, t: 0, big: true });
           break;
         }
         case 'graze': {
@@ -104,8 +127,21 @@ export class Renderer {
           this.particles.floatText(c.x, c.y - 10, COPY.guide.graze, 'ochre', 0.5);
           break;
         }
+        case 'recover': {
+          const c = P(e.x,e.y);
+          const message = [e.heal && COPY.build.heal(e.heal), e.shield && COPY.build.guard(e.shield)].filter(Boolean);
+          this.particles.floatText(c.x, c.y - 42, message.join('  '), '#158765', 1.25);
+          this.particles.ring(c.x,c.y,38,'#29c893',0.5);
+          break;
+        }
         case 'hit': {
           const c = P(e.x, e.y);
+          if (e.blocked) {
+            this.particles.ring(c.x, c.y, 48, '#3889ee', 0.42);
+            this.particles.floatText(c.x, c.y - 19, COPY.build.block(e.blocked), '#3889ee', 0.85);
+            if (!e.lost) break;
+          }
+          if (e.lost) this.particles.floatText(c.x, c.y + 18, `-${e.lost}`, 'vermilion', 0.9);
           this.particles.burst(c.x, c.y, 16, 'vermilion', 220, 'dot', 0.5);
           this.paperEffects.add('paperHit', c.x, c.y, 82);
           this.hitFlash = 0.18;
@@ -132,10 +168,15 @@ export class Renderer {
           break;
         }
         case 'ripStart':
-          this.rip = { t: 0, x: e.x, to: e.to };
+          this.rip = { x: e.x, y: e.y, to: e.to, word: this.lastWord };
           this.ripSnap.getContext('2d').drawImage(this.canvas, 0, 0);
           break;
         case 'window':
+          this.lastWord = null;
+          this.cuts.clear();
+          this.banners = [];
+          this.particles.clear();
+          this.dashGhost = null;
           this.tiltT = 0;
           this.guideTarget = null;
           this.flashes = [];
@@ -166,27 +207,29 @@ export class Renderer {
     this.paperEffects.advance(dt);
     const w = g.window;
     if (w.view === 'viewport') this.tiltT = Math.min(1, this.tiltT + dt / 1.2);
-    const ease = this.tiltT * this.tiltT * (3 - 2 * this.tiltT);
+    const ease = this.reducedMotion ? 1 : this.tiltT * this.tiltT * (3 - 2 * this.tiltT);
     this.cam.setTilt(w.view === 'viewport' ? ease : 0);
     if (w.view === 'viewport') this.layer3d.frame(this.cam);
     for (const f of this.flashes) f.t += dt;
     this.flashes = this.flashes.filter(f => f.t < 0.6);
     for (const b of this.banners) b.t += dt;
     this.banners = this.banners.filter(b => b.t < 1.0);
+    if (this.dashGhost && (this.dashGhost.t += dt) > 0.26) this.dashGhost = null;
     if (this.hitFlash) this.hitFlash = Math.max(0, this.hitFlash - dt);
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#D9D1BF';
+    if (g.mode === 'ready') {
+      surround(ctx, g, true, this.cam);
+      cover(ctx, this.reducedMotion ? 0 : this.clock, view.best, (x, y) => this._titleDemo(ctx, x, y));
+      ctx.restore();
+      return;
+    }
+    ctx.fillStyle = '#191c24';
     ctx.fillRect(0, 0, g.W, g.H);
-    ctx.save();
-    ctx.globalAlpha = 0.5;
-    paperBitmap(ctx, 'paper-creased.webp', 0, 0, g.W, g.H);
-    ctx.restore();
-    this._desk(ctx);
-
     if (g.mode === 'rip' && this.rip) {
-      this._drawRip(ctx, dt);
+      this._drawRip(ctx);
+      if (view.paused) drawPause(ctx, g);
       ctx.restore();
       return;
     }
@@ -194,16 +237,20 @@ export class Renderer {
     const shake = this.reducedMotion ? 0 : g.shake;
     if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
-    this._chrome(ctx);
+    surround(ctx, g, false, this.cam);
+    loadout(ctx, g);
     ctx.save();
     const a = g.arena;
     ctx.beginPath();
     ctx.rect(a.x, a.y, a.w, a.h);
     ctx.clip();
     this._page(ctx);
+    if (g.windowName === 'paint') this.tools.paint(ctx, g, this.reducedMotion);
     this._pillars(ctx, 'under');
-    this._hazards(ctx);
     this._flashes(ctx);
+    // Hazards, live targets and the player's line stay above the debris.
+    this.cuts.draw(ctx, this.cam, this.clock);
+    this._hazards(ctx);
     this._entities(ctx);
     this._guides(ctx);
     this._trail(ctx);
@@ -220,65 +267,10 @@ export class Renderer {
     }
     ctx.restore();
 
-    if (g.mode === 'ready') this._title(ctx, view);
+
     if (g.mode === 'result') this._result(ctx, view);
-    if (view.paused) this._paused(ctx);
-  }
-
-  _desk(ctx) {
-    // a few ghost windows behind: the programs you will tear into
-    ctx.fillStyle = 'rgba(20,20,20,0.05)';
-    for (let i = 0; i < 3; i++) ctx.fillRect(60 + i * 30, 40 + i * 24, 1180 - i * 60, 650 - i * 40);
-  }
-
-  _chrome(ctx) {
-    const g = this.g, th = THEME[g.windowName], w = g.window;
-    ctx.fillStyle = 'rgba(20,20,20,0.22)';
-    ctx.fillRect(FRAME.x + 5, FRAME.y + 7, FRAME.w, FRAME.h);
-    ctx.fillStyle = th.chrome;
-    ctx.fillRect(FRAME.x, FRAME.y, FRAME.w, FRAME.h);
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(FRAME.x, FRAME.y, FRAME.w, FRAME.h);
-    // title bar
-    ctx.fillStyle = g.windowName === 'viewport' ? '#1F1F22' : PALETTE.ink;
-    ctx.fillRect(FRAME.x, FRAME.y, FRAME.w, TITLE_H);
-    ctx.fillStyle = PALETTE.paper;
-    ctx.font = `700 14px ${SANS}`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText(w.title, FRAME.x + 14, FRAME.y + TITLE_H / 2 + 1);
-    ctx.textAlign = 'right';
-    ctx.font = MONO;
-    ctx.fillStyle = th.accent;
-    ctx.fillText(`${w.dimension}`, FRAME.x + FRAME.w - 96, FRAME.y + TITLE_H / 2 + 1);
-    // _ □ ×
-    for (let i = 0; i < 3; i++) {
-      const bx = FRAME.x + FRAME.w - 74 + i * 24;
-      ctx.strokeStyle = PALETTE.paper;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(bx, FRAME.y + 8, 16, 14);
-    }
-    // menu
-    ctx.textAlign = 'left';
-    ctx.font = `500 13px ${SANS}`;
-    ctx.fillStyle = th.title;
-    let mx = FRAME.x + 14;
-    for (const m of COPY.menus[g.windowName]) {
-      ctx.fillText(m, mx, FRAME.y + TITLE_H + MENU_H / 2 + 1);
-      mx += ctx.measureText(m).width + 22;
-    }
-    ctx.textAlign = 'right';
-    ctx.fillStyle = g.windowName === 'viewport' ? 'rgba(236,231,220,0.55)' : 'rgba(20,20,20,0.45)';
-    ctx.fillText(w.hint, FRAME.x + FRAME.w - 14, FRAME.y + TITLE_H + MENU_H / 2 + 1);
-    if (g.windowName === 'viewport' && g.paperImprint) {
-      const { x, y } = PAPER_IN_VIEWPORT;
-      drawFoldedPaper(ctx, g.paperImprint, x, y, 20, 0.8);
-      ctx.fillStyle = '#E6D6B9';
-      ctx.font = `600 11px ${SANS}`;
-      ctx.textAlign = 'left';
-      ctx.fillText(COPY.paper.layer, x + 16, y + 1);
-    }
+    if (g.mode === 'augment') drawOffer(ctx, g, view.selection ?? 1);
+    if (view.paused) drawPause(ctx, g);
   }
 
   _page(ctx) {
@@ -296,6 +288,10 @@ export class Renderer {
       ctx.fillStyle = 'rgba(20,20,20,0.25)';
       ctx.textAlign = 'right';
       const off = (g.time * 24) % 28;
+      ctx.fillStyle = 'rgba(42,93,176,0.055)';
+      ctx.fillRect(a.x + 44, Math.floor((g.player.y - a.y + off) / 28) * 28 + a.y - off, a.w - 96, 28);
+      ctx.fillRect(a.x + 44, a.y, 1, a.h);
+      ctx.fillStyle = 'rgba(20,20,20,0.42)';
       for (let i = 0; i < 24; i++) ctx.fillText(String(i + 1 + Math.floor(g.time * 24 / 28)), a.x + 36, a.y + 14 + i * 28 - off);
       ctx.textAlign = 'left';
       // scrollbar track
@@ -303,7 +299,7 @@ export class Renderer {
       ctx.fillRect(a.x + a.w - 52, a.y, 36, a.h);
     } else if (g.windowName === 'paint') {
       const s = 24;
-      ctx.fillStyle = 'rgba(20,20,20,0.035)';
+      ctx.fillStyle = 'rgba(20,20,20,0.018)';
       for (let y = 0; y < a.h / s; y++) for (let x = (y % 2); x < a.w / s; x += 2) ctx.fillRect(a.x + x * s, a.y + y * s, s, s);
     } else {
       this._grid(ctx);
@@ -348,14 +344,51 @@ export class Renderer {
       this._poly(ctx, f.loop);
       ctx.closePath();
       if (f.n > 0) {
-        ctx.fillStyle = vp ? `rgba(200,145,43,${0.55 * (1 - k)})` : `rgba(20,20,20,${0.5 * (1 - k)})`;
+        // Keep the real cut on the board and lift a copy of its outline.
+        ctx.save();
+        const paint = this.g.windowName === 'paint';
+        const color = vp ? '#77e5c6' : paint ? '#ff552f' : '#305bfa';
+        ctx.globalAlpha = (1 - k) * 0.38;
+        ctx.fillStyle = color;
         ctx.fill();
-        ctx.setLineDash([10, 6]);
-        ctx.lineDashOffset = -f.t * 60;
-        ctx.strokeStyle = `rgba(228,69,31,${1 - k})`;
+        ctx.globalAlpha = 1 - k;
         ctx.lineWidth = 3;
+        ctx.strokeStyle = '#fffdf6';
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.lineDashOffset = this.reducedMotion ? 0 : -f.t * 55;
+        ctx.strokeStyle = PALETTE.ink;
         ctx.stroke();
         ctx.setLineDash([]);
+        if (!this.reducedMotion) {
+          const lift = 1 - (1 - k) ** 3;
+          const h = vp ? lift * 66 : 0;
+          if (!vp) ctx.translate(6 * lift, -26 * lift);
+          this._poly(ctx, f.loop, h);
+          ctx.closePath();
+          ctx.strokeStyle = color;
+          ctx.stroke();
+          ctx.globalAlpha *= 0.22;
+          ctx.fill();
+          ctx.globalAlpha = 1 - k;
+          // Evenly sampled handles keep the silhouette legible on long loops.
+          for (let j = 0; j < f.loop.length; j += Math.ceil(f.loop.length / 8)) {
+            const q = f.loop[j], p = this.cam.project(q.x, q.y, h);
+            if (vp) {
+              const foot = this.cam.project(q.x, q.y);
+              ctx.beginPath();
+              ctx.moveTo(foot.x, foot.y);
+              ctx.lineTo(p.x, p.y);
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#fffdf6';
+            ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+            ctx.strokeRect(p.x - 3, p.y - 3, 6, 6);
+            ctx.fillStyle = color;
+          }
+        }
+        ctx.restore();
       } else {
         ctx.strokeStyle = `rgba(140,134,120,${0.8 * (1 - k)})`;
         ctx.lineWidth = 2;
@@ -375,7 +408,7 @@ export class Renderer {
       const a = this.cam.project(pts[i - 1].x, pts[i - 1].y), b = this.cam.project(pts[i].x, pts[i].y);
       const fade = 1 - pts[i].age / life;
       ctx.strokeStyle = vp ? `rgba(236,231,220,${0.25 + 0.75 * fade})` : `rgba(20,20,20,${0.25 + 0.75 * fade})`;
-      ctx.lineWidth = 4 * Math.max(0.6, a.s);
+      ctx.lineWidth = (1.6 + 3.4 * fade) * Math.max(0.6, a.s);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     const tip = pts[pts.length - 1];
@@ -389,7 +422,7 @@ export class Renderer {
     const start = g.trail.closableStart(g.player.x, g.player.y);
     if (start) {
       const s = this.cam.project(start.x, start.y);
-      const beat = 0.5 + 0.5 * Math.sin(this.clock * 5.5);
+      const beat = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(this.clock * 5.5);
       ctx.strokeStyle = `rgba(228,69,31,${0.5 + 0.5 * beat})`;
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(s.x, s.y, (8 + beat * 6) * s.s, 0, Math.PI * 2); ctx.stroke();
@@ -407,26 +440,56 @@ export class Renderer {
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath(); ctx.ellipse(sh.x, sh.y, 9 * sh.s, 4 * sh.s, 0, 0, Math.PI * 2); ctx.fill();
     }
-    if (blink) return;
+    if (this.dashGhost && !this.reducedMotion) {
+      const d = this.dashGhost, from = this.cam.project(d.x, d.y, vp ? 10 : 0);
+      ctx.save();
+      ctx.fillStyle = vp ? '#78ffe3' : '#305bfa';
+      for (let j = 1; j <= 5; j++) {
+        const u = j / 6;
+        ctx.globalAlpha = u * (1 - d.t / 0.26);
+        ctx.beginPath();
+        ctx.arc(from.x + (s.x - from.x) * u, from.y + (s.y - from.y) * u, 2 + u * 7, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (p.shield > 0) {
+      ctx.fillStyle = 'rgba(72,166,255,.15)';
+      ctx.strokeStyle = vp ? '#83dcff' : '#137bd2';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let j = 0; j < 6; j++) {
+        const a = Math.PI * (j / 3 - .5);
+        ctx.lineTo(s.x + Math.cos(a)*23*s.s, s.y + Math.sin(a)*23*s.s);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    if (blink && !this.reducedMotion && p.dashT <= 0) return;
     const r = p.r * s.s * (p.dashT > 0 ? 1.25 : 1);
     ctx.fillStyle = vp ? PALETTE.paper : PALETTE.ink;
     ctx.beginPath(); ctx.arc(s.x, s.y, r + 2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = PALETTE.vermilion;
     ctx.beginPath(); ctx.arc(s.x + p.dirX * 2, s.y + p.dirY * 2, r * 0.38, 0, Math.PI * 2); ctx.fill();
-    if (p.dashCd <= 0) {
-      ctx.strokeStyle = vp ? 'rgba(236,231,220,0.35)' : 'rgba(20,20,20,0.22)';
+    {
+      ctx.strokeStyle = vp ? '#74e4c6' : '#305bfa';
       ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(s.x, s.y, r + 7, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s.x, s.y, r + 7, -Math.PI / 2, Math.PI * (1.5 - 2 * p.dashCd / g.T.DASH_CD)); ctx.stroke();
     }
   }
 
   _hazards(ctx) {
     const g = this.g;
-    // boss telegraph: the band it is about to rub, filling up
+    const rub = this.tools.rub;
+    if (rub && g.windowName === 'viewport' && !g.hazards.some(h => h.type === 'band')) {
+      const age = Math.max(0, g.time - rub.t - g.WT.RUB_ACTIVE_S);
+      if (age < 1.25) eraseBand(ctx, this.cam, g, rub, 'residue', age / 1.25, this.reducedMotion);
+      else this.tools.rub = null;
+    }
+    // The outline marks the entire hazardous strip even while the fill is moving.
     const b = g.boss;
     if (b && b.tele) {
       const k = b.tele.t / g.WT.TELEGRAPH_S;
-      if (b.tele.type === 'rub') this._band(ctx, b.tele.x1, b.tele.y1, b.tele.x2, b.tele.y2, g.WT.RUB_W, `rgba(228,69,31,${0.12 + 0.2 * k})`, k);
+      if (b.tele.type === 'rub') eraseBand(ctx, this.cam, g, b.tele, 'warning', k, this.reducedMotion);
       else {
         const s = this.cam.project(b.x, b.y);
         ctx.strokeStyle = `rgba(228,69,31,${0.3 + 0.6 * k})`;
@@ -436,25 +499,15 @@ export class Renderer {
       }
     }
     for (const h of g.hazards) {
-      if (h.type === 'band') this._band(ctx, h.x1, h.y1, h.x2, h.y2, h.w, 'rgba(244,239,228,0.85)', 1);
+      if (h.type === 'band') eraseBand(ctx, this.cam, g, h, 'active', h.t / h.life, this.reducedMotion);
     }
   }
 
-  _band(ctx, x1, y1, x2, y2, w, fill, k) {
-    const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1;
-    const nx = -dy / l * w / 2, ny = dx / l * w / 2;
-    const ex = x1 + dx * k, ey = y1 + dy * k;
-    this._poly(this.ctx, [{ x: x1 + nx, y: y1 + ny }, { x: ex + nx, y: ey + ny }, { x: ex - nx, y: ey - ny }, { x: x1 - nx, y: y1 - ny }]);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    this._poly(this.ctx, [{ x: x1 + nx, y: y1 + ny }, { x: x2 + nx, y: y2 + ny }, { x: x2 - nx, y: y2 - ny }, { x: x1 - nx, y: y1 - ny }]);
-    ctx.closePath();
-    ctx.strokeStyle = 'rgba(228,69,31,0.7)';
-    ctx.setLineDash([8, 6]);
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.setLineDash([]);
+  _press(e) {
+    if (this.reducedMotion || e.stun > 0) return 0;
+    if (e.tele) return 0.22 * (e.tele.t / this.g.WT.TELEGRAPH_S) ** 2;
+    const band = this.g.hazards.find(h => h.type === 'band');
+    return band ? 0.22 * (1 - band.t / band.life) : 0;
   }
 
   _pillars(ctx, layer) {
@@ -510,6 +563,16 @@ export class Renderer {
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.scale(s.s, s.s);
+      if (e.kind === 'brush') {
+        const pose = brushPose(e, g, this.reducedMotion);
+        ctx.rotate(pose.angle);
+        brushCue(ctx, e, g, pose);
+      }
+      if (KINDS[e.kind].boss) {
+        const compression = this._press(e);
+        ctx.translate(0, compression * e.r * 0.55);
+        ctx.scale(1, 1 - compression);
+      }
       const key = spriteKey(e, this.sprites.has);
       if (key) this._pixelSprite(ctx, e, this.sprites.get(key));
       else fn(ctx, e, this.clock, g);
@@ -537,6 +600,7 @@ export class Renderer {
       // It turns a little toward the side the player is on; the hit circle does not turn with it.
       const dx = g.player.x - e.x, d = Math.hypot(dx, g.player.y - e.y) || 1;
       pose.yaw = -0.32 * dx / d;
+      pose.press = this._press(e);
       pose.wobble = e.stun > 0 ? Math.sin(t * 40) * 3 : 0;
       pose.flash = e.hitCd > 0 && Math.floor(t * 20) % 2 === 1;
     } else {
@@ -563,7 +627,6 @@ export class Renderer {
     const K = KINDS[e.kind], t = this.clock;
     if (K.ui) uiPulse(ctx, e, t);
     if (K.exit) ctx.scale(e.r / K.r, e.r / K.r); // an exit left alone grows
-    if (e.kind === 'brush') ctx.rotate(Math.sin(t * 2 + e.id) * 0.4);
     if (K.boss && e.stun > 0) ctx.translate(Math.sin(t * 40) * 3, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, -img.width / 2, -img.height / 2);
@@ -641,7 +704,7 @@ export class Renderer {
       const from = this.cam.project(p.x, p.y), to = this.cam.project(goal.x, goal.y);
       const dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
       if (d > (exit ? 220 : 120)) {
-        const beat = 0.5 + 0.5 * Math.sin(t * 6);
+        const beat = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 6);
         ctx.save();
         ctx.translate(from.x + dx / d * (40 + beat * 8), from.y + dy / d * (40 + beat * 8));
         ctx.rotate(Math.atan2(dy, dx));
@@ -659,13 +722,24 @@ export class Renderer {
     ctx.lineJoin = 'round';
     for (const b of this.banners) {
       const k = b.t / 1.0;
-      const pop = b.t < 0.08 ? 1 + (0.08 - b.t) * 5 : 1;
+      const pop = !this.reducedMotion && b.t < 0.08 ? 1 + (0.08 - b.t) * 5 : 1;
       ctx.globalAlpha = 1 - k * k;
-      ctx.font = `900 ${Math.round((b.big ? 30 : 22) * pop)}px ${SANS}`;
+      ctx.font = b.accent ? `800 19px ${SANS}` : `900 ${Math.round((b.big ? 30 : 22) * pop)}px ${SANS}`;
       // A word about something at the edge (an exit in a corner) stays whole inside the canvas.
       const half = ctx.measureText(b.text).width / 2 + 8;
       const x = Math.max(a.x + half, Math.min(a.x + a.w - half, b.x));
-      const y = Math.max(a.y + 26, Math.min(a.y + a.h - 20, b.y - k * 30));
+      const shift = this.reducedMotion ? 0 : b.accent ? b.direction * k * 14 : -k * 30;
+      const y = clamp(b.y + shift, a.y + 26, a.y + a.h - 20);
+      if (b.accent) {
+        ctx.fillStyle = '#191c24';
+        roundRect(ctx, x - half, y - 16, half * 2, 32, 4);
+        ctx.fill();
+        ctx.fillStyle = b.accent;
+        ctx.fillRect(x - half, y - 14, 3, 28);
+        ctx.fillStyle = PALETTE.paper;
+        ctx.fillText(b.text, x, y);
+        continue;
+      }
       ctx.lineWidth = 5;
       ctx.strokeStyle = PALETTE.paper;
       ctx.strokeText(b.text, x, y);
@@ -677,31 +751,22 @@ export class Renderer {
 
   _status(ctx) {
     const g = this.g, a = g.arena;
-    const y = a.y + a.h + 12;
-    const dark = g.windowName === 'viewport';
+    const y = a.y + a.h + 20;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.font = MONO;
-    ctx.fillStyle = dark ? PALETTE.paper : PALETTE.ink;
-    // ink pips
-    ctx.fillText(COPY.hud.ink, a.x, y);
-    for (let i = 0; i < g.T.INK_MAX; i++) {
-      ctx.beginPath();
-      ctx.arc(a.x + 44 + i * 18, y, 6, 0, Math.PI * 2);
-      if (i < g.player.ink) { ctx.fillStyle = PALETTE.vermilion; ctx.fill(); } else { ctx.strokeStyle = dark ? PALETTE.paper : PALETTE.ink; ctx.lineWidth = 1.5; ctx.stroke(); }
-    }
-    ctx.fillStyle = dark ? PALETTE.paper : PALETTE.ink;
-    ctx.fillText(COPY.hud.score(g.score), a.x + 120, y);
-    ctx.fillText(COPY.hud.multiplier(g.multiplier), a.x + 300, y);
-    // rip gauge or boss bar
-    const gx = a.x + 380, gw = 300;
+    ctx.fillStyle = PALETTE.paper;
+    vitals(ctx, g);
+    ctx.fillText(COPY.hud.score(g.score), 313, y, 128);
+    ctx.fillText(COPY.hud.multiplier(g.multiplier), 451, y);
+    const gx = 510, gw = 245;
     if (g.window.exitKind) {
       const k = clamp(g.rip / g.WT.RIP_GOAL, 0, 1);
       const label = g.exitSpawned ? COPY.hud.exitOpen(g.window.exitLabel) : COPY.hud.tear;
       if (g.exitSpawned) ctx.fillStyle = PALETTE.vermilion;
       ctx.fillText(label, gx, y);
       const bx = gx + ctx.measureText(label).width + 12;
-      ctx.strokeStyle = dark ? PALETTE.paper : PALETTE.ink;
+      ctx.strokeStyle = PALETTE.paper;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(bx, y - 6, gw - (bx - gx), 12);
       ctx.fillStyle = PALETTE.vermilion;
@@ -714,34 +779,47 @@ export class Renderer {
         ctx.fillRect(px + i * 34, y - 6, 28, 12);
       }
     }
+    ctx.fillStyle = g.player.dashCd > 0 ? '#b4b7c3' : '#74e4c6';
+    ctx.fillText(COPY.studio.dash, 1026, y);
+    ctx.fillRect(1068, y - 2, 49 * clamp(1 - g.player.dashCd / g.T.DASH_CD, 0, 1), 4);
     // buffs
-    let bx = a.x + 720;
+    let bx = 763;
+    ctx.font = 'bold 12px system-ui';
     for (const [k, label] of Object.entries(COPY.hud.buffs)) {
       if (g.buffs[k] <= 0) continue;
-      ctx.fillStyle = PALETTE.cobalt;
-      ctx.fillText(`${label} ${g.buffs[k].toFixed(1)}`, bx, y);
-      bx += ctx.measureText(`${label} 0.0`).width + 18;
+      ctx.fillStyle = '#91b7ff';
+      const message = `${label} ${g.buffs[k].toFixed(1)}`;
+      const width = Math.min(ctx.measureText(message).width, 79);
+      ctx.fillText(message, bx, y, width);
+      bx += width + 8;
     }
     ctx.textAlign = 'right';
-    ctx.fillStyle = dark ? 'rgba(236,231,220,0.6)' : 'rgba(20,20,20,0.5)';
+    ctx.fillStyle = '#cdd2dd';
+    ctx.font = MONO;
     ctx.fillText(COPY.hud.progress(WINDOW_ORDER.indexOf(g.windowName) + 1, WINDOW_ORDER.length, formatTime(g.time)), a.x + a.w, y);
   }
 
-  _drawRip(ctx, dt) {
+  _drawRip(ctx) {
     const r = this.rip;
-    r.t += dt;
-    const k = Math.min(1, r.t / this.g.T.RIP_S);
-    const e = k * k;
+
+    const k = clamp(1 - this.g.ripTimer / this.g.T.RIP_S, 0, 1);
+    const e = this.reducedMotion ? 1 : smooth(Math.min(1,k*1.9));
     const next = WINDOWS[r.to];
     // what is behind: the next program, waiting
     ctx.fillStyle = next ? THEME[r.to].page : '#D9D1BF';
     ctx.fillRect(0, 0, this.g.W, this.g.H);
     if (next) {
-      ctx.fillStyle = THEME[r.to].title === '#141414' ? PALETTE.ink : PALETTE.paper;
+      const bg = this.bg.get(r.to);
+      if (bg) {
+        ctx.globalAlpha = 0.54;
+        ctx.drawImage(bg, 0, 0, this.g.W, this.g.H);
+        ctx.globalAlpha = 1;
+      }
+      transitionArt(ctx, r, k, this.reducedMotion);
       ctx.font = `900 46px ${SANS}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.globalAlpha = e;
+      ctx.globalAlpha = this.reducedMotion ? 1 : smooth(clamp((k - .46) / .17, 0, 1));
       ctx.fillStyle = r.to === 'viewport' ? PALETTE.paper : PALETTE.ink;
       ctx.fillText(next.title.split('— ')[1], this.g.W / 2, this.g.H / 2 - 10);
       ctx.font = `600 18px ${SANS}`;
@@ -751,14 +829,23 @@ export class Renderer {
     // the old window torn along a jagged line through the exit, halves flying apart
     const tearX = clamp(r.x, 200, this.g.W - 200);
     const jag = (y) => tearX + Math.sin(y * 0.09) * 14 + Math.sin(y * 0.031) * 22;
-    for (const side of [-1, 1]) {
+    // Move each clipping path with its sheet. Leave a bright torn fibre edge.
+    if (!this.reducedMotion) for (const side of [-1, 1]) {
       ctx.save();
+      ctx.translate(side * e * Math.max(tearX, this.g.W - tearX), e * 60);
+      ctx.rotate(side * e * 0.08);
       ctx.beginPath();
-      if (side < 0) { ctx.moveTo(0, 0); for (let y = 0; y <= this.g.H; y += 12) ctx.lineTo(jag(y), y); ctx.lineTo(0, this.g.H); }
-      else { ctx.moveTo(this.g.W, 0); for (let y = 0; y <= this.g.H; y += 12) ctx.lineTo(jag(y), y); ctx.lineTo(this.g.W, this.g.H); }
+      const edge = side < 0 ? 0 : this.g.W;
+      ctx.moveTo(edge, 0);
+      for (let y = 0; y <= this.g.H; y += 6) ctx.lineTo(jag(y) + 4 * Math.sin(y * 7), y);
+      ctx.lineTo(edge, this.g.H);
       ctx.closePath();
-      ctx.translate(side * e * 700, e * 120);
-      ctx.rotate(side * e * 0.18);
+      ctx.strokeStyle = '#fff9ec';
+      ctx.lineWidth = 11;
+      ctx.shadowColor = '#11182777';
+      ctx.shadowBlur = 16;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
       ctx.clip();
       ctx.drawImage(this.ripSnap, 0, 0);
       ctx.restore();
@@ -788,40 +875,6 @@ export class Renderer {
     ctx.fillStyle = PALETTE.paper;
     ctx.fillText(COPY.paper.loop, g.W / 2, 314);
     ctx.restore();
-  }
-
-  _title(ctx, view = {}) {
-    const g = this.g, T = COPY.title, cx = g.W / 2;
-    ctx.fillStyle = '#F4EFE4'; // opaque: the page behind must not show a second, faint "loop around me"
-    ctx.fillRect(0, 0, g.W, g.H);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = PALETTE.ink;
-    ctx.font = `900 84px ${SANS}`;
-    ctx.fillText(T.name, cx, 166);
-    ctx.font = `700 22px ${SANS}`;
-    ctx.fillStyle = PALETTE.vermilion;
-    ctx.fillText(T.tagline, cx, 234);
-    ctx.fillStyle = PALETTE.ink;
-    ctx.font = `600 18px ${SANS}`;
-    ctx.fillText(T.route, cx, 282);
-    ctx.font = MONO;
-    T.controls.forEach((line, i) => ctx.fillText(line, cx, 334 + i * 24));
-    this._titleDemo(ctx, cx, 470);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = PALETTE.ink;
-    if (this.reducedMotion || Math.floor(this.clock * 2) % 2 === 0) {
-      ctx.font = `800 20px ${SANS}`;
-      ctx.fillText(T.start, cx, 584);
-    }
-    ctx.font = MONO;
-    ctx.fillStyle = 'rgba(20,20,20,0.5)';
-    ctx.fillText(T.keys, cx, 624);
-    if (view.best > 0) {
-      ctx.fillStyle = PALETTE.cobalt;
-      ctx.fillText(T.best(view.best), cx, 656);
-    }
   }
 
   /**
@@ -899,7 +952,7 @@ export class Renderer {
     const g = this.g, s = g.stats, R = COPY.result;
     ctx.fillStyle = 'rgba(20,20,20,0.78)';
     ctx.fillRect(0, 0, g.W, g.H);
-    const w = 620, h = 508, x = (g.W - w) / 2, y = (g.H - h) / 2, cx = g.W / 2;
+    const w = 620, h = 540, x = (g.W - w) / 2, y = (g.H - h) / 2, cx = g.W / 2;
     ctx.fillStyle = PALETTE.paper;
     roundRect(ctx, x, y, w, h, 6);
     ctx.fill();
@@ -918,7 +971,7 @@ export class Renderer {
         ctx.fillText(COPY.paper.imprint, x + 49, y + 290);
       }
     }
-    ctx.fillStyle = g.won ? PALETTE.ink : PALETTE.vermilion;
+    ctx.fillStyle = g.won ? '#305bfa' : '#bc381b';
     ctx.fillRect(x, y, w, 30);
     ctx.fillStyle = PALETTE.paper;
     ctx.font = `700 14px ${SANS}`;
@@ -964,6 +1017,9 @@ export class Renderer {
     });
 
     ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.cobalt;
+    ctx.font = `700 15px ${SANS}`;
+    ctx.fillText(g.picks.map(p => COPY.build.cards[p.id][0]).join('  ·  '), cx, y + 385);
     const tip = tipWindow(g);
     if (tip) {
       ctx.fillStyle = PALETTE.cobalt;
@@ -1013,18 +1069,7 @@ export class Renderer {
     ctx.fillText(how, cx, cy + 34);
   }
 
-  _paused(ctx) {
-    const g = this.g;
-    ctx.fillStyle = 'rgba(20,20,20,0.5)';
-    ctx.fillRect(0, 0, g.W, g.H);
-    ctx.fillStyle = PALETTE.paper;
-    ctx.font = `900 40px ${SANS}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(COPY.pause.head, g.W / 2, g.H / 2);
-    ctx.font = MONO;
-    ctx.fillText(COPY.pause.resume, g.W / 2, g.H / 2 + 40);
-  }
+
 }
 
 function formatTime(t) {
@@ -1063,10 +1108,13 @@ export const SPRITES = {
     ctx.font = '600 15px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(42,93,176,0.10)';
+    ctx.fillStyle = e.starter ? '#bbd4ff' : '#d7e2f1';
     ctx.fillRect(-e.w / 2, -e.h / 2, e.w, e.h);
     ctx.fillStyle = 'rgba(20,20,20,0.75)';
     ctx.fillText(e.text, 0, 1);
+    ctx.fillStyle = '#305bfa';
+    ctx.fillRect(-e.w / 2, -e.h / 2, 2, e.h);
+    ctx.fillRect(e.w / 2 - 2, -e.h / 2, 2, e.h);
   },
   caret(ctx, e, t) {
     const on = Math.floor(t * 3 + e.id) % 2 === 0;
@@ -1118,8 +1166,7 @@ export const SPRITES = {
     ctx.fillRect(-4, -3, 3, 3);
     ctx.fillRect(2, -3, 3, 3);
   },
-  brush(ctx, e, t) {
-    ctx.rotate(Math.sin(t * 2 + e.id) * 0.4);
+  brush(ctx, e) {
     ctx.fillStyle = PALETTE.ochre;
     ctx.fillRect(-4, -4, 8, 30);
     ctx.fillStyle = '#9b9b9b';
@@ -1129,10 +1176,7 @@ export const SPRITES = {
     ctx.moveTo(-8, -10); ctx.quadraticCurveTo(0, -34, 8, -10); ctx.closePath();
     ctx.fill();
   },
-  paint(ctx, e) {
-    ctx.fillStyle = PALETTE[e.color] || PALETTE.vermilion;
-    ctx.beginPath(); ctx.arc(0, 0, e.r + 1, 0, Math.PI * 2); ctx.fill();
-  },
+  paint: wetDrop,
   tool_eraser(ctx, e, t) {
     uiPulse(ctx, e, t);
     card(ctx, 44, 44);

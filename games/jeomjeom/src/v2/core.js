@@ -2,6 +2,7 @@
 // the canvas and everything inside is cut out at once (the "Ctrl+X" cut). DOM-free on purpose: the browser
 // entry (main.js) feeds it input and draws `events`, and node tests drive whole runs with a bot.
 
+import { offerCards, applyCard } from './augments.js';
 import { mulberry32 } from '../rng.js';
 import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
 import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
@@ -12,10 +13,10 @@ export { WINDOW_ORDER };
 export class CoreGame {
   /**
    * @param tuning balance.json `v2`
-   * @param opts.seed run seed · opts.god no ink loss (QA only)
+   * @param opts.seed run seed · opts.god no ink loss · opts.noAugments baseline simulation
    */
   constructor(tuning, opts = {}) {
-    this.T = tuning;
+    this.base = tuning;
     this.opts = opts;
     this.W = 1280;
     this.H = 720;
@@ -23,11 +24,17 @@ export class CoreGame {
   }
 
   reset(seed = this.seed + 1) {
-    const T = this.T;
+    // Private copies for this run. A card must never modify the next run or another game.
+    const T = this.T = { ...this.base, VIEWPORT: { ...this.base.VIEWPORT } };
+    this.picks = [];
+    this.offer = null;
+    this.refill = 0;
+    this.reverbCd = 0;
+    this.reserve = 0;
     this.seed = seed >>> 0;
     this.rand = mulberry32(this.seed);
     this.arena = { ...T.ARENA };
-    this.mode = 'ready'; // ready | play | rip | clear | result
+    this.mode = 'ready'; // ready | play | rip | augment | clear | result
     this.time = 0; // play time (excludes hitstop)
     this.events = [];
     this.paperImprint = null;
@@ -37,7 +44,7 @@ export class CoreGame {
     this.nextId = 1;
     this.player = {
       x: this.arena.x + this.arena.w / 2, y: this.arena.y + this.arena.h / 2, r: T.PLAYER_R,
-      ink: T.INK_MAX, invuln: 0, dashT: 0, dashCd: 0, dirX: 1, dirY: 0, moving: false,
+      ink: T.INK_MAX, shield: T.VITALS.SHIELD_START, shieldCap: T.VITALS.SHIELD_CAP, invuln: 0, dashT: 0, dashCd: 0, dirX: 1, dirY: 0, moving: false,
     };
     this.trail = new Trail(T.TRAIL);
     this.trail.reset(this.player.x, this.player.y);
@@ -52,7 +59,7 @@ export class CoreGame {
     this.won = false;
     this.endTimer = 0;
     this.stats = {
-      captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, dashKills: 0,
+      captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, absorbed: 0, healed: 0, dashKills: 0,
       trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
     };
     this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
@@ -123,7 +130,57 @@ export class CoreGame {
     this.emit('start');
   }
 
+  _offerCards() {
+    if (this.opts.noAugments || this.mode !== 'play' || this.picks.some(p => p.stage === this.windowIndex)) return;
+    this.offer = offerCards(this.seed, this.windowIndex);
+    this.mode = 'augment';
+    this.dashBuffered = false;
+    this.emit('offer', { stage: this.windowIndex });
+  }
+
+  pick(index) {
+    if (this.mode !== 'augment' || !Number.isInteger(index) || !this.offer?.[index]) return false;
+    const id = this.offer[index];
+    this.picks.push({ stage: this.windowIndex, id });
+    this.offer = null;
+    this.mode = 'play';
+    applyCard(this, id);
+    this.player.invuln = Math.max(this.player.invuln, this.T.RIP_INVULN_S);
+    this.emit('picked', { id });
+    return true;
+  }
+
+  has(id) { return this.picks.some(p => p.id === id); }
+
+  _recover(health, guard = 0) {
+    const p = this.player;
+    if (p.ink <= 0 || this.mode !== 'play') return;
+    const heal = Math.min(health, this.T.INK_MAX - p.ink);
+    const shield = Math.min(guard, p.shieldCap - p.shield);
+    p.ink += heal;
+    p.shield += shield;
+    this.stats.healed += heal;
+    if (heal || shield) this.emit('recover', { x: p.x, y: p.y, heal, shield });
+  }
+
+  _rewardCut() {
+    if (this.mode !== 'play') return;
+    const { VITALS: v, AUGMENT: a } = this.T;
+    if (++this.refill >= v.HEAL_EVERY) {
+      this.refill = 0;
+      this._recover(v.HEAL + (this.has('purification') ? a.HEAL_BONUS : 0));
+    }
+    if (this.has('reverberation') && !this.reverbCd) {
+      this.buffs.freeze = Math.max(this.buffs.freeze, a.FREEZE);
+      this.reverbCd = a.FREEZE_CD;
+    }
+  }
+
   _enterWindow(index) {
+    this.offer = null;
+    this.dashBuffered = false;
+    this.player.dashT = 0;
+    this.player.dashCd = 0;
     this.windowIndex = index;
     this.windowName = WINDOW_ORDER[index];
     this.window = WINDOWS[this.windowName];
@@ -162,7 +219,11 @@ export class CoreGame {
   // ------------------------------------------------------------ tick
   /** input: { x, y } in -1..1 (move), dash: true on the frame Space went down */
   step(dt, input = {}) {
-    if (input.dash) this.dashBuffered = true;
+    if (this.mode === 'augment') {
+      if (input.pick !== undefined) this.pick(input.pick);
+      return;
+    }
+    if (input.dash && this.mode === 'play') this.dashBuffered = true;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 40);
     if (this.mode === 'ready') return;
     if (this.mode === 'result') { this.endTimer -= dt; return; }
@@ -170,14 +231,26 @@ export class CoreGame {
     if (this.mode === 'rip') {
       this.ripTimer -= dt;
       if (this.ripTimer <= 0) {
+        this.ripTimer = 0;
         this._enterWindow(this.windowIndex + 1);
         this.mode = 'play';
         this.player.invuln = Math.max(this.player.invuln, this.T.RIP_INVULN_S);
         this.trail.reset(this.player.x, this.player.y);
+        this._recover(this.T.VITALS.WINDOW_HEAL, this.T.VITALS.WINDOW_SHIELD);
+        this._offerCards();
       }
       return;
     }
 
+    // A soft-cap exit can appear even when nothing has been cut. In that
+    // case show the first offer before the player can take the exit.
+    const learned = this.stats.firstCutAt !== null && this.time - this.stats.firstCutAt >= this.T.AUGMENT.FIRST_DELAY;
+    if (this.mode === 'play' && this.windowIndex === 0 && !this.picks.length &&
+        !this.opts.noAugments && (learned || this.exitSpawned)) {
+      this._offerCards();
+      return;
+    }
+    this.reverbCd = Math.max(0, this.reverbCd - dt);
     this.time += dt;
     this.windowTime += dt;
     for (const k in this.buffs) this.buffs[k] = Math.max(0, this.buffs[k] - dt);
@@ -277,7 +350,13 @@ export class CoreGame {
     const K = KINDS[e.kind];
     this.rip += K.rip || 0;
     this.addScore((K.value || 0) * 100 * this.multiplier, e.x, e.y);
-    this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by });
+    this._scrap(e, by);
+  }
+
+  // Snapshot just the visual data needed after the entity has left the board.
+  _scrap(e, by) {
+    const { id, kind, x, y, z, r, color, text, ch } = e;
+    this.emit('scrap', { id, kind, x, y, z, r, color, text: text ?? ch, by });
   }
 
   /** The heart of the game: a loop closed. */
@@ -317,7 +396,7 @@ export class CoreGame {
       }
       if (K.exit) exit = e;
       else if (K.ui) ui.push(e);
-      this.emit('scrap', { x: e.x, y: e.y, kind: e.kind, by: 'lasso' });
+      this._scrap(e, 'lasso');
     }
     // Keep the first cut on a tie. A later blast, projectile or captured UI cannot improve it.
     if (this.windowName === 'paint' && enemies > (this.paperImprint?.enemies ?? 0)) {
@@ -337,6 +416,7 @@ export class CoreGame {
     this.hitstop = Math.max(this.hitstop, Math.min(T.CUT_HITSTOP_MAX, T.CUT_HITSTOP_S + T.CUT_HITSTOP_PER * (n - 1)));
     this.shake = Math.max(this.shake, Math.min(T.SHAKE_MAX, T.SHAKE_BASE + T.SHAKE_PER * n));
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
+    this._rewardCut();
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
     if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
     if (exit) this._beginRip(exit);
@@ -412,7 +492,13 @@ export class CoreGame {
   _hurt(x, y, by) {
     const p = this.player, T = this.T;
     if (p.invuln > 0 || this.mode !== 'play') return;
-    if (!this.opts.god) p.ink -= 1;
+    const v = T.VITALS;
+    const damage = by === 'rub' || by === 'boss' ? v.HEAVY : KINDS[by]?.bullet ? v.SHOT : v.BODY;
+    const blocked = this.opts.god ? 0 : Math.min(p.shield, damage);
+    const lost = this.opts.god ? 0 : Math.min(p.ink, damage - blocked);
+    p.shield -= blocked;
+    p.ink -= lost;
+    this.stats.absorbed += blocked;
     p.invuln = T.INVULN_S;
     this.stats.hits++;
     this.combo = 0;
@@ -421,8 +507,12 @@ export class CoreGame {
     this.shake = Math.max(this.shake, 8);
     // Getting hit drops the loop you were drawing.
     this.trail.reset(p.x, p.y);
-    this.emit('hit', { x, y, by, ink: p.ink });
+    this.emit('hit', { x, y, by, ink: p.ink, blocked, lost });
     if (p.ink <= 0) this._finish(false);
+    else if (lost && this.reserve && p.ink <= T.AUGMENT.RESTORE_AT) {
+      this._recover(this.reserve);
+      this.reserve = 0;
+    }
   }
 
   _ripGauge() {
@@ -444,6 +534,8 @@ export class CoreGame {
     return {
       mode: this.mode, window: this.windowName, windowIndex: this.windowIndex, windowTime: +this.windowTime.toFixed(2),
       time: +this.time.toFixed(2), score: this.score, combo: this.combo, multiplier: +this.multiplier.toFixed(2),
+      inkMax: this.T.INK_MAX, shield: p.shield, shieldCap: p.shieldCap, refill: this.refill,
+      offer: this.offer?.slice() ?? null, picks: this.picks.map(p => p.id), reserve: this.reserve,
       ink: p.ink, player: { x: +p.x.toFixed(1), y: +p.y.toFixed(1), invuln: +p.invuln.toFixed(2), dashCd: +p.dashCd.toFixed(2) },
       trailPoints: this.trail.points.length, rip: +this.rip.toFixed(2), ripGoal: this.window.exitKind ? this.WT.RIP_GOAL : null,
       exitSpawned: this.exitSpawned, usedUi: [...this.usedUi].sort(), buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),

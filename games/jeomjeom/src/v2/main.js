@@ -2,6 +2,7 @@
 // URL: ?seed=N  ?window=0|1|2 (start window, QA)  ?god=1 (no ink loss, QA)  ?bot=1 (lasso bot plays)
 //      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
 
+import { cardAt } from './build-ui.js';
 import { AudioSystem } from '../audio.js';
 import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
@@ -39,6 +40,17 @@ async function boot() {
   let assisted = opts.god || !!bot || opts.startWindow > 0;
   const held = new Set();
   let dashPressed = false;
+  let selection = 1;
+  const choose = i => {
+    if (paused || !game.pick(i)) return;
+    held.clear();
+    dashPressed = false;
+    audio.unlock();
+  };
+  const pointerCard = ev => {
+    const rect = canvas.getBoundingClientRect();
+    return cardAt((ev.clientX - rect.left) * canvas.width / rect.width, (ev.clientY - rect.top) * canvas.height / rect.height);
+  };
 
   const restart = () => {
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
@@ -63,6 +75,14 @@ async function boot() {
     if (MOVE[code] || code === 'Space') ev.preventDefault();
     if (code === 'KeyR' && game.mode === 'result') { if (game.restartLock <= 0) restart(); return; }
     if (code === 'KeyM') { audio.toggleMute(); return; }
+    if (game.mode === 'augment') {
+      if (!ev.repeat && !paused) {
+        if (MOVE[code] === 'left') selection = (selection + 2) % 3;
+        if (MOVE[code] === 'right') selection = (selection + 1) % 3;
+        if (code === 'Space') choose(selection);
+      }
+      return;
+    }
     if ((code === 'KeyP' || code === 'Escape') && (game.mode === 'play' || game.mode === 'rip')) {
       paused = !paused;
       audio.setPaused(paused);
@@ -73,7 +93,17 @@ async function boot() {
   });
   window.addEventListener('keyup', (ev) => { if (MOVE[ev.code]) held.delete(MOVE[ev.code]); });
   window.addEventListener('blur', () => { held.clear(); if (game.mode === 'play') { paused = true; audio.setPaused(true); } });
-  canvas.addEventListener('pointerdown', () => { begin(); canvas.focus?.(); });
+  canvas.addEventListener('pointermove', ev => {
+    if (game.mode !== 'augment') return;
+    const i = pointerCard(ev);
+    if (i >= 0) selection = i;
+  });
+  canvas.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    canvas.focus?.();
+    if (game.mode === 'augment') choose(pointerCard(ev));
+    else begin();
+  });
 
   const input = () => ({
     x: (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0),
@@ -84,6 +114,14 @@ async function boot() {
   const playSounds = (events) => {
     for (const e of events) {
       switch (e.type) {
+        case 'offer':
+          held.clear();
+          dashPressed = false;
+          selection = 1;
+          audio.playToast();
+          break;
+        case 'picked': audio.playFaceClose(true, 7); break;
+        case 'recover': audio.playPickup(3); break;
         case 'start': audio.playStart(); break;
         case 'cut':
           audio.playCut();
@@ -164,7 +202,7 @@ async function boot() {
       }
       audio.update?.(elapsed);
     }
-    renderer.draw(paused ? 0 : elapsed, { paused, restartLock: game.restartLock, best, newBest });
+    renderer.draw(paused || game.mode === 'augment' ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest });
     canvas.dataset.mode = game.mode;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);

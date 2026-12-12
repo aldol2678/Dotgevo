@@ -150,10 +150,12 @@ export const KINDS = {
         if (g.buffs.eye > 0) return;
         const base = Math.atan2(g.player.y - e.y, g.player.x - e.x);
         const n = g.WT.PAINT_FAN;
+        const before = g.entities.length;
         for (let i = 0; i < n; i++) {
           const ang = base + (i - (n - 1) / 2) * 0.22;
           g.spawn('paint', e.x, e.y, { vx: Math.cos(ang) * g.WT.PAINT_SPEED, vy: Math.sin(ang) * g.WT.PAINT_SPEED, color: e.color });
         }
+        if (g.entities.length > before) g.emit('paintFan', { x: e.x, y: e.y, angle: base, color: e.color });
       }
     },
   },
@@ -231,7 +233,7 @@ function clearBullets(g) {
   for (const o of g.entities) {
     if (o.dead || !KINDS[o.kind].bullet) continue;
     o.dead = true;
-    g.emit('scrap', { x: o.x, y: o.y, kind: o.kind });
+    g._scrap(o, 'eye');
   }
 }
 

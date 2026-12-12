@@ -29,6 +29,7 @@ export class LassoBot {
   }
 
   input(g, dt = 1 / 60) {
+    if (g.mode === 'augment') return { pick: 1 };
     this.lockFor -= dt;
     this.sameFor += dt;
     if (!this.target || this.target.dead || this.lockFor <= 0) {

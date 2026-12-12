@@ -21,6 +21,34 @@ export const KEYS = {
 const n = (v) => v.toLocaleString('en-US');
 
 export const COPY = {
+  build: {
+    title: 'Choose an augment', note: 'One pick per window. Keep it for the rest of this run.',
+    controls: 'A / D or arrow keys to select   ·   Space to apply   ·   Or tap a card',
+    layer: (n) => `LAYER 0${n} / 03`, shield: 'SHIELD', health: 'INK HP',
+    spent: 'Used this run', empty: 'No augments equipped',
+    recovery: (count, hp) => `Every ${count} successful loops restore ${hp} ink.`,
+    crossing: (hp, shield) => `New window   up to +${hp} ink   +${shield} shield`,
+    heal: n => `+${n} INK`, guard: n => `+${n} SHIELD`, block: n => `BLOCK ${n}`,
+    cards: {
+      margin: ['Margin', 'Shield', 'Gain 15 shield now.', 'Absorbs damage first.'],
+      precision: ['Precision', 'Control', 'Loops snap shut from', '52 px away instead of 40.'],
+      velocity: ['Velocity', 'Speed', 'Move 10% faster.', 'Dash speed stays the same.'],
+      long_memory: ['Long Memory', 'Trail', 'Your ink line lasts 5s', 'instead of 3.5s.'],
+      double_stroke: ['Echo Line', 'Blast', 'Trigger an ink blast with', '3 threats instead of 4.'],
+      magnetism: ['Magnetism', 'Reach', 'Add 45 px to the base', 'radius of every ink blast.'],
+      purification: ['Cleanse', 'Recovery', 'Every 3 successful loops', 'restore 12 ink instead of 6.'],
+      reverberation: ['Reverberate', 'Time', 'Cuts freeze minor foes for', '0.65s. Recharges in 3s.'],
+      paper_wings: ['Paper Wings', 'Dash', 'Dash recharges in 0.5s', 'instead of 0.8s.'],
+      fortress: ['Fortress', 'Armor', 'Gain 25 shield and raise', 'your shield limit by 25.'],
+      architect: ['Architect', 'Extrude', 'EXTRUDE returns in 4s', 'instead of 6s.'],
+      restore: ['Restore', 'Reserve', 'Heal 30 ink once at 50 HP', 'or less. Cannot revive.'],
+    },
+  },
+  studio: { tools: ["Type", "Brush", "Mesh"], mode: "Loop", zoom: "100%", dash: "DASH",
+    sheet: "Artboard 01", welcome: "Welcome", size: "1200 × 604 px", rgb: "RGB / 8",
+    tabs: ["untitled.txt", "canvas.png", "scene.blend"], title: "Studio",
+    settings: ["Monospace   14 px", "Round   4 px", "Perspective"],
+  },
   title: {
     name: 'DOTGEVO',
     tagline: 'Loop it. Cut it. Tear through every window.',
