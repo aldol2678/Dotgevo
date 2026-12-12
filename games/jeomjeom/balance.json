@@ -594,7 +594,7 @@
       "HEAL_EVERY": 3, "HEAL": 6, "WINDOW_HEAL": 10, "WINDOW_SHIELD": 10
     },
     "AUGMENT": {
-      "FIRST_DELAY": 1.4, "MARGIN": 15, "MOVE": 1.1, "LIFE": 5, "SNAP": 52,
+      "FIRST_DELAY": 1.4, "CONFIRM_LOCK_S": 0.35, "MARGIN": 15, "MOVE": 1.1, "LIFE": 5, "SNAP": 52,
       "RADIUS": 45, "THRESHOLD": 3, "HEAL_BONUS": 6, "FREEZE": 0.65, "FREEZE_CD": 3,
       "FORTRESS": 25, "RESTORE": 30, "RESTORE_AT": 50, "DASH_CD": 0.5, "EXTRUDE_CD": 4
     },
