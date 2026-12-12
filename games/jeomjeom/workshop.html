@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DOTGEVO · AI Workshop</title>
+<link rel="stylesheet" href="./src/v2/workshop.css">
+</head>
+<body data-phase="select">
+<header class="bar"><a href="./index.html">DOTGEVO</a><span>TXT / PAINT / VIEWPORT / <b>AI WORKSHOP</b></span><span class="local">LOCAL SESSION</span></header>
+<main class="workspace">
+  <aside class="conversation" aria-label="Workshop chat">
+    <h1>AI Workshop</h1>
+    <div class="file">◈ &nbsp; scene.blend <small>VIEWPORT EXPORT</small></div>
+    <div class="user" id="prompt">Edit one tile. Keep the rest of the scene.</div>
+    <div class="reply">
+      <small>WORKSHOP</small>
+      <p id="reply">Draw a loop around the missing tile. The dotted edit rail is safe to walk on.</p>
+      <div id="calls" hidden>
+        <div class="selection"><span class="cursor" aria-hidden="true">↖</span> SELECTION 01 · Missing tile</div>
+        <details open>
+          <summary>3 tool calls <span>LOCAL DEMO</span></summary>
+          <div class="tool"><i class="mesh">◇</i><span><b>Meshy</b><small>Folded bridge geometry</small></span><em id="mesh">Queued</em></div>
+          <div class="tool"><i class="fal">▧</i><span><b>fal</b><small>Paper surface</small></span><em id="fal">Queued</em></div>
+          <div class="tool"><i class="sound">≋</i><span><b>ElevenLabs</b><small>Landing cue</small></span><button id="listen" type="button">Play</button></div>
+        </details>
+      </div>
+      <button id="apply" type="button" hidden disabled>Apply bridge <span>↵</span></button>
+    </div>
+  </aside>
+  <section class="artifact" aria-label="Artifact preview">
+    <div class="artifact-bar"><b>Artifact preview</b><span>scene.blend / bridge-01</span><span id="version">SOURCE</span></div>
+    <svg id="board" viewBox="0 0 980 540" tabindex="0" role="group" aria-label="Workshop field. Use arrow keys or WASD to draw a loop around the missing tile.">
+      <defs>
+        <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" fill="none" stroke="#262e35" stroke-width="1"/></pattern>
+        <pattern id="paper" width="320" height="200" patternUnits="userSpaceOnUse"><rect width="320" height="200" fill="#d9d0b8"/><image href="./assets/paper/paper-quiet.webp" width="320" height="200" opacity=".22" preserveAspectRatio="xMidYMid slice"/></pattern>
+      </defs>
+      <rect width="980" height="540" fill="#181e24"/><rect width="980" height="540" fill="url(#grid)"/>
+      <g id="land"></g>
+      <g id="rail"></g>
+      <g id="tile"></g>
+      <g id="markers" aria-hidden="true">
+        <text x="76" y="111">A / EDIT BANK</text><text x="656" y="111">B / LANDING</text>
+        <text x="408" y="108" id="rail-label">EDIT RAIL</text>
+        <text x="610" y="507">Selection mask · 01</text>
+      </g>
+      <circle id="waypoint" r="18" cx="880" cy="264"/><path id="waypoint-arrow" d="M875 258l7 6-7 6"/>
+      <polyline id="ink-path" points=""/><polygon id="selected" points=""/>
+      <g id="dot"><circle id="ink-ring" r="16" pathLength="100" transform="rotate(-90)"/><circle r="9" fill="#211e20" stroke="#f0dfbb" stroke-width="1.5"/><circle r="3.2" fill="#f17557"/></g>
+    </svg>
+    <div class="controls"><span><kbd>WASD</kbd> or <kbd>↑ ↓ ← →</kbd> Move</span><span id="objective" role="status">Outline the broken tile.</span><span>INK <b id="ink-number"></b></span></div>
+  </section>
+</main>
+<script type="module" src="./src/v2/workshop-ui.js"></script>
+</body>
+</html>

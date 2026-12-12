@@ -1,0 +1,91 @@
+"""PC Chromium smoke for the optional Workshop epilogue, using only keyboard input in the room."""
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from unittest import TestCase, main
+
+from playwright.sync_api import sync_playwright
+
+GAME = Path(__file__).resolve().parents[1] / "games" / "jeomjeom"
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+
+class WorkshopTest(TestCase):
+    def test_preview_apply_and_reach_landing(self):
+        with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=GAME)) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            root = f"http://127.0.0.1:{server.server_port}"
+            try:
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH") or None)
+                    page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+                    errors, external, bad = [], [], []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.on("request", lambda r: external.append(r.url) if r.url.startswith(("http://", "https://")) and not r.url.startswith(root + "/") else None)
+                    page.on("response", lambda r: bad.append(r.url) if r.status >= 400 else None)
+                    page.goto(root + "/")
+                    page.wait_for_function("window.__dotgevoV2")
+                    self.assertFalse(page.locator("#open-workshop").is_visible())
+                    # Entry fixture covers only the unlock; room inputs below are ordinary Playwright keys.
+                    page.evaluate("window.__dotgevoV2.game._finish(false)")
+                    page.wait_for_function("document.querySelector('canvas').dataset.mode === 'result'")
+                    self.assertFalse(page.locator("#open-workshop").is_visible())
+                    page.evaluate("""() => {
+                        window.__dotgevoV2.restart();
+                        const g = window.__dotgevoV2.game;
+                        g.player.ink = g.T.INK_MAX * .72;
+                        g._finish(true);
+                    }""")
+                    page.locator("#open-workshop").click()
+                    page.wait_for_url("**/workshop.html#ink=*")
+                    self.assertEqual(page.locator("#ink-number").inner_text(), "72%")
+
+                    def move(key, criterion):
+                        page.keyboard.down(key)
+                        try:
+                            page.wait_for_function("""c => {
+                                const dot = document.querySelector('#dot').transform.baseVal.getItem(0).matrix;
+                                return c.axis === 'x' ? (c.less ? dot.e <= c.v : dot.e >= c.v)
+                                    : (c.less ? dot.f <= c.v : dot.f >= c.v);
+                            }""", arg=criterion, timeout=3500)
+                        finally:
+                            page.keyboard.up(key)
+
+                    def axis(key, a, value, less=False):
+                        move(key, {"axis": a, "less": less, "v": value})
+
+                    axis("ArrowUp", "y", 140, True)
+                    axis("ArrowRight", "x", 535)
+                    axis("ArrowDown", "y", 400)
+                    axis("ArrowLeft", "x", 285, True)
+                    axis("ArrowUp", "y", 165, True)
+                    page.wait_for_selector("body[data-phase=preview]")
+                    page.wait_for_selector("#apply:enabled")
+                    self.assertIn("SELECTION 01", page.locator(".selection").inner_text())
+                    self.assertEqual(page.locator(".tool").count(), 3)
+                    shot = os.getenv("WORKSHOP_SHOT")
+                    if shot:
+                        page.screenshot(path=shot)
+                    page.keyboard.press("Enter")
+                    page.wait_for_selector("body[data-phase=cross]")
+                    self.assertFalse(page.locator(".conversation").is_visible())
+                    axis("ArrowDown", "y", 260)
+                    page.keyboard.down("ArrowRight")
+                    try:
+                        page.wait_for_selector("body[data-phase=done]", timeout=3500)
+                    finally:
+                        page.keyboard.up("ArrowRight")
+                    self.assertEqual(page.locator("#ink-number").inner_text(), "72%")
+                    self.assertEqual((errors, external, bad), ([], [], []))
+            finally:
+                server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

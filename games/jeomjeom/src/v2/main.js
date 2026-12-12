@@ -19,6 +19,7 @@ async function boot() {
   const balance = await res.json();
   const params = new URLSearchParams(window.location.search);
   const canvas = document.getElementById('game-canvas');
+  const workshop = document.getElementById('open-workshop');
   const opts = {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
@@ -238,6 +239,11 @@ async function boot() {
       audio.update?.(elapsed);
     }
     renderer.draw(paused || game.mode === 'augment' ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest });
+    if (workshop) {
+      const open = game.mode === 'result' && game.won;
+      if (open && workshop.hidden) workshop.hash = 'ink=' + game.player.ink / game.T.INK_MAX;
+      workshop.hidden = !open;
+    }
     canvas.dataset.mode = game.mode;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);

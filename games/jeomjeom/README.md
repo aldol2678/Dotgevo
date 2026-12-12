@@ -282,3 +282,20 @@ python tests/release_runtime.py
 The full-run test starts at the title and uses keyboard input all the way to the results screen, with the card system enabled and disabled. Its browser clock is virtual. The separate first-face test uses the browser’s real clock at 1280×720. It includes both card choices and logs the seed, circuit route and close method. The zero-part route starts at the fold using the empty-inventory QA fixture. It earns all nine diamonds and reaches the final dot through keyboard input. The ten-restart test uses the public 3D completion callback to check resource reuse.
 
 The artwork test follows the first accepted outline into the fold and the downloaded 1920×1080 PNG, including a run in which twelve larger faces claim all the combat slots. The layout test opens the interface at 320, 390 and 1280 pixels wide with sound muted, and exercises both motion preferences. The runtime checks include WebGL context loss, recovery and the timed Canvas fallback.
+
+### Optional prototype: AI Workshop
+
+On the Workshop branch, a successful VIEWPORT run unlocks **Open AI Workshop**.
+For direct preview, serve this directory over HTTP and open `workshop.html`.
+Walk with WASD or the arrow keys around the missing tile using the dotted edit rail.
+The closed loop becomes Selection 01. Choose **Apply bridge** (or Enter) once the
+geometry is ready, then walk across to the marker. The workshop keeps the ink
+from the result screen without enemies, damage, or leaderboard changes.
+
+The three tool cards are an in-game simulation, not live API calls. The scene
+uses SVG geometry, bundled paper art and the existing local sponsor landing cue.
+The patch affects only the one bridge footprint; preview never supplies collision.
+There is no new asset generation, persistent edit, or Workshop boss in this slice.
+
+PC smoke: `python tests/workshop_lasso.py -v` from the repository root,
+with Playwright and Chromium installed (`CHROMIUM_PATH` can select the executable).
