@@ -1,3 +1,4 @@
+import { finishOf, pattern, unfold, tickFold, enemySpeed } from './folds.js';
 // v2.0 core: one action from start to finish. Wrap a loop of ink round enemies, bullets or the UI lying on
 // the canvas and everything inside is cut out at once (the "Ctrl+X" cut). DOM-free on purpose: the browser
 // entry (main.js) feeds it input and draws `events`, and node tests drive whole runs with a bot.
@@ -38,6 +39,7 @@ export class CoreGame {
     this.time = 0; // play time (excludes hitstop)
     this.events = [];
     this.paperImprint = null;
+    this.imprintShape = null;
     this.entities = [];
     this.hazards = [];
     this.pillars = [];
@@ -59,7 +61,7 @@ export class CoreGame {
     this.won = false;
     this.endTimer = 0;
     this.stats = {
-      captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, absorbed: 0, healed: 0, dashKills: 0,
+      folds: 0, foldKills: 0, foldBlocks: 0, captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, absorbed: 0, healed: 0, dashKills: 0,
       trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
     };
     this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
@@ -181,6 +183,9 @@ export class CoreGame {
     this.dashBuffered = false;
     this.player.dashT = 0;
     this.player.dashCd = 0;
+    this.fold = null;
+    this.foldTimer = 0;
+    this.carryFold = index === 2 ? this.imprintShape : null;
     this.windowIndex = index;
     this.windowName = WINDOW_ORDER[index];
     this.window = WINDOWS[this.windowName];
@@ -263,6 +268,10 @@ export class CoreGame {
       return;
     }
 
+    if (this.carryFold) {
+      unfold(this, this.carryFold, this.player);
+      this.carryFold = null;
+    }
     this._movePlayer(dt, input);
     const closed = this.trail.update(dt, this.player.x, this.player.y);
     this.window.update(this, dt);
@@ -270,6 +279,7 @@ export class CoreGame {
     this._updateHazards(dt);
     this._updatePillars(dt);
     if (closed) this._resolveLoop(closed);
+    if (this.mode === 'play') tickFold(this, dt);
     this._contacts();
     this._ripGauge();
     this.entities = this.entities.filter(e => !e.dead);
@@ -307,10 +317,11 @@ export class CoreGame {
     const frozen = this.buffs.freeze > 0;
     for (const e of this.entities) {
       if (e.dead) continue;
-      e.t += dt;
+      const speed = enemySpeed(this, e);
+      e.t += dt * speed;
       const K = KINDS[e.kind];
       if (frozen && (K.harm && !K.boss)) continue;
-      K.update?.(e, this, dt);
+      if (speed) K.update?.(e, this, dt * speed);
     }
   }
 
@@ -398,9 +409,11 @@ export class CoreGame {
       else if (K.ui) ui.push(e);
       this._scrap(e, 'lasso');
     }
+    const shape = this.windowIndex > 0 && enemies > 0 ? pattern(loop, closedBy) : null;
     // Keep the first cut on a tie. A later blast, projectile or captured UI cannot improve it.
     if (this.windowName === 'paint' && enemies > (this.paperImprint?.enemies ?? 0)) {
       this.paperImprint = makePaperImprint(loop, enemies);
+      this.imprintShape = shape;
     }
     const n = caught.length;
     this.combo++;
@@ -420,6 +433,7 @@ export class CoreGame {
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
     if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
     if (exit) this._beginRip(exit);
+    else if (shape) unfold(this, shape, centroid);
   }
 
   /** Catching many at once bursts the ink: everything hostile nearby goes too (the paint bucket). */
@@ -458,7 +472,7 @@ export class CoreGame {
           }
         }
       }
-      if (!K.harm) continue;
+      if (!K.harm || e.boundUntil > this.time) continue;
       const d = Math.hypot(e.x - p.x, e.y - p.y);
       if (dashing && K.dashKill && d <= e.r + T.DASH_KILL_R) {
         this.stats.dashKills++;
@@ -534,6 +548,7 @@ export class CoreGame {
     return {
       mode: this.mode, window: this.windowName, windowIndex: this.windowIndex, windowTime: +this.windowTime.toFixed(2),
       time: +this.time.toFixed(2), score: this.score, combo: this.combo, multiplier: +this.multiplier.toFixed(2),
+      fold: this.fold?.shape ?? null, finish: finishOf(this), foldCooldown: +this.foldTimer.toFixed(2),
       inkMax: this.T.INK_MAX, shield: p.shield, shieldCap: p.shieldCap, refill: this.refill,
       offer: this.offer?.slice() ?? null, picks: this.picks.map(p => p.id), reserve: this.reserve,
       ink: p.ink, player: { x: +p.x.toFixed(1), y: +p.y.toFixed(1), invuln: +p.invuln.toFixed(2), dashCd: +p.dashCd.toFixed(2) },

@@ -141,7 +141,16 @@ async function boot() {
         case 'exitSpawn': audio.playToast(); break;
         case 'ripStart': audio.playTear(); break;
         case 'window': if (NARRATION_ON_ENTER[e.name]) audio.playNarration(NARRATION_ON_ENTER[e.name]); break;
-        case 'bossIn': audio.playVoiceWave(); break;
+        case 'bossIn': audio.playLand(); break;
+        case 'fold':
+          if (e.shape === 'poly') audio.playVoiceWave();
+          else audio.playFold(e.shape === 'square' ? 1 : 2);
+          break;
+        case 'pulse':
+          if (e.shape === 'triangle') audio.playTear();
+          else if (e.shape === 'square') audio.playLand();
+          else audio.playRollBeat();
+          break;
         case 'telegraph': audio.playShot('vermilion'); break;
         case 'pillar': audio.playFold(3); break;
         case 'bossHit': audio.playHit(); audio.playPaperCue('eraser', 0.3); break;

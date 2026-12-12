@@ -5,6 +5,7 @@
 import { PALETTE, clamp } from '../rng.js';
 import { ParticlePool } from '../particles.js';
 import { PaperEffects, paperBitmap, paperEraserWarning } from '../paper-assets.js';
+import { drawFolds } from './fold-art.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
@@ -250,6 +251,7 @@ export class Renderer {
     this._flashes(ctx);
     // Hazards, live targets and the player's line stay above the debris.
     this.cuts.draw(ctx, this.cam, this.clock);
+    drawFolds(ctx, this.cam, g, this.reducedMotion);
     this._hazards(ctx);
     this._entities(ctx);
     this._guides(ctx);

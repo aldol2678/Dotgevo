@@ -147,6 +147,42 @@ class V2Smoke(TestCase):
         self.assertEqual((fresh["picks"], fresh["ink"], fresh["shield"]), ([], 100, 15))
         self.assertEqual(errors, [])
 
+    def test_paint_fold_carries_to_viewport_after_card_and_clears_on_restart(self):
+        page, errors = self.open("?seed=7&window=1")
+        self.addCleanup(page.close)
+        page.keyboard.press("d")
+        page.evaluate("window.__dotgevoV2.game._offerCards()")
+        page.wait_for_function("document.querySelector('canvas').dataset.mode === 'augment'")
+        page.wait_for_timeout(500)
+        page.keyboard.press("Space")
+        page.evaluate("""() => {
+            const g = window.__dotgevoV2.game;
+            g.entities = [];
+            g.spawn('pixel', 540, 370);
+            g._resolveLoop({loop:[{x:440,y:280},{x:640,y:280},{x:640,y:460},{x:440,y:460}],
+                centroid:{x:540,y:370},closedBy:'cross'});
+        }""")
+        page.wait_for_function("window.__dotgevoV2.log.some(e => e.type === 'pulse')")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["fold"], s["finish"]), ("square", "gold"))
+        page.keyboard.press("p")
+        paused = page.evaluate(STATE)
+        page.wait_for_timeout(200)
+        self.assertEqual(page.evaluate(STATE), paused)
+        page.keyboard.press("p")
+        page.evaluate("window.__dotgevoV2.game._beginRip({x:540,y:370})")
+        page.wait_for_function(f"{STATE}.mode === 'augment'")
+        self.assertIsNone(page.evaluate(STATE)["fold"])
+        page.wait_for_timeout(500)
+        page.keyboard.press("Space")
+        page.wait_for_function(f"{STATE}.stats.folds === 2")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["window"], s["fold"], s["finish"]), ("viewport", "square", "gold"))
+        page.evaluate("window.__dotgevoV2.restart()")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["fold"], s["finish"], s["stats"]["folds"]), (None, "paper", 0))
+        self.assertEqual(errors, [])
+
     def test_keyboard_loop_cuts(self):
         page, errors = self.open("?seed=5&god=1")
         page.keyboard.press("w")

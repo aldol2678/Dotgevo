@@ -593,6 +593,13 @@
       "SHOT": 15, "BODY": 20, "HEAVY": 25,
       "HEAL_EVERY": 3, "HEAL": 6, "WINDOW_HEAL": 10, "WINDOW_SHIELD": 10
     },
+    "FOLD": {
+      "COOLDOWN": 8, "WINDUP": 0.5, "ECHO": 1.2, "RADIUS": 165,
+      "LIFE": { "triangle": 3, "square": 5, "poly": 6 },
+      "PLANE_SPEED": 500, "CRANE_SPEED": 365, "CRANE_HITS": 2, "CRANE_REST": 1.1,
+      "SEEK": 460, "BLOCKS": 3, "WALL_R": 64, "PUSH": 82, "WALL_HOLD": 0.45,
+      "STUN": 1.5, "HANJI": 5, "SLOW": 0.55, "REFLECT": 240
+    },
     "AUGMENT": {
       "FIRST_DELAY": 1.4, "CONFIRM_LOCK_S": 0.35, "MARGIN": 15, "MOVE": 1.1, "LIFE": 5, "SNAP": 52,
       "RADIUS": 45, "THRESHOLD": 3, "HEAL_BONUS": 6, "FREEZE": 0.65, "FREEZE_CD": 3,

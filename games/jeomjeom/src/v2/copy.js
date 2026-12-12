@@ -21,6 +21,22 @@ export const KEYS = {
 const n = (v) => v.toLocaleString('en-US');
 
 export const COPY = {
+  folds: {
+    names: { triangle: 'Air Wing', square: 'Bulwark', poly: 'Crane' },
+    ready: 'Fold ready', charging: 'Refolding', help: 'P  Help',
+    line: 'Loop enemies to fold an ally every 8s. Your best PAINT loop returns in 3D.',
+    map: '3 corners  ·  Planes   /   4  ·  Wall   /   5+  ·  Crane',
+    details: ['3 corners   ·   Planes clear shots and hunt up to 3 foes.',
+      '4 corners   ·   A wall pushes foes away and blocks 3 shots.',
+      '5+ corners   ·   A crane stuns nearby foes and hunts up to 2.'],
+    finish: {
+      gold: ['Gold foil', 'Reflect a shot at a nearby foe.'],
+      wash: ['Watercolor', 'Slow nearby foes by 45%.'],
+      hanji: ['Hanji', 'Gain 5 shield with each fold.'],
+      prism: ['Hologram', 'Repeat the pulse after 1.2s.'],
+      paper: ['Paper', 'Loop enemies to fold allies.'],
+    },
+  },
   build: {
     title: 'Choose an augment', note: 'One pick per window. Keep it for the rest of this run.',
     controls: 'A / D or arrow keys to select   ·   Space to apply   ·   Or tap a card',
