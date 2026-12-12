@@ -1,29 +1,22 @@
-import { Workshop, NEAR, FAR, RAILS, BRIDGE } from './workshop.js';
+import { Workshop } from './workshop.js';
+import { buildStage } from './workshop-stage.js';
+import { PaperFoley } from './workshop-foley.js';
 
 const $ = id => document.getElementById(id);
 const raw = new URLSearchParams(location.hash.slice(1)).get('ink');
 const room = new Workshop(raw === null ? 1 : Number(raw));
-const svg = (tag, attrs, parent) => {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  parent.append(el);
-  return el;
-};
-const rect = (r, klass, parent) => svg('rect', {x:r.x,y:r.y,width:r.w,height:r.h,rx:3,class:klass}, parent);
-for (const r of [NEAR, FAR]) rect(r, 'bank', $('land'));
-for (const r of RAILS) rect(r, 'rail', $('rail'));
-rect(BRIDGE, 'tile', $('tile'));
-svg('path', { d: 'M400 302H610l-11 9H412z', class: 'fold-edge' }, $('tile'));
-svg('path', { d: 'M452 227l14 74m39-74v74m54-74l-14 74', class: 'fold-creases' }, $('tile'));
-const label = svg('text', { x: 505, y: 269 }, $('tile'));
+const stage = buildStage($('board'));
+const foley = new PaperFoley();
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const held = new Set();
 const key = { KeyW:'up', ArrowUp:'up', KeyA:'left', ArrowLeft:'left', KeyS:'down', ArrowDown:'down', KeyD:'right', ArrowRight:'right' };
-let oldPhase, meshState, sound;
+let oldPhase, meshState, sound, title = 'MISSING TILE';
 const ink = Math.round(room.ink * 100);
 $('ink-ring').setAttribute('stroke-dasharray', ink === 100 ? 'none' : `${ink} 100`);
 $('ink-ring').classList.toggle('low', room.ink < .25);
 $('ink-ring').style.visibility = room.ink > 0 ? 'visible' : 'hidden';
 $('ink-number').textContent = ink + '%';
+$('ink-meter-fill').style.width = ink + '%';
 function play() {
   sound ??= new Audio('./sponsors/elevenlabs/sfx/sfx-13-land.mp3');
   sound.currentTime = 0;
@@ -31,20 +24,19 @@ function play() {
 }
 function apply() {
   if (!room.apply()) return;
-  play();
+  foley.unfold();
   $('board').focus({preventScroll:true});
 }
 $('apply').addEventListener('click', apply);
 $('listen').addEventListener('click', play);
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (key[e.code]) { e.preventDefault(); held.add(key[e.code]); }
+  if (key[e.code]) { e.preventDefault(); held.add(key[e.code]); foley.unlock(); }
   if (e.code === 'Enter' && !e.repeat && !e.target.closest('button,a,summary')) apply();
 });
 window.addEventListener('keyup', e => { if (key[e.code]) held.delete(key[e.code]); });
 window.addEventListener('blur', () => held.clear());
 
-const line = pts => pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 const copy = {
   select: ['SOURCE', 'MISSING TILE', 'Outline the missing tile.', 'Draw a loop around the missing tile. The dotted edit rail is safe to walk on.'],
   preview: ['PATCH PREVIEW', 'PREVIEW ONLY', 'Inspect the patch, then apply.', 'Patch only the selected gap. All other tiles are locked.'],
@@ -60,19 +52,18 @@ function frame(now) {
     room.step(1/60, Number(held.has('right'))-Number(held.has('left')), Number(held.has('down'))-Number(held.has('up')));
     accumulated -= 1/60;
   }
-  $('dot').setAttribute('transform', `translate(${room.x},${room.y})`);
-  $('ink-path').setAttribute('points', room.phase === 'select' ? line([...room.trail.points, room]) : '');
   if (room.phase !== oldPhase) {
     oldPhase = room.phase;
     document.body.dataset.phase = room.phase;
     const [version, tile, objective, reply] = copy[room.phase];
-    $('version').textContent = version; label.textContent = tile;
+    $('version').textContent = version; title = tile;
+    if (room.phase === 'preview') foley.mark();
+    if (room.phase === 'done') play();
     $('objective').textContent = objective; $('reply').textContent = reply;
     $('calls').hidden = $('apply').hidden = room.phase !== 'preview';
-    $('selected').setAttribute('points', room.phase === 'preview' ? line(room.selection) : '');
     if (room.phase === 'preview') $('prompt').textContent = 'Bridge the missing tile in Selection 01.';
   }
-  $('tile').classList.toggle('paper-rendered', room.tools.fal === 'ready');
+  stage.draw(room, title, reduced);
   if (room.phase === 'preview') {
     const t = room.tools;
     if (meshState !== t.mesh) {

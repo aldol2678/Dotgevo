@@ -50,9 +50,9 @@ class WorkshopTest(TestCase):
                         page.keyboard.down(key)
                         try:
                             page.wait_for_function("""c => {
-                                const dot = document.querySelector('#dot').transform.baseVal.getItem(0).matrix;
-                                return c.axis === 'x' ? (c.less ? dot.e <= c.v : dot.e >= c.v)
-                                    : (c.less ? dot.f <= c.v : dot.f >= c.v);
+                                const dot = document.querySelector('#dot').dataset;
+                                const v = Number(c.axis === 'x' ? dot.boardX : dot.boardY);
+                                return c.less ? v <= c.v : v >= c.v;
                             }""", arg=criterion, timeout=3500)
                         finally:
                             page.keyboard.up(key)
@@ -69,12 +69,16 @@ class WorkshopTest(TestCase):
                     page.wait_for_selector("#apply:enabled")
                     self.assertIn("SELECTION 01", page.locator(".selection").inner_text())
                     self.assertEqual(page.locator(".tool").count(), 3)
+                    self.assertGreaterEqual(page.locator(".cliff-face").count(), 6)
+                    self.assertEqual(page.locator(".gorge").count(), 4)
+                    preview_points = page.locator(".tile-top").get_attribute("points")
                     shot = os.getenv("WORKSHOP_SHOT")
                     if shot:
                         page.screenshot(path=shot)
                     page.keyboard.press("Enter")
                     page.wait_for_selector("body[data-phase=cross]")
                     self.assertFalse(page.locator(".conversation").is_visible())
+                    self.assertEqual(page.locator(".tile-top").get_attribute("points"), preview_points)
                     axis("ArrowDown", "y", 260)
                     page.keyboard.down("ArrowRight")
                     try:

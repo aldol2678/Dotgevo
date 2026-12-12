@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="./src/v2/workshop.css">
 </head>
 <body data-phase="select">
-<header class="bar"><a href="./index.html">DOTGEVO</a><span>TXT / PAINT / VIEWPORT / <b>AI WORKSHOP</b></span><span class="local">LOCAL SESSION</span></header>
+<header class="bar"><a href="./index.html">DOTGEVO</a><nav aria-label="Program tabs"><span>untitled.txt</span><span>canvas.png</span><span>scene.blend</span><b>AI WORKSHOP</b></nav><span class="local">LOCAL SESSION</span></header>
+<div class="toolbelt"><span>Installed Tools</span><span>↗ Lasso Selection</span><span>◇ Bridge Patch</span><span>≋ Paper Foley</span></div>
 <main class="workspace">
   <aside class="conversation" aria-label="Workshop chat">
     <h1>AI Workshop</h1>
@@ -32,23 +33,19 @@
     <div class="artifact-bar"><b>Artifact preview</b><span>scene.blend / bridge-01</span><span id="version">SOURCE</span></div>
     <svg id="board" viewBox="0 0 980 540" tabindex="0" role="group" aria-label="Workshop field. Use arrow keys or WASD to draw a loop around the missing tile.">
       <defs>
-        <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" fill="none" stroke="#262e35" stroke-width="1"/></pattern>
-        <pattern id="paper" width="320" height="200" patternUnits="userSpaceOnUse"><rect width="320" height="200" fill="#d9d0b8"/><image href="./assets/paper/paper-quiet.webp" width="320" height="200" opacity=".22" preserveAspectRatio="xMidYMid slice"/></pattern>
+        <pattern id="paper-front" width="260" height="175" patternUnits="userSpaceOnUse"><rect width="260" height="175" fill="#ead6bb"/><image href="./assets/paper/paper-quiet.webp" width="260" height="175" opacity=".27" preserveAspectRatio="xMidYMid slice"/></pattern>
+        <pattern id="paper-back" width="266" height="180" patternUnits="userSpaceOnUse"><rect width="266" height="180" fill="#efdec7"/><image href="./assets/paper/paper-creased.webp" width="266" height="180" opacity=".24" preserveAspectRatio="xMidYMid slice"/></pattern>
+        <radialGradient id="dot-ball" cx=".37" cy=".28" r=".75"><stop stop-color="#4d4e60"/><stop offset=".48" stop-color="#1c1c2a"/><stop offset="1" stop-color="#101019"/></radialGradient>
+        <linearGradient id="preview-paper" x2="0" y2="1"><stop stop-color="#f4e6d7"/><stop offset="1" stop-color="#ddbea5"/></linearGradient>
       </defs>
-      <rect width="980" height="540" fill="#181e24"/><rect width="980" height="540" fill="url(#grid)"/>
-      <g id="land"></g>
-      <g id="rail"></g>
-      <g id="tile"></g>
-      <g id="markers" aria-hidden="true">
-        <text x="76" y="111">A / EDIT BANK</text><text x="656" y="111">B / LANDING</text>
-        <text x="408" y="108" id="rail-label">EDIT RAIL</text>
-        <text x="610" y="507">Selection mask · 01</text>
-      </g>
-      <circle id="waypoint" r="18" cx="880" cy="264"/><path id="waypoint-arrow" d="M875 258l7 6-7 6"/>
+      <rect width="980" height="540" fill="url(#preview-paper)"/>
+      <rect width="980" height="540" fill="url(#paper-front)" opacity=".38"/>
+      <g id="land"></g><g id="rail"></g><g id="tile"></g>
+      <g id="waypoint"><circle r="16"/><path d="M-3-5l6 5-6 5"/></g>
       <polyline id="ink-path" points=""/><polygon id="selected" points=""/>
-      <g id="dot"><circle id="ink-ring" r="16" pathLength="100" transform="rotate(-90)"/><circle r="9" fill="#211e20" stroke="#f0dfbb" stroke-width="1.5"/><circle r="3.2" fill="#f17557"/></g>
+      <g id="dot"><ellipse cx="1" cy="11" rx="15" ry="6" fill="#292338" opacity=".38"/><circle id="ink-ring" r="20" pathLength="100" transform="rotate(-90)"/><circle r="13.5" fill="url(#dot-ball)" stroke="#fff6e9" stroke-width="1.8"/><circle cx="3.5" cy="-4.5" r="3.5" fill="#fff6ed"/></g>
     </svg>
-    <div class="controls"><span><kbd>WASD</kbd> or <kbd>↑ ↓ ← →</kbd> Move</span><span id="objective" role="status">Outline the broken tile.</span><span>INK <b id="ink-number"></b></span></div>
+    <div class="controls"><span><kbd>WASD</kbd> or <kbd>↑ ↓ ← →</kbd> Move</span><span id="objective" role="status">Outline the broken tile.</span><span class="ink-readout">INK HP <i class="ink-meter"><i id="ink-meter-fill"></i></i> <b id="ink-number"></b></span></div>
   </section>
 </main>
 <script type="module" src="./src/v2/workshop-ui.js"></script>
