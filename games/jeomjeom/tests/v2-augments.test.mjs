@@ -86,7 +86,7 @@ test('one refill tick per successful loop, no reward for misses, transition and 
 });
 
 test('all v1 identities in v2, isolated deterministic draft, one valid pick, no clock or dash leak', () => {
-  const ids = Object.keys(AUGMENT).sort();
+  const ids = [...Object.keys(AUGMENT), 'stencil'].sort();
   assert.deepEqual(POOLS.flat().sort(), ids);
   assert.deepEqual(Object.keys(COPY.build.cards).sort(), ids);
   const g = game();

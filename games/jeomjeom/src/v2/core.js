@@ -8,6 +8,7 @@ import { mulberry32 } from '../rng.js';
 import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso.js';
 import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
 import { makePaperImprint } from './paper-imprint.js';
+import { armStencil, tickStencil } from './stencil.js';
 
 export { WINDOW_ORDER };
 
@@ -41,6 +42,8 @@ export class CoreGame {
     this.time = 0; // play time (excludes hitstop)
     this.events = [];
     this.paperImprint = null;
+    this.stencil = null;
+    this.stencilPrint = null;
     this.imprintShape = null;
     this.entities = [];
     this.hazards = [];
@@ -190,6 +193,7 @@ export class CoreGame {
     this.fold = null;
     this.foldTimer = 0;
     this.carryFold = index === 2 ? this.imprintShape : null;
+    this.stencil = null;
     this.allyUse.butterflies = 0;
     this.allyUse.foxInk = 0;
     this.windowIndex = index;
@@ -285,6 +289,7 @@ export class CoreGame {
     this._updateHazards(dt);
     this._updatePillars(dt);
     if (closed) this._resolveLoop(closed);
+    tickStencil(this);
     if (this.mode === 'play') tickFold(this, dt);
     this._contacts();
     this._ripGauge();
@@ -389,7 +394,8 @@ export class CoreGame {
     }
     if (!caught.length) {
       this.stats.emptyLoops++;
-      this.emit('emptyLoop', { loop, area, closedBy });
+      const armed = armStencil(this, loop, centroid);
+      this.emit('emptyLoop', { loop, area, closedBy, ...(armed ? { stencilArmed: true } : {}) });
       return;
     }
     // A close call: something that hurts was right next to the player when the loop shut.

@@ -7,6 +7,8 @@ import { ParticlePool } from '../particles.js';
 import { PaperEffects, paperBitmap, paperEraserWarning } from '../paper-assets.js';
 import { drawFolds } from './fold-art.js';
 import { FoldFx } from './fold-fx.js';
+import { drawStencil } from './stencil-art.js';
+import { drawPaperCube, drawViewportClips } from './viewport-paper.js';
 import { FOLD_MESH_DIR, preloadFoldArt } from './fold-assets.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
@@ -68,6 +70,7 @@ export class Renderer {
     this.rip = null;
     this.tiltT = 0;
     this.clock = 0;
+    this.toolEquip = null;
     this.tools = new ToolEffects();
     this.cuts = new CutEffects(reducedMotion);
     this.ripSnap = document.createElement('canvas');
@@ -83,6 +86,9 @@ export class Renderer {
       this.tools.consume(e);
       this.foldFx.consume(e, this.g);
       switch (e.type) {
+        case 'picked':
+          if (!this.reducedMotion) this.toolEquip = { id: e.id, run: this.g.picks, until: this.clock + 0.45 };
+          break;
         case 'fold': {
           if (!e.ally) break;
           const c = P(e.x, e.y);
@@ -116,7 +122,7 @@ export class Renderer {
           let cx = 0, cy = 0;
           for (const q of e.loop) { cx += q.x / e.loop.length; cy += q.y / e.loop.length; }
           const c = P(cx, cy);
-          this.particles.floatText(c.x, c.y, COPY.guide.empty, 'pencil', 0.8);
+          this.particles.floatText(c.x, c.y - (e.stencilArmed ? 18 : 0), e.stencilArmed ? COPY.guide.stencil : COPY.guide.empty, e.stencilArmed ? 'cobalt' : 'pencil', 0.8);
           break;
         }
         case 'scrap': {
@@ -151,6 +157,7 @@ export class Renderer {
           break;
         }
         case 'hit': {
+          if (e.lost > 0 && !this.reducedMotion) this.inkRingHit = { player: this.g.player, at: this.clock };
           const c = P(e.x, e.y);
           if (e.blocked) {
             this.particles.ring(c.x, c.y, 48, '#3889ee', 0.42);
@@ -255,7 +262,8 @@ export class Renderer {
     if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
     surround(ctx, g, false, this.cam);
-    loadout(ctx, g);
+    const equip = this.toolEquip;
+    loadout(ctx, g, equip?.run === g.picks && equip.until > this.clock ? equip.id : null);
     ctx.save();
     const a = g.arena;
     ctx.beginPath();
@@ -263,6 +271,7 @@ export class Renderer {
     ctx.clip();
     this._page(ctx);
     if (g.windowName === 'paint') this.tools.paint(ctx, g, this.reducedMotion);
+    drawStencil(ctx, this.cam, g, this.reducedMotion);
     this._pillars(ctx, 'under');
     this._flashes(ctx);
     // Hazards, live targets and the player's line stay above the debris.
@@ -324,6 +333,7 @@ export class Renderer {
       for (let y = 0; y < a.h / s; y++) for (let x = (y % 2); x < a.w / s; x += 2) ctx.fillRect(a.x + x * s, a.y + y * s, s, s);
     } else {
       this._grid(ctx);
+      drawViewportClips(ctx,this.cam,a);
     }
   }
 
@@ -344,9 +354,9 @@ export class Renderer {
     const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
     const ax0 = P(a.x, cy), ax1 = P(a.x + a.w, cy), ay0 = P(cx, a.y), ay1 = P(cx, a.y + a.h);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(228,69,31,0.6)';
+    ctx.strokeStyle = 'rgba(228,69,31,0.32)';
     ctx.beginPath(); ctx.moveTo(ax0.x, ax0.y); ctx.lineTo(ax1.x, ax1.y); ctx.stroke();
-    ctx.strokeStyle = 'rgba(120,180,60,0.6)';
+    ctx.strokeStyle = 'rgba(120,180,60,0.28)';
     ctx.beginPath(); ctx.moveTo(ay0.x, ay0.y); ctx.lineTo(ay1.x, ay1.y); ctx.stroke();
   }
 
@@ -474,28 +484,26 @@ export class Renderer {
       }
       ctx.restore();
     }
-    if (p.shield > 0) {
-      ctx.fillStyle = 'rgba(72,166,255,.15)';
-      ctx.strokeStyle = vp ? '#83dcff' : '#137bd2';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let j = 0; j < 6; j++) {
-        const a = Math.PI * (j / 3 - .5);
-        ctx.lineTo(s.x + Math.cos(a)*23*s.s, s.y + Math.sin(a)*23*s.s);
-      }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+    const r = p.r * s.s * (p.dashT > 0 ? 1.25 : 1);
+    const ink = clamp(p.ink / g.T.INK_MAX, 0, 1);
+    // Screen-space: the ring stays circular on the tilted board and visible on invulnerability blink frames.
+    if (ink > 0) {
+      const hit = this.inkRingHit;
+      const pulse = !this.reducedMotion && hit?.player === p ? clamp(1 - (this.clock - hit.at) / 0.24, 0, 1) : 0;
+      const start = -Math.PI / 2;
+      ctx.save();
+      ctx.strokeStyle = ink < 0.25 ? (vp ? '#ffad66' : '#ac4608') : (vp ? '#74e4c6' : '#08715f');
+      ctx.globalAlpha = 0.75 + pulse * 0.25;
+      ctx.lineWidth = 2 + pulse * 0.75;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(s.x, s.y, r + 7, start, start + 2 * Math.PI * ink); ctx.stroke();
+      ctx.restore();
     }
     if (blink && !this.reducedMotion && p.dashT <= 0) return;
-    const r = p.r * s.s * (p.dashT > 0 ? 1.25 : 1);
     ctx.fillStyle = vp ? PALETTE.paper : PALETTE.ink;
     ctx.beginPath(); ctx.arc(s.x, s.y, r + 2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = PALETTE.vermilion;
     ctx.beginPath(); ctx.arc(s.x + p.dirX * 2, s.y + p.dirY * 2, r * 0.38, 0, Math.PI * 2); ctx.fill();
-    {
-      ctx.strokeStyle = vp ? '#74e4c6' : '#305bfa';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(s.x, s.y, r + 7, -Math.PI / 2, Math.PI * (1.5 - 2 * p.dashCd / g.T.DASH_CD)); ctx.stroke();
-    }
   }
 
   _hazards(ctx) {
@@ -579,6 +587,7 @@ export class Renderer {
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.beginPath(); ctx.ellipse(sh.x, sh.y, e.r * sh.s, e.r * sh.s * 0.45, 0, 0, Math.PI * 2); ctx.fill();
       }
+      if (vp && e.kind === 'cube') { drawPaperCube(ctx,this.cam,e); continue; }
       if (vp && this._model(ctx, e)) continue; // drawn in 3D; otherwise the 2D sprite below
       const s = this.cam.project(e.x, e.y, h + (vp ? e.r * 0.6 : 0));
       ctx.save();

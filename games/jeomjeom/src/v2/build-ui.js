@@ -2,6 +2,7 @@ import { alliesOn, finishes, finishOf } from './folds.js';
 import { paint, swatch, texture } from './fold-art.js';
 import { foldImage } from './fold-assets.js';
 import { COPY } from './copy.js';
+import { stencilView } from './stencil.js';
 const B = COPY.build;
 const ivory = '#fbf7ec',
   dark = '#191d29',
@@ -51,13 +52,69 @@ export function vitals(c, g) {
   c.restore();
 }
 
-export function loadout(c, g) {
-  c.save();
-  g.picks.forEach(({ id }, i) => {
-    const x = 548 + i * 115;
-    box(c, x, 37, 110, 23, '#181b24', 3);
-    text(c, B.cards[id][0], x + 55, 49, 12, id === 'restore' && !g.reserve ? '#a4aaba' : mint, 700, 'center', 104);
+const slotColor = [blue, '#ff9b80', mint];
+const pathCache = new Map();
+const toolPath = id => {
+  if (!pathCache.has(id)) pathCache.set(id, new Path2D(icons[id]));
+  return pathCache.get(id);
+};
+
+// Read-only view of the run's tools. The phase index is stable, even in QA starts.
+export function toolSlots(g) {
+  return B.slots.map((label, stage) => {
+    const id = g.picks.find(p => p.stage === stage)?.id ?? null;
+    const meter = id === 'purification' ? { kind: 'pips', value: g.refill, max: g.T.VITALS.HEAL_EVERY } :
+      id === 'reverberation' ? { kind: 'bar', value: 1 - Math.min(1, g.reverbCd / g.T.AUGMENT.FREEZE_CD), max: 1 } :
+      id === 'stencil' && g.windowName === 'paint' ? { kind: 'pips', value: stencilView(g)?.state === 'ready' ? 1 : 0, max: 1 } : null;
+    return { id, label, stage, meter, spent: id === 'restore' && !g.reserve };
   });
+}
+
+function slotStrip(c, g, x, y, { selection = null, equipped = null } = {}) {
+  text(c, selection ? B.preview : B.installed, x, y + 12, 11, '#c2ceda', 800, 'left', 85);
+  for (const s of toolSlots(g)) {
+    const sx = x + 92 + s.stage * 94, accent = slotColor[s.stage];
+    const candidate = !s.id && s.stage === g.windowIndex ? selection : null;
+    const id = s.id ?? candidate;
+    const hot = !!s.id && equipped === s.id;
+    box(c, sx, y, 90, 24, hot ? '#356055' : candidate ? '#263548' : '#181b24', 3);
+    box(c, sx, y + 2, 2, 20, s.id || candidate ? accent : '#495260', 1);
+    if (id) {
+      c.save();
+      c.translate(sx + 12, y + 12);
+      c.scale(0.105, 0.105);
+      c.lineWidth = 12;
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      c.strokeStyle = s.spent ? '#a4aaba' : accent;
+      c.stroke(toolPath(id));
+      c.restore();
+      text(c, B.cards[id][0], sx + 22, y + (s.meter ? 9 : 12), 11,
+        s.spent ? '#a4aaba' : ivory, 750, 'left', 65);
+    } else {
+      text(c, s.label, sx + 8, y + 8, 9, '#9caec0', 800, 'left');
+      text(c, B.unfilled, sx + 8, y + 17, 9, '#838e9f', 600, 'left');
+    }
+    if (s.meter?.kind === 'pips') {
+      for (let i = 0; i < s.meter.max; i++)
+        box(c, sx + 22 + i * 10, y + 16, 7, 3, i < s.meter.value ? accent : '#536274', 1);
+    } else if (s.meter?.kind === 'bar') {
+      box(c, sx + 22, y + 16, 46, 3, '#536274', 1);
+      if (s.meter.value > 0) box(c, sx + 22, y + 16, 46 * s.meter.value, 3, accent, 1);
+    }
+    if (hot) {
+      // The editor's cursor is a cosmetic gesture after the player's confirmation.
+      c.beginPath();
+      c.moveTo(sx + 72, y + 14); c.lineTo(sx + 72, y + 30); c.lineTo(sx + 77, y + 25);
+      c.lineTo(sx + 83, y + 25); c.closePath();
+      c.fillStyle = ivory; c.strokeStyle = dark; c.lineWidth = 1.5; c.fill(); c.stroke();
+    }
+  }
+}
+
+export function loadout(c, g, equipped = null) {
+  c.save();
+  slotStrip(c, g, 548, 37, { equipped });
   c.restore();
 }
 
@@ -70,6 +127,7 @@ const icons = {
   double_stroke: 'M-38 34L-9 -34H12L-17 34ZM2 34L31 -34H52L23 34Z',
   magnetism: 'M-37 -34V4A37 37 0 0 0 37 4V-34H14V4A14 14 0 0 1 -14 4V-34Z M-37 -13H-14M14 -13H37',
   purification: 'M0 -46Q3 -4 38 0Q3 5 0 46Q-5 6 -38 0Q-5 -5 0 -46ZM34 -38V-22M26 -30H42',
+  stencil: 'M-42 -20V-40H-23 M23 -40H42V-20 M42 20V40H23 M-23 40H-42V20 M-13 -14H13V14H-13Z',
   reverberation: 'M-29 -35Q-59 0 -29 35M-14 -21Q-32 0 -14 21M29 -35Q59 0 29 35M14 -21Q32 0 14 21M0 -6V6',
   paper_wings: 'M-50 -12L47 -40L16 41L-3 13L47 -40L-21 2L-17 29L-3 13',
   architect: 'M0 -42L38 -21V22L0 43L-38 22V-21ZM-38 -21L0 0L38 -21M0 0V43',
@@ -100,11 +158,11 @@ function card(c, id, i, active) {
     // Keep the icon legible on any sheet: a pale edge under the dark stroke (or the reverse in shade).
     c.lineWidth = 10;
     c.strokeStyle = active ? '#fffdf4cc' : '#0c0e16cc';
-    c.stroke(new Path2D(icons[id]));
+    c.stroke(toolPath(id));
   }
   c.lineWidth = 5;
   c.strokeStyle = finish ? (active ? dark : ivory) : active ? dark : color;
-  c.stroke(new Path2D(icons[id]));
+  c.stroke(toolPath(id));
   c.restore();
   if (finish) box(c, x + 12, y + 14, 32, 24, active ? '#fffdf4d9' : '#0c0e16d9', 3);
   text(c, '0' + (i + 1), x + 28, y + 26, 14, finish ? (active ? dark : ivory) : active ? dark : color, 800);
@@ -149,7 +207,8 @@ export function drawOffer(c, g, index) {
   text(c, B.title, 640, 121, 43, ivory, 900);
   text(c, g.windowIndex === 1 ? COPY.folds.line : B.note, 640, 166, 17, '#c7cedd', 500);
   g.offer.forEach((id, i) => card(c, id, i, i === index));
-  text(c, B.controls, 640, 570, 19, ivory);
+  slotStrip(c, g, 454, 533, { selection: g.offer[index] });
+  text(c, B.controls, 640, 578, 19, ivory);
   const v = g.T.VITALS;
   const hint = g.windowIndex ? B.crossing(v.WINDOW_HEAL, v.WINDOW_SHIELD) : B.recovery(v.HEAL_EVERY, v.HEAL);
   text(c, hint, 640, 618, 16, mint, 650);
