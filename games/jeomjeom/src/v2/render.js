@@ -157,6 +157,7 @@ export class Renderer {
           break;
         }
         case 'hit': {
+          if (e.lost > 0 && !this.reducedMotion) this.inkRingHit = { player: this.g.player, at: this.clock };
           const c = P(e.x, e.y);
           if (e.blocked) {
             this.particles.ring(c.x, c.y, 48, '#3889ee', 0.42);
@@ -483,28 +484,26 @@ export class Renderer {
       }
       ctx.restore();
     }
-    if (p.shield > 0) {
-      ctx.fillStyle = 'rgba(72,166,255,.15)';
-      ctx.strokeStyle = vp ? '#83dcff' : '#137bd2';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let j = 0; j < 6; j++) {
-        const a = Math.PI * (j / 3 - .5);
-        ctx.lineTo(s.x + Math.cos(a)*23*s.s, s.y + Math.sin(a)*23*s.s);
-      }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+    const r = p.r * s.s * (p.dashT > 0 ? 1.25 : 1);
+    const ink = clamp(p.ink / g.T.INK_MAX, 0, 1);
+    // Screen-space: the ring stays circular on the tilted board and visible on invulnerability blink frames.
+    if (ink > 0) {
+      const hit = this.inkRingHit;
+      const pulse = !this.reducedMotion && hit?.player === p ? clamp(1 - (this.clock - hit.at) / 0.24, 0, 1) : 0;
+      const start = -Math.PI / 2;
+      ctx.save();
+      ctx.strokeStyle = ink < 0.25 ? (vp ? '#ffad66' : '#ac4608') : (vp ? '#74e4c6' : '#08715f');
+      ctx.globalAlpha = 0.75 + pulse * 0.25;
+      ctx.lineWidth = 2 + pulse * 0.75;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(s.x, s.y, r + 7, start, start + 2 * Math.PI * ink); ctx.stroke();
+      ctx.restore();
     }
     if (blink && !this.reducedMotion && p.dashT <= 0) return;
-    const r = p.r * s.s * (p.dashT > 0 ? 1.25 : 1);
     ctx.fillStyle = vp ? PALETTE.paper : PALETTE.ink;
     ctx.beginPath(); ctx.arc(s.x, s.y, r + 2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = PALETTE.vermilion;
     ctx.beginPath(); ctx.arc(s.x + p.dirX * 2, s.y + p.dirY * 2, r * 0.38, 0, Math.PI * 2); ctx.fill();
-    {
-      ctx.strokeStyle = vp ? '#74e4c6' : '#305bfa';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(s.x, s.y, r + 7, -Math.PI / 2, Math.PI * (1.5 - 2 * p.dashCd / g.T.DASH_CD)); ctx.stroke();
-    }
   }
 
   _hazards(ctx) {
