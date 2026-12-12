@@ -172,6 +172,7 @@ export class Renderer {
         }
         case 'trailNick': {
           if (!this.reducedMotion) {
+            this.trailNickPulse = { nick: this.g.trail.nick, at: this.clock };
             const c = P(e.x, e.y);
             this.particles.ring(c.x, c.y, 20, '#f1a857', 0.22);
             this.particles.burst(c.x, c.y, 5, '#f1a857', 90, 'dot', 0.22);
@@ -179,6 +180,7 @@ export class Renderer {
           break;
         }
         case 'trailCut': {
+          this.trailNickPulse = null;
           const c = P(e.x, e.y);
           this.particles.burst(c.x, c.y, 5, 'pencil', 120, 'dot', 0.3);
           break;
@@ -443,6 +445,26 @@ export class Renderer {
     const life = g.trail.o.life;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    if (g.trail.nick && pts.length > 1) {
+      // A single continuous outline below the original ink makes spent protection readable at a glance.
+      // Scope the one-shot pulse to this nick object so a reset or new run cannot inherit it.
+      const hit = this.trailNickPulse;
+      const age = hit && hit.nick === g.trail.nick ? this.clock - hit.at : Infinity;
+      const pulse = !this.reducedMotion && age >= 0 && age < 0.18 ? 1 - age / 0.18 : 0;
+      ctx.save();
+      ctx.strokeStyle = pulse > 0
+        ? `rgb(255,${Math.round(128 + pulse * 63)},${Math.round(48 + pulse * 55)})`
+        : vp ? '#ff8638' : '#e66b22';
+      ctx.lineWidth = 11 + pulse * 4;
+      const a = this.cam.project(pts[0].x, pts[0].y);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      for (let i = 1; i <= pts.length; i++) {
+        const pt = i === pts.length ? g.player : pts[i];
+        const b = this.cam.project(pt.x, pt.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke(); ctx.restore();
+    }
     for (let i = 1; i < pts.length; i++) {
       const a = this.cam.project(pts[i - 1].x, pts[i - 1].y), b = this.cam.project(pts[i].x, pts[i].y);
       const fade = 1 - pts[i].age / life;
@@ -456,30 +478,6 @@ export class Renderer {
       ctx.strokeStyle = vp ? PALETTE.paper : PALETTE.ink;
       ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    if (g.trail.nick && pts.length > 1) {
-      // The dark stroke stays connected; only its fine inset fracture shows the spent absorb.
-      // Endpoints never move, and the zigzags are stable as the camera and ink move.
-      ctx.save();
-      ctx.strokeStyle = vp ? '#ffd08b' : '#bd732c';
-      ctx.globalAlpha = 0.88;
-      ctx.lineWidth = 1.5;
-      let a = this.cam.project(pts[0].x, pts[0].y);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y);
-      for (let i = 1; i <= pts.length; i++) {
-        const pt = i === pts.length ? g.player : pts[i];
-        const b = this.cam.project(pt.x, pt.y);
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-        if (d > 3) {
-          const bend = ((Math.floor(pt.x / 11) + Math.floor(pt.y / 11)) & 1 ? 1 : -1) * Math.min(1.25, d / 7);
-          const nx = -dy * bend / d, ny = dx * bend / d;
-          ctx.lineTo(a.x + dx * 0.38 + nx, a.y + dy * 0.38 + ny);
-          ctx.lineTo(a.x + dx * 0.64 - nx, a.y + dy * 0.64 - ny);
-        }
-        ctx.lineTo(b.x, b.y);
-        a = b;
-      }
-      ctx.stroke(); ctx.restore();
     }
     // the start point beats when coming back to it would close a loop that counts (v1 §3.7.6)
     const start = g.trail.closableStart(g.player.x, g.player.y);
