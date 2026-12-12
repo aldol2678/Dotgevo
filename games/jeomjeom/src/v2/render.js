@@ -457,22 +457,29 @@ export class Renderer {
       ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
-    const nick = g.trail.visibleNick;
-    if (nick) {
-      const a = this.cam.project(nick.a.x, nick.a.y), b = this.cam.project(nick.b.x, nick.b.y);
-      const n = this.cam.project(nick.x, nick.y);
-      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    if (g.trail.nick && pts.length > 1) {
+      // The dark stroke stays connected; only its fine inset fracture shows the spent absorb.
+      // Endpoints never move, and the zigzags are stable as the camera and ink move.
       ctx.save();
-      ctx.translate(n.x, n.y);
-      ctx.rotate(angle);
-      // A two-tone nick sits across the intact stroke, at the actual contact.
-      ctx.strokeStyle = vp ? '#141a20' : '#F7F4EE';
-      ctx.lineWidth = 4.5;
-      ctx.beginPath(); ctx.moveTo(-3, -6); ctx.lineTo(1, -1); ctx.lineTo(-1, 1); ctx.lineTo(3, 6); ctx.stroke();
-      ctx.strokeStyle = vp ? '#ffc773' : '#b44a1b';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
+      ctx.strokeStyle = vp ? '#ffd08b' : '#bd732c';
+      ctx.globalAlpha = 0.88;
+      ctx.lineWidth = 1.5;
+      let a = this.cam.project(pts[0].x, pts[0].y);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      for (let i = 1; i <= pts.length; i++) {
+        const pt = i === pts.length ? g.player : pts[i];
+        const b = this.cam.project(pt.x, pt.y);
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+        if (d > 3) {
+          const bend = ((Math.floor(pt.x / 11) + Math.floor(pt.y / 11)) & 1 ? 1 : -1) * Math.min(1.25, d / 7);
+          const nx = -dy * bend / d, ny = dx * bend / d;
+          ctx.lineTo(a.x + dx * 0.38 + nx, a.y + dy * 0.38 + ny);
+          ctx.lineTo(a.x + dx * 0.64 - nx, a.y + dy * 0.64 - ny);
+        }
+        ctx.lineTo(b.x, b.y);
+        a = b;
+      }
+      ctx.stroke(); ctx.restore();
     }
     // the start point beats when coming back to it would close a loop that counts (v1 §3.7.6)
     const start = g.trail.closableStart(g.player.x, g.player.y);
