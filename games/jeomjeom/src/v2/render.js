@@ -170,6 +170,14 @@ export class Renderer {
           this.hitFlash = 0.18;
           break;
         }
+        case 'trailNick': {
+          if (!this.reducedMotion) {
+            const c = P(e.x, e.y);
+            this.particles.ring(c.x, c.y, 20, '#f1a857', 0.22);
+            this.particles.burst(c.x, c.y, 5, '#f1a857', 90, 'dot', 0.22);
+          }
+          break;
+        }
         case 'trailCut': {
           const c = P(e.x, e.y);
           this.particles.burst(c.x, c.y, 5, 'pencil', 120, 'dot', 0.3);
@@ -448,6 +456,23 @@ export class Renderer {
       ctx.strokeStyle = vp ? PALETTE.paper : PALETTE.ink;
       ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    const nick = g.trail.visibleNick;
+    if (nick) {
+      const a = this.cam.project(nick.a.x, nick.a.y), b = this.cam.project(nick.b.x, nick.b.y);
+      const n = this.cam.project(nick.x, nick.y);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      ctx.save();
+      ctx.translate(n.x, n.y);
+      ctx.rotate(angle);
+      // A two-tone nick sits across the intact stroke, at the actual contact.
+      ctx.strokeStyle = vp ? '#141a20' : '#F7F4EE';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(-3, -6); ctx.lineTo(1, -1); ctx.lineTo(-1, 1); ctx.lineTo(3, 6); ctx.stroke();
+      ctx.strokeStyle = vp ? '#ffc773' : '#b44a1b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
     }
     // the start point beats when coming back to it would close a loop that counts (v1 §3.7.6)
     const start = g.trail.closableStart(g.player.x, g.player.y);

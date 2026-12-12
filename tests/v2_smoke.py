@@ -126,6 +126,34 @@ class V2Smoke(TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_first_trail_projectile_nicks_then_second_cuts(self):
+        page, errors = self.open("?seed=3&window=1")
+        self.addCleanup(page.close)
+        page.evaluate("""() => {
+            const g = window.__dotgevoV2.game;
+            g.start();
+            g.entities = [];
+            for (const k of Object.keys(g.timers)) g.timers[k] = Infinity;
+            g.player.x = 690; g.player.y = 360;
+            g.trail.reset(390, 360);
+            for (let x = 402; x <= 690; x += 12) g.trail.update(1/60, x, 360);
+            g.spawn('paint', 533, 360, { vx: 0, vy: 0 });
+            g._contacts();
+        }""")
+        page.wait_for_function("window.__dotgevoV2.log.some(e => e.type === 'trailNick')")
+        self.assertEqual(page.evaluate(f"{STATE}.stats.trailCuts"), 0)
+        self.assertGreater(page.evaluate(f"{STATE}.trailPoints"), 20)
+        self.shot(page, "trail-b-first-shot")
+        page.evaluate("""() => {
+            const g = window.__dotgevoV2.game;
+            g.spawn('paint', 533, 360, { vx: 0, vy: 0 });
+            g._contacts();
+        }""")
+        page.wait_for_function("window.__dotgevoV2.log.some(e => e.type === 'trailCut')")
+        self.assertEqual(page.evaluate(f"{STATE}.stats.trailCuts"), 1)
+        self.assertLess(page.evaluate(f"{STATE}.trailPoints"), 20)
+        self.assertEqual(errors, [])
+
     def test_card_controls_and_restart(self):
         page, errors = self.open("?seed=7")
         self.addCleanup(page.close)

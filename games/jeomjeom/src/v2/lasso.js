@@ -96,14 +96,22 @@ export class Trail {
     this.o = { ...LASSO_DEFAULTS, ...opts };
     this.points = [];
     this.length = 0;
+    this.nick = null;
   }
 
   reset(x, y) {
     this.points = [{ x, y, age: 0 }];
     this.length = 0;
+    this.nick = null;
   }
 
   get tip() { return this.points[this.points.length - 1] || null; }
+
+  // Keep the damage marker only while both samples of its original segment are visible.
+  get visibleNick() {
+    const n = this.nick;
+    return n && this.points.includes(n.a) && this.points.includes(n.b) ? n : null;
+  }
 
   _dropOldest() {
     const p0 = this.points.shift();
@@ -163,11 +171,20 @@ export class Trail {
    * the cut and the player survives. Returns the cut point, or null. The segment at the player's tip is
    * left alone so the player's own body never cuts its own line.
    */
-  cutBy(x, y, r) {
+  cutBy(x, y, r, { soften = false } = {}) {
     const pts = this.points;
     for (let i = pts.length - 3; i >= 0; i--) {
       const a = pts[i], b = pts[i + 1];
       if (distToSegment(x, y, a.x, a.y, b.x, b.y) <= r) {
+        // A cutting projectile can spend one absorb for the entire current stroke.
+        // Trimming preserves that spent state; only reset starts a new stroke.
+        if (soften && !this.nick) {
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+          const contact = { x: a.x + dx * u, y: a.y + dy * u };
+          this.nick = { ...contact, a, b };
+          return { ...contact, nicked: true };
+        }
         const cut = { x: b.x, y: b.y };
         const removed = pts.splice(0, i + 1);
         this.length = 0;
