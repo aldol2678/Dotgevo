@@ -8,6 +8,8 @@ import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
 import { loadBest, recordBest } from './summary.js';
+import { FOLD_CUES, foldCues, shieldCue } from './fold-sounds.js';
+import { foldArtState } from './fold-assets.js';
 
 const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
 const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
@@ -30,7 +32,9 @@ async function boot() {
   const bgReady = renderer.bg.load();
   const modelsReady = renderer.models.load();
   const layerReady = modelsReady.then(() => renderer.layer3d.init(renderer.models)); // false: code-drawn art stays
+  const foldReady = modelsReady.then(() => renderer.foldModels.load(renderer.foldModels.dir)).then(() => layerReady).then(() => renderer.layer3d.addProps(renderer.foldModels));
   const audio = new AudioSystem();
+  audio.preloadFoldCues(FOLD_CUES);
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
   let paused = false;
   // Best score (GDD v2.0 §9). A run that had QA help at any point is shown but never recorded.
@@ -63,6 +67,7 @@ async function boot() {
     renderer.rip = null;
     renderer.particles.clear();
     renderer.paperEffects.clear();
+    renderer.foldFx.clear(); // no farewell: a restart is not a fold running its course
   };
 
   const begin = () => {
@@ -115,7 +120,10 @@ async function boot() {
     dash: dashPressed,
   });
 
+  // What the old sounds fall back to when a fold cue cannot play.
+  const CUE_FALLBACK = { airWing: () => audio.playFold(2), bulwark: () => audio.playRollBeat(), prism: () => audio.playRollBeat() };
   const playSounds = (events) => {
+    for (const cue of foldCues(events)) audio.playFoldCue(cue, CUE_FALLBACK[cue]);
     for (const e of events) {
       switch (e.type) {
         case 'offer':
@@ -125,7 +133,7 @@ async function boot() {
           audio.playToast();
           break;
         case 'picked': audio.playFaceClose(true, 7); break;
-        case 'recover': audio.playPickup(3); break;
+        case 'recover': if (!shieldCue(e)) audio.playPickup(3); break;
         case 'start': audio.playStart(); break;
         case 'cut':
           audio.playCut();
@@ -146,11 +154,8 @@ async function boot() {
           if (e.shape === 'poly') audio.playVoiceWave();
           else audio.playFold(e.shape === 'square' ? 1 : 2);
           break;
-        case 'pulse':
-          if (e.shape === 'triangle') audio.playTear();
-          else if (e.shape === 'square') audio.playLand();
-          else audio.playRollBeat();
-          break;
+        // Planes, wall and the hologram echo have their own cues (fold-sounds.js). The tear stays the window's.
+        case 'pulse': if (e.shape === 'poly' && !e.echo) audio.playRollBeat(); break;
         case 'telegraph': audio.playShot('vermilion'); break;
         case 'pillar': audio.playFold(3); break;
         case 'bossHit': audio.playHit(); audio.playPaperCue('eraser', 0.3); break;
@@ -186,6 +191,10 @@ async function boot() {
     modelsReady,
     layer3d: () => renderer.layer3d.state(), // the three.js layer: on or off, and frames drawn per kind
     layerReady,
+    foldReady, // companion GLBs joined the 3D layer (false: WebP stands in)
+    foldArt: () => foldArtState(), // which fold WebPs loaded
+    foldFx: () => renderer.foldFx.state(),
+    audio,
     log: [],
   };
 
@@ -209,7 +218,7 @@ async function boot() {
         playSounds(game.events);
         keepBest(game.events);
         const log = window.__dotgevoV2.log;
-        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack });
+        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack, ally: e.ally, echo: e.echo, reflect: e.reflect, by: e.by });
         if (log.length > 400) log.splice(0, log.length - 400);
         game.events.length = 0;
       }

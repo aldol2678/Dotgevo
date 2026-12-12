@@ -32,6 +32,8 @@ export class CoreGame {
     this.refill = 0;
     this.reverbCd = 0;
     this.reserve = 0;
+    // Fold allies (proposal): shapes folded this run, and what the caps have already given out.
+    this.allyUse = { shapes: [], dragons: 0, butterflies: 0, foxInk: 0 };
     this.seed = seed >>> 0;
     this.rand = mulberry32(this.seed);
     this.arena = { ...T.ARENA };
@@ -61,7 +63,7 @@ export class CoreGame {
     this.won = false;
     this.endTimer = 0;
     this.stats = {
-      folds: 0, foldKills: 0, foldBlocks: 0, captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, absorbed: 0, healed: 0, dashKills: 0,
+      folds: 0, foldKills: 0, foldBlocks: 0, allies: 0, allyHealed: 0, captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, absorbed: 0, healed: 0, dashKills: 0,
       trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
     };
     this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
@@ -154,15 +156,17 @@ export class CoreGame {
 
   has(id) { return this.picks.some(p => p.id === id); }
 
-  _recover(health, guard = 0) {
+  /** Returns the ink actually restored. `by` names a fold source (hanji, fox, butterfly) for sound and art. */
+  _recover(health, guard = 0, by) {
     const p = this.player;
-    if (p.ink <= 0 || this.mode !== 'play') return;
+    if (p.ink <= 0 || this.mode !== 'play') return 0;
     const heal = Math.min(health, this.T.INK_MAX - p.ink);
     const shield = Math.min(guard, p.shieldCap - p.shield);
     p.ink += heal;
     p.shield += shield;
     this.stats.healed += heal;
-    if (heal || shield) this.emit('recover', { x: p.x, y: p.y, heal, shield });
+    if (heal || shield) this.emit('recover', { x: p.x, y: p.y, heal, shield, by });
+    return heal;
   }
 
   _rewardCut() {
@@ -186,6 +190,8 @@ export class CoreGame {
     this.fold = null;
     this.foldTimer = 0;
     this.carryFold = index === 2 ? this.imprintShape : null;
+    this.allyUse.butterflies = 0;
+    this.allyUse.foxInk = 0;
     this.windowIndex = index;
     this.windowName = WINDOW_ORDER[index];
     this.window = WINDOWS[this.windowName];
@@ -269,7 +275,7 @@ export class CoreGame {
     }
 
     if (this.carryFold) {
-      unfold(this, this.carryFold, this.player);
+      unfold(this, this.carryFold, this.player, { enemies: this.paperImprint?.enemies ?? 1, carried: true });
       this.carryFold = null;
     }
     this._movePlayer(dt, input);
@@ -433,7 +439,7 @@ export class CoreGame {
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
     if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
     if (exit) this._beginRip(exit);
-    else if (shape) unfold(this, shape, centroid);
+    else if (shape) unfold(this, shape, centroid, { enemies });
   }
 
   /** Catching many at once bursts the ink: everything hostile nearby goes too (the paint bucket). */
@@ -521,7 +527,7 @@ export class CoreGame {
     this.shake = Math.max(this.shake, 8);
     // Getting hit drops the loop you were drawing.
     this.trail.reset(p.x, p.y);
-    this.emit('hit', { x, y, by, ink: p.ink, blocked, lost });
+    this.emit('hit', { x, y, by, ink: p.ink, blocked, lost, shield: p.shield });
     if (p.ink <= 0) this._finish(false);
     else if (lost && this.reserve && p.ink <= T.AUGMENT.RESTORE_AT) {
       this._recover(this.reserve);
@@ -548,7 +554,7 @@ export class CoreGame {
     return {
       mode: this.mode, window: this.windowName, windowIndex: this.windowIndex, windowTime: +this.windowTime.toFixed(2),
       time: +this.time.toFixed(2), score: this.score, combo: this.combo, multiplier: +this.multiplier.toFixed(2),
-      fold: this.fold?.shape ?? null, finish: finishOf(this), foldCooldown: +this.foldTimer.toFixed(2),
+      fold: this.fold?.shape ?? null, ally: this.fold?.ally?.kind ?? null, allyUse: { ...this.allyUse, shapes: [...this.allyUse.shapes] }, finish: finishOf(this), foldCooldown: +this.foldTimer.toFixed(2),
       inkMax: this.T.INK_MAX, shield: p.shield, shieldCap: p.shieldCap, refill: this.refill,
       offer: this.offer?.slice() ?? null, picks: this.picks.map(p => p.id), reserve: this.reserve,
       ink: p.ink, player: { x: +p.x.toFixed(1), y: +p.y.toFixed(1), invuln: +p.invuln.toFixed(2), dashCd: +p.dashCd.toFixed(2) },

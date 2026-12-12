@@ -23,6 +23,9 @@ const n = (v) => v.toLocaleString('en-US');
 export const COPY = {
   folds: {
     names: { triangle: 'Air Wing', square: 'Bulwark', poly: 'Crane' },
+    allies: { fox: 'Fox', butterfly: 'Butterfly', dragon: 'Dragon' },
+    joined: (name) => `+ Paper ${name}`,
+    extra: 'Extra ally   ·   Fox returns ink   /   Butterfly mends   /   Dragon in VIEWPORT',
     ready: 'Fold ready', charging: 'Refolding', help: 'P  Help',
     line: 'Loop enemies to fold an ally every 8s. Your best PAINT loop returns in 3D.',
     map: '3 corners  ·  Planes   /   4  ·  Wall   /   5+  ·  Crane',

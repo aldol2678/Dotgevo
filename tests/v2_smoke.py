@@ -48,6 +48,23 @@ FITS_TILE = """async () => {
 }"""
 
 
+# Records every clip the page starts, so a test can say which sound a moment played (and that a mute played none).
+PLAY_SPY = """window.played = [];
+const play = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function () { window.played.push(this.src.split('/').pop()); return play.call(this); };"""
+
+# PAINT with one finish card, the player parked, and a fold of four corners round two pixels.
+SQUARE_FOLD = """(card) => {
+  const g = window.__dotgevoV2.game;
+  window.__dotgevoV2.god(true);
+  if (card && !g.picks.length) g.picks.push({ id: card, stage: 1 });
+  g.entities = []; g.fold = null; g.foldTimer = 0;
+  g.player.x = 540; g.player.y = 370;
+  g.spawn('pixel', 530, 380); g.spawn('pixel', 550, 380);
+  g._resolveLoop({loop:[{x:440,y:280},{x:640,y:280},{x:640,y:460},{x:440,y:460}], centroid:{x:540,y:370}, closedBy:'cross'});
+}"""
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -181,6 +198,118 @@ class V2Smoke(TestCase):
         page.evaluate("window.__dotgevoV2.restart()")
         s = page.evaluate(STATE)
         self.assertEqual((s["fold"], s["finish"], s["stats"]["folds"]), (None, "paper", 0))
+        self.assertEqual(errors, [])
+
+    def fold_page(self, query="?seed=7&window=1", init=None, **context):
+        ctx = self.browser.new_context(viewport={"width": 1280, "height": 720}, **context)
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.add_init_script(PLAY_SPY)
+        if init:
+            page.add_init_script(init)
+        page.goto(self.url + query)
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.evaluate("window.__dotgevoV2.foldReady")
+        page.keyboard.press("d")
+        return page, errors
+
+    def test_fold_studio_assets_cues_mute_and_restart(self):
+        page, errors = self.fold_page()
+        art = page.evaluate("fetch('assets/v2/fold/mesh/index.json').then(r => r.json()).then(j => j.models.slice().sort())")
+        page.wait_for_function("window.__dotgevoV2.foldArt().length === 14")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.layer3d().props"), art)
+        self.assertEqual(page.evaluate("window.__dotgevoV2.layer3d().kinds"), ["boss", "gizmo"])
+
+        # Gold wall: the wall cue at its pulse, and shots that really went back play reflect, never block with it.
+        page.evaluate(SQUARE_FOLD, "double_stroke")
+        page.evaluate("""() => { const g = window.__dotgevoV2.game;
+            g.spawn('pixel', 620, 370); for (let i = 0; i < 2; i++) g.spawn('paint', 575, 370); }""")
+        page.wait_for_function("window.__dotgevoV2.log.some(e => e.type === 'pulse')")
+        played = page.evaluate("window.played")
+        self.assertIn("bulwark.mp3", played)
+        self.assertEqual((played.count("reflect.mp3"), played.count("block.mp3")), (1, 0), played)
+        self.assertNotIn("sfx-13-land.mp3", played, "the boss landing stays the boss's")
+        self.assertNotIn("sfx-15-tear.mp3", played, "the tear stays the window's")
+        self.shot(page, "8-fold-wall-gold")
+        # It runs its course: one unfold, and a crease is left on the page.
+        page.wait_for_function(f"{STATE}.fold === null", timeout=8000)
+        page.wait_for_function("window.played.includes('unfold.mp3')")
+        self.assertIn("trace", page.evaluate("window.__dotgevoV2.foldFx().live"))
+
+        # Muted: the next fold plays nothing at all.
+        page.keyboard.press("m")
+        self.assertTrue(page.evaluate("window.__dotgevoV2.audio.muted"))
+        page.evaluate("window.played.length = 0")
+        page.evaluate(SQUARE_FOLD, None)
+        page.wait_for_function("window.__dotgevoV2.log.filter(e => e.type === 'pulse').length === 2")
+        self.assertEqual(page.evaluate("window.played"), [])
+        page.keyboard.press("m")
+
+        # Paused: the fold and its effects hold still.
+        page.keyboard.press("p")
+        held = page.evaluate(f"[{STATE}.foldCooldown, window.__dotgevoV2.foldFx().live.length]")
+        page.wait_for_timeout(300)
+        self.assertEqual(page.evaluate(f"[{STATE}.foldCooldown, window.__dotgevoV2.foldFx().live.length]"), held)
+        page.keyboard.press("p")
+
+        # Restarted mid-fold: gone with its effects, and no goodbye sound.
+        self.assertEqual(page.evaluate(STATE)["fold"], "square")
+        page.evaluate("window.played.length = 0; window.__dotgevoV2.restart()")
+        page.wait_for_timeout(400)
+        s = page.evaluate(STATE)
+        self.assertEqual((s["fold"], s["ally"], s["allyUse"]["shapes"]), (None, None, []))
+        self.assertEqual(page.evaluate("window.__dotgevoV2.foldFx().live"), [])
+        self.assertNotIn("unfold.mp3", page.evaluate("window.played"))
+        self.assertEqual(errors, [])
+
+    def carry_dragon(self, page):
+        """The best PAINT loop (three foes, all three shapes folded) comes back in VIEWPORT with the dragon."""
+        page.evaluate("""() => { const g = window.__dotgevoV2.game; window.__dotgevoV2.god(true);
+            g.entities = []; g.player.x = 540; g.player.y = 370; g.allyUse.shapes = ['square', 'poly'];
+            for (const x of [520, 540, 560]) g.spawn('pixel', x, 400);
+            g._resolveLoop({loop:[{x:480,y:260},{x:640,y:470},{x:330,y:470}], centroid:{x:540,y:400}, closedBy:'cross'});
+            g._beginRip({x:540,y:370}); }""")
+        page.wait_for_function(f"{STATE}.mode === 'augment'")
+        page.wait_for_timeout(500)
+        page.keyboard.press("Space")
+        page.wait_for_function(f"{STATE}.stats.folds === 2")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["window"], s["fold"], s["ally"]), ("viewport", "triangle", "dragon"))
+        self.assertEqual(page.evaluate("window.__dotgevoV2.foldFx().seen.rise"), 1)
+
+    def test_best_paint_companion_stands_up_in_viewport(self):
+        page, errors = self.fold_page()
+        self.carry_dragon(page)
+        page.wait_for_timeout(450)
+        self.shot(page, "9-rise-dragon")
+        page.wait_for_function("window.__dotgevoV2.layer3d().propFrames.dragon > 20")
+        layer = page.evaluate("window.__dotgevoV2.layer3d()")
+        self.assertTrue(layer["ok"], layer)
+        self.assertGreater(layer["propFrames"]["stairs"], 5, "the paper stairs carried it up")
+        page.wait_for_function("window.__dotgevoV2.foldFx().rise === null")
+        self.assertEqual(errors, [])
+
+    def test_fold_companions_without_webgl_and_with_reduced_motion(self):
+        # No WebGL: the same run, the companion drawn from its WebP.
+        page, errors = self.fold_page(init=NO_WEBGL)
+        self.assertFalse(page.evaluate("window.__dotgevoV2.foldReady"))
+        self.carry_dragon(page)
+        page.wait_for_timeout(700)
+        self.shot(page, "10-rise-no-webgl")
+        layer = page.evaluate("window.__dotgevoV2.layer3d()")
+        self.assertEqual((layer["ok"], layer["props"]), (False, []))
+        self.assertIn("dragon", page.evaluate("window.__dotgevoV2.foldArt()"))
+        self.assertEqual(errors, [])
+
+        # Reduced motion: the companion is simply there, nothing rises, and the fold still works.
+        page, errors = self.fold_page(reduced_motion="reduce")
+        self.carry_dragon(page)
+        self.assertIsNone(page.evaluate("window.__dotgevoV2.foldFx().rise"))
+        page.wait_for_function("window.__dotgevoV2.log.some(e => e.type === 'pulse')")
+        self.shot(page, "11-fold-reduced-motion")
         self.assertEqual(errors, [])
 
     def test_keyboard_loop_cuts(self):

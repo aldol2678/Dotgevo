@@ -6,6 +6,8 @@ import { PALETTE, clamp } from '../rng.js';
 import { ParticlePool } from '../particles.js';
 import { PaperEffects, paperBitmap, paperEraserWarning } from '../paper-assets.js';
 import { drawFolds } from './fold-art.js';
+import { FoldFx } from './fold-fx.js';
+import { FOLD_MESH_DIR, preloadFoldArt } from './fold-assets.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
@@ -54,6 +56,12 @@ export class Renderer {
     this.bg = new BgSet(); // window background photos; empty until main.js loads the list
     this.models = new ModelSet(); // GLB models by kind; empty until main.js loads the list
     this.layer3d = new ModelLayer(canvas.width, canvas.height); // draws them in VIEWPORT; off until main.js starts it
+    // Fold Studio: companion GLBs (their own list, so a missing one never touches the boss or gizmo),
+    // the WebP art that stands in for them, and the moments that outlive a frame.
+    this.foldModels = new ModelSet();
+    this.foldModels.dir = FOLD_MESH_DIR;
+    this.foldFx = new FoldFx(reducedMotion);
+    preloadFoldArt();
     this.flashes = []; // cut loops filling with ink
     this.banners = []; // big centre words (CUT ×5, SCROLL, …)
     this.ring = []; // telegraph rings etc.
@@ -73,7 +81,14 @@ export class Renderer {
     let cutBanner;
     for (const e of events) {
       this.tools.consume(e);
+      this.foldFx.consume(e, this.g);
       switch (e.type) {
+        case 'fold': {
+          if (!e.ally) break;
+          const c = P(e.x, e.y);
+          this.particles.floatText(c.x, c.y + 36, COPY.folds.joined(COPY.folds.allies[e.ally]), 'ochre', 1.1);
+          break;
+        }
         case 'cut': {
           this.flashes.push({ loop: e.loop, t: 0, n: e.n });
           const c = P(e.x, e.y);
@@ -206,6 +221,7 @@ export class Renderer {
     this.clock += dt;
     this.particles.update(dt);
     this.paperEffects.advance(dt);
+    this.foldFx.advance(dt);
     const w = g.window;
     if (w.view === 'viewport') this.tiltT = Math.min(1, this.tiltT + dt / 1.2);
     const ease = this.reducedMotion ? 1 : this.tiltT * this.tiltT * (3 - 2 * this.tiltT);
@@ -251,13 +267,16 @@ export class Renderer {
     this._flashes(ctx);
     // Hazards, live targets and the player's line stay above the debris.
     this.cuts.draw(ctx, this.cam, this.clock);
-    drawFolds(ctx, this.cam, g, this.reducedMotion);
+    const stage = g.windowName === 'viewport' ? this.layer3d : null; // companions stand up only on the tilted board
+    this.foldFx.drawUnder(ctx, this.cam, g);
+    drawFolds(ctx, this.cam, g, this.reducedMotion, stage, this.foldFx.riseState(g), this.clock);
     this._hazards(ctx);
     this._entities(ctx);
     this._guides(ctx);
     this._trail(ctx);
     this._player(ctx);
     this._pillars(ctx, 'over');
+    this.foldFx.drawOver(ctx, this.cam, g, stage, this.clock);
     this.particles.render(ctx);
     this.paperEffects.draw(ctx);
     this._banners(ctx);
