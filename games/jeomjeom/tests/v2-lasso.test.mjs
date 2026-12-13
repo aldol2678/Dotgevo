@@ -107,3 +107,18 @@ test('graze band', () => {
   assert.ok(!grazes(0, 0, 6, 8, 0, 4, 16), 'touching is a hit, not a graze');
   assert.ok(!grazes(0, 0, 6, 60, 0, 4, 16));
 });
+
+test('only a fresh stroke restores the absorb, not trimming the damaged stroke', () => {
+  const t = new Trail();
+  t.reset(0, 0);
+  for (let x = 12; x <= 144; x += 12) t.update(.01, x, 0);
+  assert.ok(t.cutBy(60, 1, 3, { soften: true }).nicked);
+  const visible = t.visibleNick;
+  assert.ok(visible && Math.abs(visible.x - 60) < 1e-8);
+  assert.ok(t.cutBy(96, 1, 3, { soften: true }).removed);
+  assert.equal(t.visibleNick, null);
+  assert.ok(t.cutBy(110, 1, 3, { soften: true }).removed, 'a partial cut does not give a new charge');
+  t.reset(0, 0);
+  for (let x = 12; x <= 144; x += 12) t.update(.01, x, 0);
+  assert.ok(t.cutBy(60, 1, 3, { soften: true }).nicked);
+});

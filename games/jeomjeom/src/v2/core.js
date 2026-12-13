@@ -466,7 +466,7 @@ export class CoreGame {
     for (const e of this.entities) {
       if (e.dead) continue;
       const K = KINDS[e.kind];
-      // trail: an eraser buff wipes bullets that touch the line; otherwise contact cuts the line
+      // The eraser buff has priority; otherwise the stroke absorbs its first cutting projectile only.
       if (K.cuts) {
         if (K.cuts === 'rect') {
           const cut = this.trail.cutWhere(pt => pt.x >= e.x - e.w / 2 - 4 && pt.x <= e.x + e.w / 2 + 4 && pt.y >= e.y - e.h / 2 - 4 && pt.y <= e.y + e.h / 2 + 4);
@@ -475,11 +475,14 @@ export class CoreGame {
           this._kill(e, 'eraser');
           continue;
         } else {
-          const cut = this.trail.cutBy(e.x, e.y, e.r);
+          const cut = this.trail.cutBy(e.x, e.y, e.r, { soften: K.bullet === true });
           if (cut) {
-            this.stats.trailCuts++;
-            this.emit('trailCut', { x: cut.x, y: cut.y, by: e.kind });
-            // The line breaks, but it also stops the shot: a bullet is spent on the cut.
+            if (cut.nicked) this.emit('trailNick', { x: cut.x, y: cut.y, by: e.kind });
+            else {
+              this.stats.trailCuts++;
+              this.emit('trailCut', { x: cut.x, y: cut.y, by: e.kind });
+            }
+            // Both a nick and a cut consume the shot at the line, before the body check.
             if (K.bullet) { e.dead = true; continue; }
           }
         }

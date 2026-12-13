@@ -127,27 +127,54 @@ test('the exit works with no recorded PAINT loop', () => {
   assert.equal(g.paperImprint, null);
 });
 
-test('a bullet touching the trail cuts it; with the eraser tool it is erased instead', () => {
-  const g = fresh();
+function straightStroke(g) {
   g.player.x = 300; g.player.y = 300;
   g.trail.reset(300, 300);
   for (let i = 0; i < 40; i++) g.step(DT, { x: 1, y: 0 });
-  const len = g.trail.points.length;
-  g.spawn('glyph', 360, 300, { vx: 0, vy: 0 });
-  g.step(DT, { x: 1, y: 0 });
-  assert.ok(g.trail.points.length < len, 'cut');
-  assert.ok(g.events.some(e => e.type === 'trailCut'));
+}
 
-  const h = fresh({ startWindow: 1 });
-  h.buffs.eraser = 5;
-  h.player.x = 300; h.player.y = 300;
-  h.trail.reset(300, 300);
-  for (let i = 0; i < 40; i++) h.step(DT, { x: 1, y: 0 });
-  const b = h.spawn('paint', 360, 300, { vx: 0, vy: 0 });
-  const n = h.trail.points.length;
-  h.step(DT, { x: 1, y: 0 });
-  assert.ok(b.dead, 'erased');
-  assert.ok(h.trail.points.length >= n, 'line kept');
+test('the same stroke spends its first projectile on a nick, then the next contact cuts', () => {
+  for (const [startWindow, kind] of [[0, 'glyph'], [1, 'paint'], [2, 'crumb']]) {
+    const g = fresh({ startWindow });
+    straightStroke(g);
+    const points = g.trail.points.slice();
+    const ink = g.player.ink;
+    const bullet = () => g.spawn(kind, 360, 301, { vx: 0, vy: 0 });
+    const first = bullet();
+    g._contacts();
+    assert.ok(first.dead, 'the first shot is spent');
+    assert.deepEqual(g.trail.points, points, 'the stroke stays intact');
+    assert.equal(g.player.ink, ink);
+    assert.equal(g.stats.trailCuts, 0);
+    assert.equal(g.events.filter(e => e.type === 'trailNick').length, 1);
+    const second = bullet();
+    g._contacts();
+    assert.ok(second.dead);
+    assert.ok(g.trail.points.length < points.length);
+    assert.equal(g.stats.trailCuts, 1);
+    assert.equal(g.events.filter(e => e.type === 'trailCut').length, 1);
+  }
+});
+
+test('the eraser tool spends no protection, while a caret still cuts an untouched line', () => {
+  const g = fresh({ startWindow: 1 });
+  straightStroke(g);
+  g.buffs.eraser = 5;
+  const b = g.spawn('paint', 360, 300, { vx: 0, vy: 0 });
+  g._contacts();
+  assert.ok(b.dead);
+  assert.equal(g.events.filter(e => e.type === 'trailNick').length, 0);
+  g.buffs.eraser = 0;
+  g.spawn('paint', 360, 300, { vx: 0, vy: 0 });
+  g._contacts();
+  assert.equal(g.events.filter(e => e.type === 'trailNick').length, 1);
+
+  const h = fresh();
+  straightStroke(h);
+  h.spawn('caret', 360, 300, { vx: 0, vy: 0 });
+  h._contacts();
+  assert.equal(h.stats.trailCuts, 1);
+  assert.ok(h.events.some(e => e.type === 'trailCut'));
 });
 
 test('swarmers hurt but do not cut the line', () => {
