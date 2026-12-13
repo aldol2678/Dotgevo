@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DOTGEVO · The Folded City</title>
+<link rel="stylesheet" href="./src/v2/fold-city.css">
+</head>
+<body data-phase="select">
+<header class="bar"><a href="./index.html"><i></i> DOTGEVO</a><span>AI WORKSHOP <b>↗</b> EXPORT 01</span><span>DOT TO WORLD</span></header>
+<main class="editor">
+  <aside class="revision">
+    <p class="eyebrow">EXPORTED WORLD / 01</p>
+    <h1>The Folded City</h1>
+    <p id="trace-kind" class="source"></p>
+    <div class="note">
+      <p class="eyebrow">REVISION · 01</p>
+      <h2 id="step">Find the blocked alley</h2>
+      <p id="objective" role="status">Draw a loop around the fold pin.</p>
+      <div id="edit-actions" hidden>
+        <div class="chip">SELECTION 01 <span>Fold wall</span></div>
+        <button type="button" id="apply">Apply fold <kbd>↵</kbd></button>
+        <button type="button" id="cancel">Clear selection <kbd>Esc</kbd></button>
+      </div>
+      <a id="export-again" href="./index.html" hidden>Back to DOTGEVO ↗</a>
+    </div>
+    <div class="lanes"><p><b>01</b> Upper alley · fold to open</p><p><b>02</b> Lower alley · lookout</p></div>
+  </aside>
+  <section class="artifact" aria-label="Exported world preview">
+    <header class="frame-title"><strong>World viewport</strong><span>folded.city</span><b>ARTIFACT 01</b></header>
+    <svg id="board" viewBox="0 0 980 620" tabindex="0" role="group" aria-label="Folded city playfield. Use WASD or the arrow keys to move.">
+      <defs>
+        <pattern id="paper" width="245" height="245" patternUnits="userSpaceOnUse"><rect width="245" height="245" fill="#e9c9a8"/><image width="245" height="245" opacity=".35" href="./assets/v2/workshop/paper-ivory.webp"/></pattern>
+        <linearGradient id="desk" x2="0%" y2="100%"><stop stop-color="#f3e0c8"/><stop offset="1" stop-color="#cfa88b"/></linearGradient>
+        <radialGradient id="shade" r=".75"><stop stop-color="#595568"/><stop offset="1" stop-color="#242133"/></radialGradient>
+        <pattern id="blueprint" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0v22" fill="none" stroke="#84664f" stroke-opacity=".18"/></pattern>
+      </defs>
+      <rect width="980" height="620" fill="url(#desk)"/><rect width="980" height="620" fill="url(#blueprint)"/>
+      <path d="M28 448 241 194 568 79 919 152 956 527 573 610 88 598z" fill="url(#shade)" opacity=".9"/>
+      <g id="terrain"></g><g id="buildings"></g>
+      <polygon id="gate"/><polygon id="ghost"/>
+      <polygon id="selected"/><polyline id="trace"/>
+      <g id="pin"><circle r="16"/><path d="M-5 1 2-6 6-2-2 6-5 6z"/></g>
+      <g id="finish"><circle r="16"/><path d="M-5-6 5 0-5 6"/></g>
+      <g id="dot"><ellipse rx="12" ry="4" cy="10" fill="#271c2f" opacity=".33"/><circle id="ring" r="15" pathLength="100" transform="rotate(-90)"/><circle r="10" fill="#232335" stroke="#fff5e2" stroke-width="1.5"/><circle cx="2" cy="-3" r="2.4" fill="#fff5e2"/></g>
+    </svg>
+    <footer class="controls"><span><kbd>WASD</kbd> / <kbd>↑ ↓ ← →</kbd> Move</span><span>PLAYER EDIT → WALKABLE WORLD</span><b>INK <span id="ink-copy">100%</span></b></footer>
+  </section>
+</main>
+<script type="module" src="./src/v2/fold-city-ui.js"></script>
+</body>
+</html>

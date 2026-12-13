@@ -2,6 +2,7 @@
 // URL: ?seed=N  ?window=0|1|2 (start window, QA)  ?god=1 (no ink loss, QA)  ?bot=1 (lasso bot plays)
 //      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
 
+import { saveImprint } from './world-export.js';
 import { cardAt } from './build-ui.js';
 import { AudioSystem } from '../audio.js';
 import { CoreGame } from './core.js';
@@ -19,6 +20,12 @@ async function boot() {
   const balance = await res.json();
   const params = new URLSearchParams(window.location.search);
   const canvas = document.getElementById('game-canvas');
+  const workshop = document.getElementById('open-workshop');
+  workshop?.addEventListener('click', () => {
+    let storage = null;
+    try { storage = sessionStorage; } catch {}
+    saveImprint(storage, game.paperImprint?.outline);
+  });
   const opts = {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
@@ -238,6 +245,14 @@ async function boot() {
       audio.update?.(elapsed);
     }
     renderer.draw(paused || game.mode === 'augment' ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest });
+    if (workshop) {
+      const open = game.mode === 'result' && game.won;
+      if (open) {
+        const hash = '#ink=' + game.player.ink / game.T.INK_MAX + (audio.muted ? '&mute=1' : '');
+        if (workshop.hash !== hash) workshop.hash = hash;
+      }
+      workshop.hidden = !open;
+    }
     canvas.dataset.mode = game.mode;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);
