@@ -1,0 +1,11 @@
+/
+  Cache-Control: no-cache, must-revalidate
+
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+/src/*
+  Cache-Control: no-cache, must-revalidate
+
+/balance.json
+  Cache-Control: no-cache, must-revalidate

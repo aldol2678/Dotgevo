@@ -252,6 +252,20 @@ The sentry (fixed support) is a candidate and is not in the build.
   stamp made to throw (boss keeps drawing, canvas state stack does not grow).
   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.
 
+## TXT pacing and release checks
+
+Directly enclosing a text line earns 0.75 TEAR. Scrolling it away earns 0.5.
+The goal stays at 8. After 45 seconds FIND opens even if the goal is unmet.
+The player still has to enclose FIND. Run `node tools/txt-balance.mjs` from
+the repository root to compare 40 seeds per steering interval and scroll
+preference. Times cover successful runs only. Hits and trail cuts cover all runs.
+
+After changing game modules or balance.json, run
+`node games/jeomjeom/tools/version-modules.mjs` and commit the updated
+index.html with the sources. The entry script, local module imports and balance
+request share a content hash. The release test checks for a stale map and
+the Chromium smoke test checks the requested URLs across a warm reload.
+
 ## Difficulty and the PAINT tool combo (2026-12-13)
 
 - Three levels, chosen on the title with `1` / `2` / `3` or a click. Normal plays `balance.json` → `v2` as written.
@@ -260,5 +274,5 @@ The sentry (fixed support) is a candidate and is not in the build.
   `dotgevo_v2_stamps`; Easy and Hard add `_easy` / `_hard`. The level chosen last is `dotgevo_v2_difficulty`.
 - `PAINT.TOOL_COMBO` is an experiment that is on by default: `ENABLED: false` restores the previous rule.
 - Numbers, bot comparisons and what is still a proposal: `docs/next-patch-2026-12-13.md`.
-- Probes share `tools/lib/sim.mjs`: `tools/txt-balance.mjs`, `tools/paint-tools.mjs`, `tools/difficulty-balance.mjs`,
+- Probes share `tools/lib/sim.mjs`: `tools/txt-candidates.mjs`, `tools/paint-tools.mjs`, `tools/difficulty-balance.mjs`,
   `tools/viewport-balance.mjs` (`--md` prints Markdown tables; a path argument runs another checkout).

@@ -110,6 +110,23 @@ class V2Smoke(TestCase):
         page.wait_for_url(self.url + suffix)
         page.wait_for_function(f"{STATE}?.mode === 'ready'")
 
+    def test_release_key_survives_warm_reload(self):
+        page, errors = self.open("?seed=9")
+        self.addCleanup(page.close)
+        for _ in range(2):
+            version = page.evaluate("window.__dotgevoV2.version")
+            self.assertRegex(version, r"^[0-9a-f]{16}$")
+            urls = page.evaluate("""() => performance.getEntriesByType('resource')
+                .map(r => new URL(r.name))
+                .filter(u => u.pathname.startsWith('/src/') || u.pathname === '/balance.json')
+                .map(u => [u.pathname, u.searchParams.get('v')])""")
+            assets = {path for path, key in urls}
+            self.assertTrue({'/src/v2/main.js', '/src/v2/core.js', '/src/v2/windows.js', '/balance.json'} <= assets)
+            self.assertEqual({key for path, key in urls}, {version})
+            page.reload()
+            page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertEqual(errors, [])
+
     def test_first_key_starts_and_moves(self):
         page, errors = self.open("?seed=3")
         self.shot(page, "0-title")
@@ -912,7 +929,7 @@ class V2Smoke(TestCase):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-        page.route("**/balance.json", older)
+        page.route("**/balance.json*", older)
         page.goto(self.url + "?seed=6&window=1&difficulty=hard")
         page.wait_for_function(f"{STATE}?.mode === 'ready'")
         self.assertEqual(page.evaluate("'DIFFICULTY' in window.__dotgevoV2.game.base"), False, "the old file is what loaded")

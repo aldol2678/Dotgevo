@@ -1,46 +1,40 @@
-// TXT on Normal, seed-matched, no cards, full vitals: what each candidate number does on its own.
-// Nothing here changes balance.json. `memo` is the set of numbers in Ark's hand-off note for the
-// unpublished commit 4f0f068; its "the exit opens only when looped" rule is not modelled.
-import { CoreGame, LassoBot, KINDS, SEEDS, tuning, play, perMin, round, mean, report } from './lib/sim.mjs';
-
-const CANDIDATES = {
-  'main (Normal)': {},
-  'line TEAR 0.5→0.75': { lineTear: 0.75 },
-  'cursors max 4→2': { TXT: { CARET_MAX: 2 } },
-  'fire every 2.4→3s': { TXT: { CARET_FIRE_S: 3 } },
-  'FIND cap 70→45s': { TXT: { SOFT_CAP_S: 45 } },
-  'memo: all four': { lineTear: 0.75, TXT: { CARET_MAX: 2, CARET_FIRE_S: 3, SOFT_CAP_S: 45 } },
-};
-
-function trial(name, change, interval) {
-  const t = tuning();
-  Object.assign(t.TXT, change.TXT);
-  const line = KINDS.textline.rip;
-  KINDS.textline.rip = change.lineTear ?? line;
-  let torn = 0, died = 0, seconds = 0, hits = 0, cuts = 0, capped = 0, carets = 0;
-  const open = [], leave = [];
-  for (const seed of SEEDS) {
-    let openAt = null, most = 0;
-    const g = play(new CoreGame(t, { seed, noAugments: true }), new LassoBot(), {
-      interval,
-      watch(e, game) {
-        if (e.type === 'exitSpawn') { openAt = game.windowTime; if (game.tearSources.assist > 0) capped++; }
-        most = Math.max(most, game.count('caret'));
-      },
-    });
-    if (g.mode === 'rip') { torn++; leave.push(g.windowTime); }
-    else if (g.mode === 'result') died++;
-    if (openAt !== null) open.push(openAt);
-    seconds += g.windowTime; hits += g.stats.hits; cuts += g.stats.trailCuts; carets += most;
+// A deterministic steering probe, not a human timing estimate.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const root = process.argv[2] ? pathToFileURL(resolve(process.argv[2]) + '/') :
+  new URL('../games/jeomjeom/', import.meta.url);
+const { CoreGame } = await import(new URL('src/v2/core.js', root));
+const { LassoBot } = await import(new URL('src/v2/bot.js', root));
+const tuning = JSON.parse(readFileSync(new URL('balance.json', root))).v2;
+class TextBot extends LassoBot {
+  _pick(g) {
+    return super._pick({player:g.player, entities:g.entities.filter(e => e.kind !== 'scrollthumb')});
   }
-  KINDS.textline.rip = line;
-  return {
-    candidate: name, 'steer every': `${interval}f`, torn: `${torn}/${SEEDS.length}`, died,
-    'FIND opens (s)': round(mean(open), 1), 'leaves TXT (s)': round(mean(leave), 1),
-    'opened by cap': capped, 'hits/min': perMin(hits, seconds), 'line cuts/min': perMin(cuts, seconds),
-    'most cursors': round(carets / SEEDS.length, 1),
-  };
 }
-
-report('TXT candidates on Normal (bot, 40 seeds)',
-  [1, 10].flatMap(interval => Object.entries(CANDIDATES).map(([name, change]) => trial(name, change, interval))));
+function trial(interval, scroll) {
+  const times = [];
+  let hits = 0, cuts = 0, capped = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = new CoreGame(tuning, {seed});
+    const bot = scroll ? new LassoBot() : new TextBot();
+    g.start();
+    let input, ticks = 0;
+    for (let i = 0; i < 100 * 60 && ['play','augment'].includes(g.mode); i++) {
+      if (g.mode === 'augment') { g.pick(1); continue; }
+      if (ticks++ % interval === 0) input = bot.input(g, interval/60);
+      g.step(1/60, input);
+      input.dash = false;
+      g.events.length = 0;
+    }
+    if (g.mode === 'rip') times.push(g.windowTime);
+    hits += g.stats.hits;
+    cuts += g.stats.trailCuts;
+    if (g.tearSources.assist) capped++;
+  }
+  times.sort((a,b) => a-b);
+  const percentile = p => times[Math.ceil(times.length*p)-1]?.toFixed(1);
+  return {interval, scroll, clears: times.length, median:percentile(0.5), p90:percentile(0.9),
+    hits:hits/40, cuts:cuts/40, capped};
+}
+console.table([1,10,15].flatMap(interval=>[trial(interval,true),trial(interval,false)]));
