@@ -161,6 +161,12 @@ export class Renderer {
           this.particles.ring(c.x,c.y,38,'#29c893',0.5);
           break;
         }
+        case 'dashTear':
+          this._notice(COPY.hud.dashTear(e.amount), '#086358', 0, 0.85);
+          break;
+        case 'multiTear':
+          this._notice(COPY.hud.multiTear(e.bonus), '#086358', 0, 1.1);
+          break;
         case 'firstCaret':
           this._notice(COPY.guide.letters, '#29489d', 0, 3);
           break;
@@ -186,7 +192,7 @@ export class Renderer {
           break;
         }
         case 'trailNick': {
-          this._notice(COPY.guide.nick, '#a54209', 2);
+          this._notice(e.by === 'paint' ? COPY.guide.paintNick : COPY.guide.nick, '#a54209', 2);
           if (!this.reducedMotion) {
             this.trailNickPulse = { nick: this.g.trail.nick, at: this.clock };
             const c = P(e.x, e.y);
@@ -236,6 +242,12 @@ export class Renderer {
           this.paperEffects.clear();
           break;
         case 'pillar': this.particles.burst(P(e.x, e.y).x, P(e.x, e.y).y, 26, 'ink', 260, 'scrap', 0.7); break;
+        case 'bossPhase':
+          this._notice(COPY.hud.phaseStart, '#743580', 3, 2.5);
+          break;
+        case 'evade':
+          this._notice(COPY.hud.evade, '#81441e', 3, 1.6);
+          break;
         case 'bossHit': {
           const c = P(e.x, e.y, 40);
           this.paperEffects.add('eraserImpact', c.x, c.y, 144);
@@ -639,6 +651,30 @@ export class Renderer {
     }
     // The outline marks the entire hazardous strip even while the fill is moving.
     const b = g.boss;
+    if (b?.evade) {
+      const from = this.cam.project(b.x, b.y), to = this.cam.project(b.evade.x, b.evade.y);
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = '#ffbb77';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.translate(to.x, to.y);
+      ctx.beginPath(); ctx.ellipse(0, 0, b.r * to.s, b.r * to.s * 0.5, 0, 0, 2 * Math.PI); ctx.stroke();
+      ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+      ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -9); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    } else if (b?.recovery > 0) {
+      const s = this.cam.project(b.x, b.y);
+      const ratio = b.recovery / g.WT.RECOVERY_S;
+      ctx.save();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#74e4c6';
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, (b.r + 18) * s.s, (b.r + 18) * s.s * 0.6, 0, 0, ratio * 2 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (b && b.tele) {
       const k = b.tele.t / g.WT.TELEGRAPH_S;
       if (b.tele.type === 'rub') eraseBand(ctx, this.cam, g, b.tele, 'warning', k, this.reducedMotion);
@@ -809,6 +845,7 @@ export class Renderer {
     const g = this.g, p = g.player, a = g.arena, t = this.clock;
     if (g.mode !== 'play') return;
     const dark = g.windowName === 'viewport';
+    let lastHint;
     const say = (text, x, y, color) => {
       ctx.font = '700 12px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
       ctx.textAlign = 'center';
@@ -818,6 +855,13 @@ export class Renderer {
       ctx.strokeStyle = dark ? '#2A2A2E' : PALETTE.paper;
       const half = ctx.measureText(text).width / 2 + 6;
       x = Math.max(a.x + half, Math.min(a.x + a.w - half, x)); // a hint at the edge stays readable
+      if (dark) {
+        y = clamp(y, a.y + 12, a.y + a.h - 12);
+        if (lastHint && Math.abs(lastHint.y - y) < 20 && Math.abs(lastHint.x - x) < lastHint.half + half) {
+          y = lastHint.y + (lastHint.y + 32 > a.y + a.h ? -20 : 20);
+        }
+        lastHint = { x, y, half };
+      }
       ctx.strokeText(text, x, y);
       ctx.fillStyle = color;
       ctx.fillText(text, x, y);
@@ -859,8 +903,10 @@ export class Renderer {
       const K = KINDS[e.kind];
       if (e.dead || !K.ui) continue;
       if (K.exit) exit = e;
-      const hint = COPY.guide.ui[e.kind];
-      if (g.usedUi.has(e.kind) || !hint) continue;
+      const showLock = e.kind === 'gizmo' && g.boss && g.boss.hp <= g.WT.PHASE_TWO_HP &&
+        !g.boss.locked && !g.boss.exposed;
+      const hint = showLock ? COPY.guide.lockTool : COPY.guide.ui[e.kind];
+      if ((!showLock && g.usedUi.has(e.kind)) || !hint) continue;
       const s = this.cam.project(e.x, e.y);
       say(hint, s.x, s.y + (e.r + 24) * s.s, K.exit ? PALETTE.vermilion : (dark ? '#8FB4F0' : PALETTE.cobalt));
     }
@@ -931,8 +977,11 @@ export class Renderer {
     let bx = 763; // buffs start here, or after the boss pips when those run wider than the gauge
     if (g.window.exitKind) {
       const k = clamp(g.rip / g.WT.RIP_GOAL, 0, 1);
-      const label = g.exitSpawned ? COPY.hud.exitOpen(g.window.exitLabel)
-        : COPY.hud.tear(Math.floor(k * 100), g.window.exitLabel);
+      const pct = Math.floor(k * 100);
+      let label = COPY.hud.tear(pct, g.window.exitLabel);
+      if (g.exitSpawned) label = COPY.hud.exitOpen(g.window.exitLabel);
+      else if (g.windowName === 'paint' && g.windowTime >= g.WT.SOFT_CAP_S) label = COPY.hud.rescue;
+      else if (g.loopBoost > 1) label = COPY.hud.boost(pct, g.loopBoost);
       ctx.save();
       ctx.fillStyle = g.exitSpawned ? '#ffab82' : PALETTE.paper;
       ctx.fillText(label, gx, y - 4, gw);
@@ -942,8 +991,9 @@ export class Renderer {
       ctx.fillRect(gx, y + 7, gw * k, 4);
       ctx.restore();
     } else if (g.boss) {
-      ctx.fillText(COPY.hud.boss, gx, y);
-      const px = gx + ctx.measureText(COPY.hud.boss).width + 12;
+      const name = g.boss.hp <= g.WT.PHASE_TWO_HP ? COPY.hud.phaseTwo : COPY.hud.boss;
+      ctx.fillText(name, gx, y);
+      const px = gx + ctx.measureText(name).width + 12;
       for (let i = 0; i < g.boss.maxHp; i++) {
         ctx.fillStyle = i < g.boss.hp ? PALETTE.vermilion : 'rgba(236,231,220,0.25)';
         ctx.fillRect(px + i * 34, y - 6, 28, 12);

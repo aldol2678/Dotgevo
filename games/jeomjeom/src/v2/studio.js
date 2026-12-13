@@ -133,7 +133,12 @@ export function surround(c, g, ready, cam, preview = null) {
     drawFoldedPaper(c, g.paperImprint, imprintSlot.x, imprintSlot.y, 20, 0.8);
     label(c, COPY.paper.layer, 450, 49, white);
   }
-  if (ready || i !== 1 || !foldHint(c, g, preview)) {
+  if (!ready && g.boss && g.boss.hp <= g.WT.PHASE_TWO_HP) {
+    const b = g.boss, words = COPY.hud;
+    const hint = b.evade ? words.evading : b.locked ? words.lock : b.exposed ? words.exposed :
+      b.recovery > 0 ? words.recovery : words.dodgeReady;
+    label(c, hint, 1238, 49, b.evade ? '#ffab82' : '#74e4c6', 14, 700, 'right');
+  } else if (ready || i !== 1 || !foldHint(c, g, preview)) {
     label(c, ready ? S.rgb : g.window.hint, 1238, 49, white, 14, 650, 'right');
   }
   box(c, a.x, 64, a.w, 12, '#1d2028');

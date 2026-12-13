@@ -45,11 +45,11 @@ All numbers live in `balance.json` → `v2`. The design is `docs/gdd/gdd-v2.0.md
     ink ends the run. The first projectile to touch a stroke is spent and marks it orange. Further
     projectiles can cut that same stroke. Carets and eraser attacks bypass this protection.
   - Window exit: catching things fills the TEAR gauge; full, the exit appears (TXT: Find box, PAINT: New 3D
-    Layer). Past the window's soft cap the gauge fills itself; an exit left alone for 15 s grows and comes to
+    Layer). Only TXT auto-fills at its soft cap. In either window, an exit left alone for 15 s grows and comes to
     the player.
   - VIEWPORT: `Extrude` is on the floor beside the player from the first frame and the eraser boss arrives a
-    second later (HP 5). Looping `Extrude` raises an ink pillar under it (1 hit);
-    enclosing the whole boss also hits; looping the XYZ gizmo locks it for 2.5 s.
+    second later (HP 6). A pillar hit and a loop enclosing the entire boss each deal one damage.
+    The second phase starts at three HP. See the [v2.2.2 balance report](viewport-v2.2.2.md).
   - Feel: a cut stops 0.1 s + 0.008 s per extra catch (max 0.16 s); shake grows with the catch; 4+ hostile in
     one loop bursts an ink blast that takes everything hostile nearby; a close call (danger within 60 px when
     the loop closes) ×1.5; a graze scores once per thing; Space dashes (cuts small things it passes through)
@@ -88,6 +88,26 @@ Someone who has only read the title has to get a first cut without being told tw
 
 With real keys in headless Chromium, walking a box round the marked line gives the first cut at about 3.4 s
 (seeds 1, 7, 12). That is a script doing what the screen says, not a person.
+
+## PAINT stability (v2.2.1)
+
+- Brushes fire three shots every 2.8 seconds. The stroke ignores paint for 0.35 seconds after
+  absorbing a shot and 0.65 seconds after a cut. Passing shots can still hit the player.
+- Direct loops around at least three enemies add half their count rounded down to TEAR.
+  Capturing 3, 5 or 8 enemies grants 0.3, 0.5 or 0.7 seconds of protection after hitstop.
+  Bullets, tools and secondary blast kills do not count toward these thresholds.
+- Direct enemy TEAR scales to 1.5× at 60 seconds and 2× at 80 seconds. At 80 seconds
+  pixel spawning returns to its initial interval. The timer never awards points.
+- At 100 seconds the gauge gets a temporary 80% floor. Other earnings replace this credit
+  until they exceed it. Looping a pixel or brush completes the gauge immediately at that point.
+  Earning 50 TEAR independently also opens the exit. The player still loops the exit to leave.
+- Opening the exit clears paint shots and pushes pixels out of a 180 px radius. One second
+  of player protection, two seconds without brush fire and three without new pixels give
+  the player room to close a loop. The population cap is 24 including the last group.
+- Inspect `getDebugState().tearSources` for window-local credits. The HUD totals dash
+  progress at the end of each dash. Run `node tools/paint-balance.mjs` to compare fan
+  sizes with the same 40 seeds at two input cadences. Pass a game directory as its first
+  argument to test another checkout. These are automated PAINT starts with no cards.
 
 ## Fold discovery (v2.2)
 

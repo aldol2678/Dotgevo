@@ -201,7 +201,18 @@ export const KINDS = {
     r: 26, ui: true, capture: 'centre', value: 3, rip: 0,
     onCapture(e, g) {
       g.weapon(COPY.weapon.extrude, e.x, e.y);
-      if (g.boss) g.pillars.push({ x: g.boss.x, y: g.boss.y, t: 0, delay: g.WT.PILLAR_DELAY_S, r: g.WT.PILLAR_R, track: true });
+      const b = g.boss, w = g.WT;
+      if (b && !b.dead) {
+        const evade = b.hp <= w.PHASE_TWO_HP && !b.stun && !b.recovery && !b.exposed && !b.locked;
+        const pl = { x: b.x, y: b.y, t: 0, delay: w.PILLAR_DELAY_S, r: w.PILLAR_R, track: !evade };
+        if (evade) {
+          pl.delay = w.EVADE_WARN_S + w.EVADE_MOVE_S;
+          b.evade = evadeTarget(g, b);
+          b.tele = null;
+        }
+        b.locked = false;
+        g.pillars.push(pl);
+      }
       g.timers.extrudeAt = g.windowTime + g.WT.EXTRUDE_RESPAWN_S;
     },
   },
@@ -209,9 +220,21 @@ export const KINDS = {
     r: 26, ui: true, capture: 'centre', value: 3, rip: 0,
     onCapture(e, g) {
       g.weapon(COPY.weapon.gizmo, e.x, e.y);
-      if (g.boss) g.boss.stun = Math.max(g.boss.stun, g.WT.GIZMO_STUN_S);
+      const b = g.boss;
+      if (b) {
+        b.stun = Math.max(b.stun, g.WT.GIZMO_STUN_S);
+        b.tele = null;
+        if (b.hp <= g.WT.PHASE_TWO_HP) {
+          // A late lock can still redirect the incoming pillar. Both tool
+          // orders in a single loop spend exactly one lock.
+          const pending = g.pillars.find(pl => !pl.struck);
+          if (pending) pending.track = true;
+          b.evade = null;
+          b.locked = !pending;
+        }
+      }
       g.buffs.freeze = Math.max(g.buffs.freeze, g.WT.GIZMO_STUN_S);
-      g.timers.gizmoAt = g.windowTime + g.WT.GIZMO_RESPAWN_S;
+      g.timers.gizmoAt = g.windowTime + (b && b.hp <= g.WT.PHASE_TWO_HP ? g.WT.PHASE_TWO_GIZMO_S : g.WT.GIZMO_RESPAWN_S);
     },
   },
   boss: {
@@ -246,10 +269,27 @@ function exitDrift(e, g, dt) {
   if (d > 140) { e.x += dx / d * g.T.EXIT_DRIFT * dt; e.y += dy / d * g.T.EXIT_DRIFT * dt; }
 }
 
+// Choose the in-bounds landing point farthest from the player. No random
+// draws: the warning stays fixed even if the player changes direction.
+function evadeTarget(g, b) {
+  const a = g.arena, r = b.r, d = g.WT.EVADE_DISTANCE;
+  let best = null, farthest = -1;
+  for (let i = 0; i < 8; i++) {
+    const x = b.x + d * Math.cos(i * Math.PI / 4);
+    const y = b.y + d * Math.sin(i * Math.PI / 4);
+    if (x < a.x + r || x > a.x + a.w - r || y < a.y + r || y > a.y + a.h - r) continue;
+    const dist = Math.hypot(x - g.player.x, y - g.player.y);
+    if (dist > farthest) { best = { x, y }; farthest = dist; }
+  }
+  return best;
+}
+
 function bossUpdate(e, g, dt) {
   const W = g.WT;
   e.hitCd = Math.max(0, (e.hitCd || 0) - dt);
-  if (e.stun > 0) { e.stun -= dt; e.tele = null; return; }
+  if (e.stun > 0) { e.stun = Math.max(0, e.stun - dt); e.tele = null; return; }
+  if (e.evade) return; // motion uses the pillar clock
+  if (e.recovery > 0) { e.recovery = Math.max(0, e.recovery - dt); return; }
   // Keep a distance from the player and drift round them.
   const dx = g.player.x - e.x, dy = g.player.y - e.y;
   const d = Math.hypot(dx, dy) || 1;
@@ -266,6 +306,7 @@ function bossUpdate(e, g, dt) {
     if (e.tele.t >= W.TELEGRAPH_S) {
       const tl = e.tele;
       e.tele = null;
+      if (e.hp <= W.PHASE_TWO_HP) e.recovery = W.RECOVERY_S;
       if (tl.type === 'rub') {
         g.hazards.push({ type: 'band', x1: tl.x1, y1: tl.y1, x2: tl.x2, y2: tl.y2, w: W.RUB_W, t: 0, life: W.RUB_ACTIVE_S });
         g.emit('rub', { x1: tl.x1, y1: tl.y1, x2: tl.x2, y2: tl.y2 });
@@ -340,6 +381,26 @@ export const WINDOWS = {
     },
   },
   paint: {
+    openExit(g, exit) {
+      const w = g.WT, a = g.arena;
+      clearBullets(g);
+      g.player.invuln = Math.max(g.player.invuln, w.EXIT_GUARD_S);
+      g.timers.pixel = Math.max(g.timers.pixel, w.EXIT_PIXEL_S);
+      g.timers.brush = Math.max(g.timers.brush, w.EXIT_BRUSH_S);
+      for (const e of g.entities) {
+        if (e.dead) continue;
+        if (e.kind === 'brush') e.fireIn = Math.max(e.fireIn, w.EXIT_BRUSH_S);
+        if (e.kind !== 'pixel') continue;
+        const dx = e.x - exit.x, dy = e.y - exit.y;
+        if (Math.hypot(dx, dy) >= w.EXIT_SPACE) continue;
+        const angle = Math.atan2(dy, dx);
+        // Reflect near a wall so the full escape radius stays inside the canvas.
+        const push = (v, delta, low, high) =>
+          v + (v + delta < low || v + delta > high ? -delta : delta);
+        e.x = push(exit.x, w.EXIT_SPACE * Math.cos(angle), a.x + e.r, a.x + a.w - e.r);
+        e.y = push(exit.y, w.EXIT_SPACE * Math.sin(angle), a.y + e.r, a.y + a.h - e.r);
+      }
+    },
     key: 'PAINT', ...COPY.windows.paint, exitKind: 'new3d', view: 'flat',
     enter(g) {
       const W = g.WT;
@@ -366,10 +427,12 @@ export const WINDOWS = {
       const W = g.WT, tm = g.timers;
       tm.pixel -= dt;
       if (tm.pixel <= 0) {
-        tm.pixel = Math.max(1.2, W.PIXEL_EVERY_S - g.windowTime * 0.012);
-        if (g.count('pixel') < W.PIXEL_MAX) {
+        tm.pixel = g.windowTime >= W.STRONG_ASSIST_S && !g.exitSpawned
+          ? W.PIXEL_EVERY_S : Math.max(1.2, W.PIXEL_EVERY_S - g.windowTime * 0.012);
+        const room = W.PIXEL_MAX - g.count('pixel');
+        if (room > 0) {
           const [lo, hi] = W.PIXEL_GROUP;
-          const n = lo + Math.floor(g.rand() * (hi - lo + 1));
+          const n = Math.min(room, lo + Math.floor(g.rand() * (hi - lo + 1)));
           const p = edgeSpot(g);
           for (let i = 0; i < n; i++) g.spawn('pixel', p.x + (g.rand() - 0.5) * 60, p.y + (g.rand() - 0.5) * 60);
         }

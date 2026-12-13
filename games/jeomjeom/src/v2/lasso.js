@@ -102,6 +102,7 @@ export class Trail {
   reset(x, y) {
     this.points = [{ x, y, age: 0 }];
     this.faded = false;
+    this.guardUntil = 0;
     this.length = 0;
     this.nick = null;
   }
