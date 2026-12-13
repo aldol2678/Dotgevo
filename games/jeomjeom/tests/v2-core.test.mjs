@@ -147,6 +147,14 @@ test('the same stroke spends its first projectile on a nick, then the next conta
     assert.equal(g.player.ink, ink);
     assert.equal(g.stats.trailCuts, 0);
     assert.equal(g.events.filter(e => e.type === 'trailNick').length, 1);
+    if (kind === 'paint') {
+      const simultaneous = bullet();
+      g._contacts();
+      assert.ok(!simultaneous.dead);
+      assert.equal(g.stats.trailCuts, 0);
+      simultaneous.dead = true;
+      drain(g, T.PAINT.LINE_GUARD_S.nick + DT);
+    }
     const second = bullet();
     g._contacts();
     assert.ok(second.dead);

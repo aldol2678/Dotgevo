@@ -145,6 +145,7 @@ class V2Smoke(TestCase):
         self.assertEqual(page.evaluate(f"{STATE}.stats.trailCuts"), 0)
         self.assertGreater(page.evaluate(f"{STATE}.trailPoints"), 20)
         self.shot(page, "trail-b-first-shot")
+        page.wait_for_function("window.__dotgevoV2.game.time >= window.__dotgevoV2.game.trail.guardUntil")
         page.evaluate("""() => {
             const g = window.__dotgevoV2.game;
             g.spawn('paint', 533, 360, { vx: 0, vy: 0 });

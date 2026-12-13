@@ -161,6 +161,12 @@ export class Renderer {
           this.particles.ring(c.x,c.y,38,'#29c893',0.5);
           break;
         }
+        case 'dashTear':
+          this._notice(COPY.hud.dashTear(e.amount), '#086358', 0, 0.85);
+          break;
+        case 'multiTear':
+          this._notice(COPY.hud.multiTear(e.bonus), '#086358', 0, 1.1);
+          break;
         case 'firstCaret':
           this._notice(COPY.guide.letters, '#29489d', 0, 3);
           break;
@@ -186,7 +192,7 @@ export class Renderer {
           break;
         }
         case 'trailNick': {
-          this._notice(COPY.guide.nick, '#a54209', 2);
+          this._notice(e.by === 'paint' ? COPY.guide.paintNick : COPY.guide.nick, '#a54209', 2);
           if (!this.reducedMotion) {
             this.trailNickPulse = { nick: this.g.trail.nick, at: this.clock };
             const c = P(e.x, e.y);
@@ -931,8 +937,11 @@ export class Renderer {
     let bx = 763; // buffs start here, or after the boss pips when those run wider than the gauge
     if (g.window.exitKind) {
       const k = clamp(g.rip / g.WT.RIP_GOAL, 0, 1);
-      const label = g.exitSpawned ? COPY.hud.exitOpen(g.window.exitLabel)
-        : COPY.hud.tear(Math.floor(k * 100), g.window.exitLabel);
+      const pct = Math.floor(k * 100);
+      let label = COPY.hud.tear(pct, g.window.exitLabel);
+      if (g.exitSpawned) label = COPY.hud.exitOpen(g.window.exitLabel);
+      else if (g.windowName === 'paint' && g.windowTime >= g.WT.SOFT_CAP_S) label = COPY.hud.rescue;
+      else if (g.loopBoost > 1) label = COPY.hud.boost(pct, g.loopBoost);
       ctx.save();
       ctx.fillStyle = g.exitSpawned ? '#ffab82' : PALETTE.paper;
       ctx.fillText(label, gx, y - 4, gw);

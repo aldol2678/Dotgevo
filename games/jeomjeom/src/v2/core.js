@@ -206,6 +206,9 @@ export class CoreGame {
     this.enemyLoops = 0;
     this.blasts = 0;
     this.rip = 0;
+    this.floorCredit = 0;
+    this.tearSources = { loop: 0, bonus: 0, dash: 0, blast: 0, fold: 0, eraser: 0, assist: 0 };
+    this.dashTear = 0;
     this.exitSpawned = false;
     this.entities = [];
     this.hazards = [];
@@ -301,7 +304,12 @@ export class CoreGame {
     if (closed) this._resolveLoop(closed);
     tickStencil(this);
     if (this.mode === 'play') tickFold(this, dt);
+    if (this.windowName === 'paint' && this.rip >= this.WT.RIP_GOAL) this._ripGauge();
     this._contacts();
+    if (this.dashTear && this.player.dashT <= 0) {
+      this.emit('dashTear', { amount: this.dashTear });
+      this.dashTear = 0;
+    }
     this._ripGauge();
     this.entities = this.entities.filter(e => !e.dead);
     if (this.boss?.dead) this.boss = null;
@@ -377,10 +385,26 @@ export class CoreGame {
     this.pillars = this.pillars.filter(pl => pl.t < pl.delay + 1.2);
   }
 
+  _creditTear(by, amount) {
+    if (!amount || !this.window.exitKind || (this.windowName === 'paint' && this.exitSpawned)) return;
+    this.tearSources[by] = (this.tearSources[by] || 0) + amount;
+    // New earnings replace the temporary 80% floor first.
+    const replaced = Math.min(amount, this.floorCredit);
+    this.floorCredit -= replaced;
+    this.tearSources.assist -= replaced;
+    this.rip += amount - replaced;
+  }
+
+  get loopBoost() {
+    if (this.windowName !== 'paint' || this.exitSpawned) return 1;
+    if (this.windowTime >= this.WT.STRONG_ASSIST_S) return 2;
+    return this.windowTime >= this.WT.ASSIST_S ? 1.5 : 1;
+  }
+
   _kill(e, by) {
     e.dead = true;
     const K = KINDS[e.kind];
-    this.rip += K.rip || 0;
+    this._creditTear(by, K.rip || 0);
     this.addScore((K.value || 0) * 100 * this.multiplier, e.x, e.y);
     this._scrap(e, by);
   }
@@ -414,7 +438,7 @@ export class CoreGame {
       if (e.dead || !KINDS[e.kind].harm || caught.includes(e)) continue;
       if (Math.hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
     }
-    let units = 0, rip = 0, hostile = 0, enemies = 0;
+    let units = 0, rip = 0, hostile = 0, enemies = 0, enemyTear = 0;
     let exit = null;
     const ui = [];
     for (const e of caught) {
@@ -425,7 +449,7 @@ export class CoreGame {
       rip += K.rip || 0;
       if (K.harm) {
         hostile++;
-        if (!K.bullet) enemies++;
+        if (!K.bullet) { enemies++; enemyTear += K.rip || 0; }
       }
       if (K.exit) exit = e;
       else if (K.ui) ui.push(e);
@@ -447,7 +471,19 @@ export class CoreGame {
     if (closeCall) this.stats.closeCalls++;
     const mult = this.multiplier * (1 + T.MULTI_BONUS * (n - 1)) * (closeCall ? T.CLOSE_CALL_MULT : 1);
     const points = this.addScore(units * 100 * mult, centroid.x, centroid.y);
-    this.rip += rip;
+    this._creditTear('loop', rip);
+    if (this.windowName === 'paint' && enemies) {
+      const w = this.WT, guard = w.MULTI_GUARD_S;
+      const bonus = enemies >= 3 ? Math.floor(enemies / 2) : 0;
+      if (bonus) {
+        const duration = enemies >= 8 ? guard.large : enemies >= 5 ? guard.medium : guard.small;
+        p.invuln = Math.max(p.invuln, duration);
+        if (!this.exitSpawned) this.emit('multiTear', { bonus });
+      }
+      this._creditTear('bonus', bonus);
+      this._creditTear('assist', enemyTear * (this.loopBoost - 1));
+      if (this.windowTime >= w.SOFT_CAP_S) this._creditTear('assist', Math.max(0, w.RIP_GOAL - this.rip + this.floorCredit));
+    }
     this.hitstop = Math.max(this.hitstop, Math.min(T.CUT_HITSTOP_MAX, T.CUT_HITSTOP_S + T.CUT_HITSTOP_PER * (n - 1)));
     this.shake = Math.max(this.shake, Math.min(T.SHAKE_MAX, T.SHAKE_BASE + T.SHAKE_PER * n));
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
@@ -488,9 +524,13 @@ export class CoreGame {
         } else if (this.buffs.eraser > 0 && K.bullet && this._touchesTrail(e)) {
           this._kill(e, 'eraser');
           continue;
-        } else {
+        } else if (e.kind !== 'paint' || this.time >= this.trail.guardUntil) {
           const cut = this.trail.cutBy(e.x, e.y, e.r, { soften: K.bullet === true });
           if (cut) {
+            if (e.kind === 'paint') {
+              const guard = this.T.PAINT.LINE_GUARD_S;
+              this.trail.guardUntil = this.time + (cut.nicked ? guard.nick : guard.cut);
+            }
             if (cut.nicked) this.emit('trailNick', { x: cut.x, y: cut.y, by: e.kind });
             else {
               this.stats.trailCuts++;
@@ -505,7 +545,9 @@ export class CoreGame {
       const d = Math.hypot(e.x - p.x, e.y - p.y);
       if (dashing && K.dashKill && d <= e.r + T.DASH_KILL_R) {
         this.stats.dashKills++;
+        const before = this.rip;
         this._kill(e, 'dash');
+        if (this.windowName === 'paint') this.dashTear += this.rip - before;
         this.emit('dashKill', { x: e.x, y: e.y });
         continue;
       }
@@ -562,11 +604,22 @@ export class CoreGame {
     const w = this.window;
     if (!w.exitKind || this.exitSpawned || this.mode !== 'play') return;
     const goal = this.WT.RIP_GOAL;
-    if (this.windowTime >= this.WT.SOFT_CAP_S) this.rip = Math.max(this.rip, goal);
+    if (this.windowTime >= this.WT.SOFT_CAP_S) {
+      if (this.windowName === 'paint') {
+        // Keep the floor separate from earned progress. Waiting plus ten dash kills
+        // must not substitute for the final enemy loop or 50 naturally earned TEAR.
+        if (this.rip < goal * this.WT.ASSIST_FLOOR) {
+          this.floorCredit = goal * this.WT.ASSIST_FLOOR - this.rip;
+          this.tearSources.assist += this.floorCredit;
+          this.rip += this.floorCredit;
+        }
+      } else this._creditTear('assist', Math.max(0, goal - this.rip));
+    }
     if (this.rip >= goal) {
       this.exitSpawned = true;
       const s = farSpot(this, 240, 90);
       const e = this.spawn(w.exitKind, s.x, s.y);
+      w.openExit?.(this, e);
       this.emit('exitSpawn', { x: e.x, y: e.y, label: w.exitLabel });
     }
   }
@@ -581,6 +634,7 @@ export class CoreGame {
       inkMax: this.T.INK_MAX, shield: p.shield, shieldCap: p.shieldCap, refill: this.refill,
       offer: this.offer?.slice() ?? null, picks: this.picks.map(p => p.id), reserve: this.reserve,
       ink: p.ink, player: { x: +p.x.toFixed(1), y: +p.y.toFixed(1), invuln: +p.invuln.toFixed(2), dashCd: +p.dashCd.toFixed(2) },
+      tearSources: { ...this.tearSources },
       trailPoints: this.trail.points.length, rip: +this.rip.toFixed(2), ripGoal: this.window.exitKind ? this.WT.RIP_GOAL : null,
       exitSpawned: this.exitSpawned, usedUi: [...this.usedUi].sort(), buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),
       boss: this.boss ? { hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,

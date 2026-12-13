@@ -340,6 +340,26 @@ export const WINDOWS = {
     },
   },
   paint: {
+    openExit(g, exit) {
+      const w = g.WT, a = g.arena;
+      clearBullets(g);
+      g.player.invuln = Math.max(g.player.invuln, w.EXIT_GUARD_S);
+      g.timers.pixel = Math.max(g.timers.pixel, w.EXIT_PIXEL_S);
+      g.timers.brush = Math.max(g.timers.brush, w.EXIT_BRUSH_S);
+      for (const e of g.entities) {
+        if (e.dead) continue;
+        if (e.kind === 'brush') e.fireIn = Math.max(e.fireIn, w.EXIT_BRUSH_S);
+        if (e.kind !== 'pixel') continue;
+        const dx = e.x - exit.x, dy = e.y - exit.y;
+        if (Math.hypot(dx, dy) >= w.EXIT_SPACE) continue;
+        const angle = Math.atan2(dy, dx);
+        // Reflect near a wall so the full escape radius stays inside the canvas.
+        const push = (v, delta, low, high) =>
+          v + (v + delta < low || v + delta > high ? -delta : delta);
+        e.x = push(exit.x, w.EXIT_SPACE * Math.cos(angle), a.x + e.r, a.x + a.w - e.r);
+        e.y = push(exit.y, w.EXIT_SPACE * Math.sin(angle), a.y + e.r, a.y + a.h - e.r);
+      }
+    },
     key: 'PAINT', ...COPY.windows.paint, exitKind: 'new3d', view: 'flat',
     enter(g) {
       const W = g.WT;
@@ -366,10 +386,12 @@ export const WINDOWS = {
       const W = g.WT, tm = g.timers;
       tm.pixel -= dt;
       if (tm.pixel <= 0) {
-        tm.pixel = Math.max(1.2, W.PIXEL_EVERY_S - g.windowTime * 0.012);
-        if (g.count('pixel') < W.PIXEL_MAX) {
+        tm.pixel = g.windowTime >= W.STRONG_ASSIST_S && !g.exitSpawned
+          ? W.PIXEL_EVERY_S : Math.max(1.2, W.PIXEL_EVERY_S - g.windowTime * 0.012);
+        const room = W.PIXEL_MAX - g.count('pixel');
+        if (room > 0) {
           const [lo, hi] = W.PIXEL_GROUP;
-          const n = lo + Math.floor(g.rand() * (hi - lo + 1));
+          const n = Math.min(room, lo + Math.floor(g.rand() * (hi - lo + 1)));
           const p = edgeSpot(g);
           for (let i = 0; i < n; i++) g.spawn('pixel', p.x + (g.rand() - 0.5) * 60, p.y + (g.rand() - 0.5) * 60);
         }
