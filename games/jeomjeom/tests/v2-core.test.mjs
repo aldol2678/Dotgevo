@@ -472,3 +472,27 @@ test('multiple empty loops extend the opening only once, until the first cut', (
   drain(g, T.TXT.CARET_RETRY_S);
   assert.equal(g.count('caret'), 1);
 });
+
+test('TXT gives extra TEAR for a hand-looped line without buffing scroll or score', () => {
+  const g = fresh();
+  g.spawn('textline', 500, 380);
+  assert.ok(circleAround(g, 500, 380, 80));
+  assert.equal(g.rip, 0.75);
+  assert.equal(g.score, 55);
+  g.spawn('textline', 700, 300);
+  KINDS.scrollthumb.onCapture({x:1000,y:300},g);
+  assert.equal(g.rip, 1.25);
+  assert.equal(g.tearSources.scroll, 0.5);
+});
+
+test('TXT keeps the opening grace, caps cursors and still requires looping FIND', () => {
+  const g = new CoreGame(T, {seed:7, god:true, noAugments:true});
+  g.start();
+  g.player.invuln = 60;
+  drain(g, 44.9);
+  assert.equal(g.count('caret'), 2);
+  assert.equal(g.exitSpawned, false);
+  drain(g, 0.2);
+  assert.equal(g.count('findbox'), 1);
+  assert.equal(g.mode, 'play');
+});
