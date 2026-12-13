@@ -67,7 +67,7 @@ export class CoreGame {
     this.endTimer = 0;
     this.stats = {
       folds: 0, foldKills: 0, foldBlocks: 0, allies: 0, allyHealed: 0, captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, absorbed: 0, healed: 0, dashKills: 0,
-      trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
+      trailFades: 0, trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
     };
     this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
     this._enterWindow(this.opts.startWindow ?? 0);
@@ -200,6 +200,11 @@ export class CoreGame {
     this.windowName = WINDOW_ORDER[index];
     this.window = WINDOWS[this.windowName];
     this.windowTime = 0;
+    // Result advice is based on this window, even after a difficult TXT run.
+    const { hits, trailCuts, trailFades, emptyLoops } = this.stats;
+    this.windowStart = { hits, trailCuts, trailFades, emptyLoops };
+    this.enemyLoops = 0;
+    this.blasts = 0;
     this.rip = 0;
     this.exitSpawned = false;
     this.entities = [];
@@ -283,7 +288,12 @@ export class CoreGame {
       this.carryFold = null;
     }
     this._movePlayer(dt, input);
+    const tail = this.trail.points[0], faded = this.trail.faded;
     const closed = this.trail.update(dt, this.player.x, this.player.y);
+    if (!faded && this.trail.faded) {
+      this.stats.trailFades++;
+      this.emit('trailFade', { x: tail.x, y: tail.y });
+    }
     this.window.update(this, dt);
     this._updateEntities(dt);
     this._updateHazards(dt);
@@ -443,7 +453,11 @@ export class CoreGame {
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
     this._rewardCut();
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
-    if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
+    if (enemies) this.enemyLoops++;
+    if (hostile >= T.BUCKET_MIN) {
+      this.blasts++;
+      this._inkBlast(centroid, hostile);
+    }
     if (exit) this._beginRip(exit);
     else if (shape) unfold(this, shape, centroid, { enemies });
   }

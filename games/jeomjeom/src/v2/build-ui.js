@@ -212,7 +212,7 @@ export function drawOffer(c, g, index) {
   const v = g.T.VITALS;
   const hint = g.windowIndex ? B.crossing(v.WINDOW_HEAL, v.WINDOW_SHIELD) : B.recovery(v.HEAL_EVERY, v.HEAL);
   text(c, hint, 640, 618, 16, mint, 650);
-  if (g.windowIndex) text(c, COPY.folds.map, 640, 650, 16, blue);
+  if (g.windowIndex === 2 && g.paperImprint) text(c, COPY.folds.imprint, 640, 650, 16, blue);
   c.restore();
 }
 

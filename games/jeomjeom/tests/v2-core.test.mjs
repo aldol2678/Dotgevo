@@ -258,7 +258,7 @@ test('TXT opens gently: a line to loop beside the player, and no caret before th
   assert.ok(Math.hypot(starter.x - p.x, starter.y - p.y) < 220, 'the starter line is a short walk away');
   g.start();
   const still = { x: 0, y: 0 };
-  for (let i = 0; i < (T.TXT.CARET_GRACE_S - 0.5) / DT; i++) g.step(DT, still);
+  for (let i = 0; i < (T.TXT.CARET_GRACE_S - 0.4) / DT; i++) g.step(DT, still);
   assert.equal(g.count('caret'), 0, 'nothing that cuts the line while the first loop is being learned');
   for (let i = 0; i < 2 / DT; i++) g.step(DT, still);
   assert.equal(g.count('caret'), 1, 'the grace runs out on its own');
@@ -270,7 +270,11 @@ test('TXT opens gently: a line to loop beside the player, and no caret before th
   circleAround(h, line.x, line.y, 60);
   assert.ok(h.stats.captures >= 1);
   assert.ok(h.windowTime < 3, `first cut at ${h.windowTime.toFixed(2)}s`);
-  for (let i = 0; i < 1.2 / DT; i++) h.step(DT, still);
+  drain(h, T.AUGMENT.FIRST_DELAY + 0.3);
+  assert.equal(h.mode, 'augment');
+  assert.equal(h.count('caret'), 0);
+  h.pick(0);
+  drain(h, T.TXT.CARET_FIRST_S - T.AUGMENT.FIRST_DELAY + 0.1);
   assert.equal(h.count('caret'), 1, 'the first caret follows the first cut');
 });
 
@@ -427,4 +431,36 @@ test('VIEWPORT opens with EXTRUDE a short walk from the player, clear of where t
   const e = g.entities.find(o => o.kind === 'extrude');
   KINDS.extrude.onCapture(e, g); e.dead = true;
   assert.equal(g.timers.extrudeAt, g.windowTime + W.EXTRUDE_RESPAWN_S);
+});
+
+test('a fading stroke grants one extra attempt, even when several samples expire', () => {
+  const g = new CoreGame(T, { seed: 3 });
+  g.start();
+  for (let i = 0; i < 45; i++) g.step(DT, { x: 1, y: 0 });
+  drain(g, T.TRAIL.life);
+  assert.equal(g.events.filter(e => e.type === 'trailFade').length, 1);
+  assert.equal(g.stats.trailCuts, 0);
+  for (let i = 0; i < 45; i++) g.step(DT, { x: -1, y: 0 });
+  drain(g, T.TXT.CARET_GRACE_S + T.TXT.CARET_FIRST_S + 0.3 - g.windowTime);
+  assert.equal(g.count('caret'), 0);
+  drain(g, T.TXT.CARET_RETRY_S);
+  assert.equal(g.count('caret'), 1);
+  assert.equal(g.events.filter(e => e.type === 'firstCaret').length, 1);
+  g.reset(3);
+  assert.equal(g.stats.trailFades, 0);
+  assert.equal(g.trail.faded, false);
+});
+
+test('multiple empty loops extend the opening only once, until the first cut', () => {
+  const g = new CoreGame(T, { seed: 3, noAugments: true });
+  g.start();
+  g.entities = [];
+  g.timers.line = Infinity;
+  assert.ok(circleAround(g, 500, 350, 60));
+  assert.ok(circleAround(g, 500, 350, 60));
+  assert.equal(g.stats.emptyLoops, 2);
+  drain(g, T.TXT.CARET_GRACE_S + T.TXT.CARET_FIRST_S + 0.1 - g.windowTime);
+  assert.equal(g.count('caret'), 0);
+  drain(g, T.TXT.CARET_RETRY_S);
+  assert.equal(g.count('caret'), 1);
 });

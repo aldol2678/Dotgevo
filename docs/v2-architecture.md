@@ -41,9 +41,9 @@ All numbers live in `balance.json` → `v2`. The design is `docs/gdd/gdd-v2.0.md
   with the same camera; `GLTFLoader` + `DRACOLoader` are vendored under `vendor/three/0.187.0/examples/jsm/`
   and `src/v2/models.js` loads the GLBs listed in `assets/v2/models/index.json` (boss, gizmo); `src/v2/layer3d.js` draws them.
 - **Rules filled in where the GDD v2.0 post was silent** (proposals; the GDD owner can change them):
-  - Hurt: an enemy body or bullet touching the player dot costs 1 ink (3 total; 0 ends the run) and drops the
-    loop being drawn. Touching the *line* does not hurt: bullets, carets, the boss and its rub cut the line
-    there, and a bullet is spent on the cut. Swarmers (pixels, cubes) and fodder (text lines) never cut.
+  - Each body hit resets the stroke. Shield absorbs damage first, then ink. A hit at zero remaining
+    ink ends the run. The first projectile to touch a stroke is spent and marks it orange. Further
+    projectiles can cut that same stroke. Carets and eraser attacks bypass this protection.
   - Window exit: catching things fills the TEAR gauge; full, the exit appears (TXT: Find box, PAINT: New 3D
     Layer). Past the window's soft cap the gauge fills itself; an exit left alone for 15 s grows and comes to
     the player.
@@ -54,7 +54,8 @@ All numbers live in `balance.json` → `v2`. The design is `docs/gdd/gdd-v2.0.md
     one loop bursts an ink blast that takes everything hostile nearby; a close call (danger within 60 px when
     the loop closes) ×1.5; a graze scores once per thing; Space dashes (cuts small things it passes through)
     and a Space pressed during a hitstop is kept.
-  - Keys: WASD/arrows, Space, R, M, P/Esc. Ctrl/Cmd combinations are never taken (Ctrl+F stays the browser's).
+  - Move with WASD/arrows, dash with Space, mute with M and pause with P/Esc.
+    After the result lock, R or Enter starts a new run and Esc returns to the title. Ctrl/Cmd combinations are never taken (Ctrl+F stays the browser's).
 - **Absorbed from v1:** `audio.js` + ElevenLabs files, `particles.js`, `rng.js`; the loop rules of
   `stage2d.js` (moved into `lasso.js`, not imported, because `stage2d.js` is bound to the v1 engine).
   Not used by v2: the v1 engine and its stages, fold/origami, diamonds/shelf, completeness gauge, circuit gate,
@@ -69,9 +70,17 @@ Someone who has only read the title has to get a first cut without being told tw
   round it with `WALK A LOOP AROUND IT`. The ring stays on that line and moves to another only when the line
   is gone or another is much nearer. Catching a line's centre is enough, so the ring is short however long
   the line is.
-- **Nothing cuts the line yet.** No caret spawns before the first cut, or before `TXT.CARET_GRACE_S` (7 s)
-  if the cut does not come. The first caret follows the first cut by 0.8 s.
-- **A miss says so.** A closed loop with nothing in it shows `nothing inside`.
+- **Closing a loop.** The dial at the oldest point tracks its remaining lifetime. The blue
+  ring uses the active snap radius. The first target asks the player to return only once it lies
+  inside the prospective loop. Both indicators follow the selected pen upgrades.
+- **First enemy.** The first cut or 12 seconds of play starts a 1.5 second spawn countdown.
+  A missed loop or fading stroke adds three seconds to the 12 second limit once. The countdown
+  pauses during the tool offer. The first cursor introduces the danger from flying letters.
+- **Feedback.** An empty loop shows `nothing inside`. The first expiry on a long enough stroke emits
+  `trailFade`. A single notice slot prioritizes player damage over cuts, nicks and fading.
+  During a PAINT blast the player draws above the particles with a double outline for half a second.
+- **Progress.** The status bar shows the TEAR percentage and the upcoming exit. At full charge
+  it prompts the player to loop that exit.
 - **UI objects say what they do.** One line under each UI kind (`UI_HINT`) until the player has looped that
   kind once in the run (`game.usedUi`, also in `getDebugState().usedUi`); exits always say
   `loop it to tear out`. When the exit opens it is announced on the spot, and a chevron beside the player
@@ -79,6 +88,22 @@ Someone who has only read the title has to get a first cut without being told tw
 
 With real keys in headless Chromium, walking a box round the marked line gives the first cut at about 3.4 s
 (seeds 1, 7, 12). That is a script doing what the screen says, not a person.
+
+## Fold discovery (v2.2)
+
+PAINT uses the right end of the tool row for the first wall example, a live silhouette and the
+first fold's effect. The pause panel still lists all three patterns. On the way into VIEWPORT,
+the offer mentions the PAINT imprint only when the player actually made one.
+
+`fold-preview.js` samples a straight trip back to the ring at most 20 times per game second.
+It replays the normal trail updates on a private copy, including expiry, snap radius and crossing,
+then calls the same `pattern` classifier as a real capture. Current target positions stay fixed.
+Turning, dashing, a moving foe or an incoming shot can change the outcome. A prediction needs two
+matching samples. Bullets and tools alone cannot trigger a fold, and an enclosed exit takes priority.
+
+A PAINT blast draws debris under active targets and outlines remaining threats for half a second.
+The result screen selects one tip using changes since the current window opened. An open exit
+takes priority over technique advice. Cleared runs keep their stamps.
 
 ## Pixel sprites
 

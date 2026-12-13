@@ -33,13 +33,13 @@ test(`what is said on the canvas while moving fits in ${GUIDE_MAX} characters`, 
 
 test('only keys the game listens to are named, and it listens to no others', () => {
   for (const [path, text] of said) {
-    assert.doesNotMatch(text, /\b(ctrl|cmd|alt|shift|enter|tab|mouse|drag)\b/i, `${path}: "${text}"`);
+    assert.doesNotMatch(text, /\b(ctrl|cmd|alt|shift|tab|mouse|drag)\b/i, `${path}: "${text}"`);
   }
   const codes = new Set(src('main.js').match(/\b(Key[A-Z]|Arrow(Up|Down|Left|Right)|Space|Escape|Enter|Tab|Shift(Left|Right)|Digit\d)\b/g));
   assert.deepEqual([...codes].sort(), [
-    'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Escape', 'KeyA', 'KeyD', 'KeyM', 'KeyP', 'KeyR', 'KeyS', 'KeyW', 'Space',
+    'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Enter', 'Escape', 'KeyA', 'KeyD', 'KeyM', 'KeyP', 'KeyR', 'KeyS', 'KeyW', 'Space',
   ]);
-  assert.deepEqual(KEYS, { move: 'WASD', moveAlt: 'arrow keys', dash: 'Space', restart: 'R', mute: 'M', pause: 'P', pauseAlt: 'Esc' });
+  assert.deepEqual(KEYS, { move: 'WASD', moveAlt: 'arrow keys', dash: 'Space', restart: 'R', retry: 'Enter', mute: 'M', pause: 'P', pauseAlt: 'Esc' });
   const title = [...COPY.title.controls, COPY.title.start, COPY.title.keys].join(' ');
   for (const key of [KEYS.move, KEYS.moveAlt, KEYS.dash, KEYS.mute, KEYS.pause]) assert.ok(title.includes(key), `the title never names ${key}`);
   assert.ok(COPY.result.restart.includes(KEYS.restart));
