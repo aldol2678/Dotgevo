@@ -192,6 +192,37 @@ class V2Smoke(TestCase):
         self.shot(page, "first-wall")
         self.assertEqual(errors, [])
 
+    def test_viewport_dodge_and_followup_cues(self):
+        page, errors = self.open("?seed=3&window=2")
+        self.addCleanup(page.close)
+        page.evaluate("""() => {
+          const g = window.__dotgevoV2.game;
+          const ctx = document.getElementById('game-canvas').getContext('2d');
+          const fill = ctx.fillText.bind(ctx);
+          window.cues = new Map();
+          ctx.fillText = (text,x,y,...rest) => { cues.set(text,y); fill(text,x,y,...rest); };
+          g.start();
+          g.entities = [];
+          g.timers.bossAt = Infinity;
+          g.boss = g.spawn('boss',640,220,{ hp:4, maxHp:6, stun:0, attackIn:20 });
+          g.spawn('extrude',420,450);
+          g.spawn('gizmo',480,450);
+          g.damageBoss(1,'lasso');
+        }""")
+        page.wait_for_function("cues.has('XYZ · Loop to stop a dodge') && window.__dotgevoV2.game.boss.stun === 0")
+        gap = page.evaluate("Math.abs(cues.get('XYZ · Loop to stop a dodge') - cues.get('loop it: raise a pillar'))")
+        self.assertGreaterEqual(gap, 19)
+        page.evaluate("""() => {
+          const g = window.__dotgevoV2.game;
+          g._resolveLoop({loop:[{x:375,y:400},{x:465,y:400},{x:465,y:500},{x:375,y:500}],
+                          centroid:{x:420,y:450},closedBy:'cross'});
+        }""")
+        page.wait_for_function("cues.has('DODGING · Loop XYZ to interrupt')", timeout=4000)
+        self.shot(page, "evade")
+        page.wait_for_function("cues.has('OPEN · Next pillar will track')", timeout=4000)
+        self.assertEqual(page.evaluate(STATE)["boss"]["hp"], 3)
+        self.assertEqual(errors, [])
+
     def test_card_controls_and_restart(self):
         page, errors = self.open("?seed=7")
         self.addCleanup(page.close)
@@ -362,7 +393,7 @@ class V2Smoke(TestCase):
         page.wait_for_function("window.__dotgevoV2.layer3d().propFrames.stairs > 5")
         page.wait_for_function(f"{STATE}.fold === null", timeout=8000)
         s = page.evaluate(STATE)
-        self.assertEqual((s["stats"]["allies"], s["stats"]["allyHealed"], s["boss"]["hp"]), (0, 0, 5))
+        self.assertEqual((s["stats"]["allies"], s["stats"]["allyHealed"], s["boss"]["hp"]), (0, 0, 6))
         self.assertLessEqual(s["ink"], ink + 10, "only the window crossing healed")
         self.assertEqual(errors, [])
 

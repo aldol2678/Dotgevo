@@ -699,7 +699,14 @@
       "LOCK_S": 3
     },
     "VIEWPORT": {
-      "BOSS_HP": 5,
+      "BOSS_HP": 6,
+      "PHASE_TWO_HP": 3,
+      "EVADE_WARN_S": 0.65,
+      "EVADE_MOVE_S": 0.32,
+      "EVADE_DISTANCE": 184,
+      "RECOVERY_S": 1.6,
+      "EVADE_RETRY_S": 2.5,
+      "PHASE_TWO_GIZMO_S": 9,
       "BOSS_R": 64,
       "BOSS_SPEED": 60,
       "BOSS_KEEP": 210,

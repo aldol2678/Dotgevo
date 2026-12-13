@@ -113,7 +113,14 @@ export class CoreGame {
   damageBoss(n, by) {
     const b = this.boss;
     if (!b || b.dead || b.hitCd > 0) return false;
+    const wasFirst = b.hp > this.WT.PHASE_TWO_HP;
     b.hp -= n;
+    b.evade = null;
+    b.exposed = false;
+    b.recovery = 0;
+    if (wasFirst && b.hp > 0 && b.hp <= this.WT.PHASE_TWO_HP) {
+      this.emit('bossPhase', { phase: 2 });
+    }
     b.hitCd = this.WT.BOSS_HIT_INVULN_S;
     b.stun = Math.max(b.stun, 0.8);
     b.tele = null;
@@ -370,12 +377,25 @@ export class CoreGame {
   _updatePillars(dt) {
     for (const pl of this.pillars) {
       pl.t += dt;
+      const b = this.boss;
+      if (!pl.struck && b?.evade) {
+        const t = Math.min(1, Math.max(0, (pl.t - this.WT.EVADE_WARN_S) / this.WT.EVADE_MOVE_S));
+        const u = t * t * (3 - 2 * t);
+        b.x = pl.x + (b.evade.x - pl.x) * u;
+        b.y = pl.y + (b.evade.y - pl.y) * u;
+      }
       if (pl.track && this.boss && pl.t < pl.delay) { pl.x = this.boss.x; pl.y = this.boss.y; }
       if (!pl.struck && pl.t >= pl.delay) {
         pl.struck = true;
         this.emit('pillar', { x: pl.x, y: pl.y, r: pl.r });
         this.shake = Math.max(this.shake, 14);
-        if (this.boss && Math.hypot(this.boss.x - pl.x, this.boss.y - pl.y) <= pl.r + this.boss.r) this.damageBoss(1, 'extrude');
+        if (b && Math.hypot(b.x - pl.x, b.y - pl.y) <= pl.r + b.r) this.damageBoss(1, 'extrude');
+        else if (b?.evade) {
+          b.evade = null;
+          b.exposed = true; // cannot evade twice between hits
+          this.timers.extrudeAt = Math.min(this.timers.extrudeAt, this.windowTime + this.WT.EVADE_RETRY_S);
+          this.emit('evade', { x: b.x, y: b.y });
+        }
         for (const e of this.entities) {
           if (e.dead || KINDS[e.kind].ui || KINDS[e.kind].boss) continue;
           if (Math.hypot(e.x - pl.x, e.y - pl.y) <= pl.r * 1.6) this._kill(e, 'pillar');
@@ -637,7 +657,9 @@ export class CoreGame {
       tearSources: { ...this.tearSources },
       trailPoints: this.trail.points.length, rip: +this.rip.toFixed(2), ripGoal: this.window.exitKind ? this.WT.RIP_GOAL : null,
       exitSpawned: this.exitSpawned, usedUi: [...this.usedUi].sort(), buffs: { ...this.buffs }, hitstop: +this.hitstop.toFixed(3),
-      boss: this.boss ? { hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,
+      boss: this.boss ? { phase: this.boss.hp <= this.WT.PHASE_TWO_HP ? 2 : 1,
+        evading: !!this.boss.evade, locked: !!this.boss.locked, exposed: !!this.boss.exposed,
+        recovery: this.boss.recovery || 0, hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,
       entities: this.entities.reduce((m, e) => { m[e.kind] = (m[e.kind] || 0) + 1; return m; }, {}),
       won: this.won, stats: { ...this.stats, windowTimes: [...this.stats.windowTimes] }, seed: this.seed,
     };

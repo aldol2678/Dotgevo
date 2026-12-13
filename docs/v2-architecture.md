@@ -48,8 +48,8 @@ All numbers live in `balance.json` → `v2`. The design is `docs/gdd/gdd-v2.0.md
     Layer). Only TXT auto-fills at its soft cap. In either window, an exit left alone for 15 s grows and comes to
     the player.
   - VIEWPORT: `Extrude` is on the floor beside the player from the first frame and the eraser boss arrives a
-    second later (HP 5). Looping `Extrude` raises an ink pillar under it (1 hit);
-    enclosing the whole boss also hits; looping the XYZ gizmo locks it for 2.5 s.
+    second later (HP 6). A pillar hit and a loop enclosing the entire boss each deal one damage.
+    The second phase starts at three HP. See the [v2.2.2 balance report](viewport-v2.2.2.md).
   - Feel: a cut stops 0.1 s + 0.008 s per extra catch (max 0.16 s); shake grows with the catch; 4+ hostile in
     one loop bursts an ink blast that takes everything hostile nearby; a close call (danger within 60 px when
     the loop closes) ×1.5; a graze scores once per thing; Space dashes (cuts small things it passes through)
