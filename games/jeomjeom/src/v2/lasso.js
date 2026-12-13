@@ -101,6 +101,7 @@ export class Trail {
 
   reset(x, y) {
     this.points = [{ x, y, age: 0 }];
+    this.faded = false;
     this.length = 0;
     this.nick = null;
   }
@@ -124,6 +125,8 @@ export class Trail {
     for (const p of this.points) p.age += dt;
     // Standing still at the first point must not use up the trail's life (v1 PR #31).
     if (this.points.length === 1) this.points[0].age = 0;
+    // One warning per stroke, even though the tail retires sample by sample.
+    if (this.points.length > this.o.snapBack && this.points[0].age > this.o.life) this.faded = true;
     while (this.points.length > 2 && this.points[0].age > this.o.life) this._dropOldest();
 
     const last = this.tip;

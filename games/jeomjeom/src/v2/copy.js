@@ -12,7 +12,7 @@ export const KEYS = {
   move: 'WASD',
   moveAlt: 'arrow keys',
   dash: 'Space',
-  restart: 'R',
+  restart: 'R', retry: 'Enter',
   mute: 'M',
   pause: 'P',
   pauseAlt: 'Esc',
@@ -48,7 +48,7 @@ export const COPY = {
     spent: 'Used this run', empty: 'No tools installed',
     recovery: (count, hp) => `Every ${count} successful loops restore ${hp} ink.`,
     crossing: (hp, shield) => `New window   up to +${hp} ink   +${shield} shield`,
-    heal: n => `+${n} INK`, guard: n => `+${n} SHIELD`, block: n => `BLOCK ${n}`,
+    heal: n => `+${n} INK`, guard: n => `+${n} SHIELD`, block: n => `SHIELD -${n}`,
     cards: {
       margin: ['Edge Tape', 'Shield', 'Gain 15 shield now.', 'Absorbs damage first.'],
       precision: ['Auto Close', 'Control', 'Loops snap shut from', '52 px away instead of 40.'],
@@ -75,8 +75,8 @@ export const COPY = {
     tagline: 'Loop it. Cut it. Tear through every window.',
     route: 'TXT.EXE  →  PAINT.EXE  →  VIEWPORT',
     controls: [
-      `Move with ${KEYS.move} or the ${KEYS.moveAlt}. Your path is an ink line.`,
-      `Close the line into a loop and everything inside is cut. ${KEYS.dash} dashes.`,
+      `Move with ${KEYS.move} or the ${KEYS.moveAlt}. Your line fades after 3.5s.`,
+      `Return near your line to loop and cut. ${KEYS.dash} dashes.`,
     ],
     demoWord: 'loop around me',
     demoCut: 'CUT',
@@ -108,7 +108,7 @@ export const COPY = {
     ink: 'INK',
     score: (score) => `SCORE ${n(score)}`,
     multiplier: (m) => `×${m.toFixed(1)}`,
-    tear: 'TEAR',
+    tear: (pct, label) => `CUT → TEAR ${pct}% → ${label}`,
     exitOpen: (label) => `LOOP ${label}`,
     boss: 'THE ERASER',
     buffs: { eraser: 'ERASING', eye: 'LAYER HIDDEN', freeze: 'LOCKED' },
@@ -118,6 +118,18 @@ export const COPY = {
   // Said on the canvas, next to the thing itself (rule 3).
   guide: {
     firstLoop: 'WALK A LOOP AROUND IT',
+    seconds: s => `${s.toFixed(1)}s`,
+    life: s => `Line fades after ${s}s`,
+    snap: 'Return to the blue ring to close',
+    source: {
+      caret: 'CURSOR', glyph: 'LETTER', pixel: 'PIXEL', brush: 'BRUSH', paint: 'PAINT',
+      cube: 'CUBE', crumb: 'SHARD', boss: 'ERASER', rub: 'ERASER',
+    },
+    letters: 'Flying letters can cut your line',
+    faded: 'INK FADED · Try a smaller loop',
+    nick: 'LINE DAMAGED · Next shot cuts',
+    cut: 'LINE CUT!',
+    hit: n => `HIT -${n}`,
     empty: 'nothing inside', stencil: 'stencil armed',
     graze: 'graze',
     ui: {
@@ -183,7 +195,7 @@ export const COPY = {
     },
     windowEnded: 'ended here',
     windowUnseen: '—',
-    restart: `Press ${KEYS.restart} to restart`,
+    restart: `${KEYS.restart} / ${KEYS.retry}  Retry    ·    ${KEYS.pauseAlt}  Title`,
     restartIn: (s) => `Restart in ${s}s`,
     // One thing to try next time, by the window the run ended in.
     tips: {

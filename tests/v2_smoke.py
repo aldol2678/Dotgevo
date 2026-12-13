@@ -85,6 +85,7 @@ class V2Smoke(TestCase):
         cls.browser.close()
         cls.pw.stop()
         cls.server.shutdown()
+        cls.server.server_close()
 
     def open(self, query=""):
         page = self.browser.new_page(viewport={"width": 1280, "height": 720})
@@ -576,7 +577,7 @@ class V2Smoke(TestCase):
         self.assertTrue(page.evaluate(STATE)["won"])
         page.wait_for_function("window.__dotgevoV2.game.restartLock <= 0")
         page.keyboard.press("r")
-        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.wait_for_function(f"{STATE}?.mode === 'play'")
         self.assertIsNone(page.evaluate("window.__dotgevoV2.game.paperImprint"))
         self.assertEqual(errors, [])
 
@@ -667,8 +668,13 @@ class V2Smoke(TestCase):
         page.wait_for_timeout(900)  # past the 0.6 s restart lock
         self.shot(page, "5-result-fail")
         page.keyboard.press("r")
-        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        page.wait_for_function(f"{STATE}?.mode === 'play'")
         self.assertEqual(page.evaluate("window.__dotgevoV2.best()"), {"best": 4321, "newBest": False, "assisted": False})
+        for key, mode in [("Enter", "play"), ("Escape", "ready")]:
+            page.evaluate("window.__dotgevoV2.game._finish(false)")
+            page.wait_for_function("window.__dotgevoV2.game.restartLock <= 0")
+            page.keyboard.press(key)
+            page.wait_for_function(f"{STATE}?.mode === '{mode}'")
         self.shot(page, "6-title-with-best")
         self.assertEqual(errors, [])
         page.close()

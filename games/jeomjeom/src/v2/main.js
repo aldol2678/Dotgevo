@@ -68,6 +68,8 @@ async function boot() {
   };
 
   const restart = () => {
+    held.clear();
+    dashPressed = false;
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
     newBest = false;
     assisted = game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies;
@@ -89,7 +91,14 @@ async function boot() {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return; // never steal browser shortcuts (Ctrl+F stays the browser's)
     const code = ev.code;
     if (MOVE[code] || code === 'Space') ev.preventDefault();
-    if (code === 'KeyR' && game.mode === 'result') { if (game.restartLock <= 0) restart(); return; }
+    if (game.mode === 'result' && ['KeyR', 'Enter', 'Escape'].includes(code)) {
+      ev.preventDefault();
+      if (!ev.repeat && game.restartLock <= 0) {
+        restart();
+        if (code !== 'Escape') begin();
+      }
+      return;
+    }
     if (code === 'KeyM') { audio.toggleMute(); return; }
     if (game.mode === 'augment') {
       // Keep tracking held directions so movement resumes the moment a card is taken.

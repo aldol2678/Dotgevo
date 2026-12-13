@@ -301,7 +301,7 @@ export const WINDOWS = {
   txt: {
     key: 'TXT', ...COPY.windows.txt, exitKind: 'findbox', view: 'flat',
     enter(g) {
-      g.timers = { line: 0.3, caret: 0.8, scrollAt: g.WT.SCROLL_AT_S };
+      g.timers = { line: 0.3, caret: g.WT.CARET_FIRST_S, scrollAt: g.WT.SCROLL_AT_S };
       for (let i = 0; i < 3; i++) {
         const y = g.arena.y + 140 + i * 150;
         const x = g.arena.x + 260 + g.rand() * 700;
@@ -317,9 +317,10 @@ export const WINDOWS = {
         tm.line = W.LINE_EVERY_S;
         g.spawn('textline', g.arena.x + 200 + g.rand() * (g.arena.w - 460), g.arena.y + g.arena.h + 4);
       }
-      // The first loop is learned in peace: no caret (their glyphs cut the line) until something has been
-      // cut, or CARET_GRACE_S at the latest.
-      const grace = g.stats.captures === 0 && g.windowTime < W.CARET_GRACE_S;
+      // One extra attempt, never an extension after enemies have started spawning.
+      const retry = g.stats.emptyLoops || g.stats.trailFades;
+      const grace = !tm.introduced && !g.stats.captures &&
+        g.windowTime < W.CARET_GRACE_S + (retry ? W.CARET_RETRY_S : 0);
       if (!grace) tm.caret -= dt;
       const carets = g.count('caret');
       const cap = Math.min(W.CARET_MAX, 1 + Math.floor(g.windowTime / 12));
@@ -327,6 +328,10 @@ export const WINDOWS = {
         tm.caret = W.CARET_EVERY_S;
         const p = farSpot(g, 300);
         g.spawn('caret', p.x, p.y);
+        if (!tm.introduced) {
+          tm.introduced = true;
+          g.emit('firstCaret');
+        }
       }
       if (g.windowTime >= tm.scrollAt && !g.count('scrollthumb')) {
         tm.scrollAt = Infinity;

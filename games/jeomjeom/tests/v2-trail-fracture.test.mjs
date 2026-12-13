@@ -21,7 +21,7 @@ function setup(reducedMotion = true, windowName = 'paint') {
   const ctx = {
     beginPath() { this.path=[]; }, moveTo(x,y) { this.path.push([x,y]); },
     lineTo(x,y) { this.path.push([x,y]); },
-    arc() {}, save() {}, restore() {}, translate() {}, rotate() {},
+    arc() {}, fill() {}, setLineDash() {}, save() {}, restore() {}, translate() {}, rotate() {},
     stroke() { strokes.push({ strokeStyle:this.strokeStyle,width:this.lineWidth,path:this.path }); },
   };
   const paint = () => {
@@ -47,7 +47,7 @@ test('guarded ink has a continuous thick orange outline under its original cente
   assert.deepEqual(line.path.at(-1),[126,0]);
   assert.ok(line.path.every(([,y])=>y===0),'continuous outline follows the unmodified ink');
   assert.ok(ink.every(stroke=>stroke.width<line.width),'original ink draws afterward, narrower than the outline');
-  assert.deepEqual(ink.at(-1).path,[[120,0],[126,0]]);
+  assert.deepEqual(ink.filter(s => s.path.length).at(-1).path,[[120,0],[126,0]]);
   assert.ok(t.cutBy(84,1,3,{soften:true}).removed);
   assert.equal(t.visibleNick,null);
   const suffix = paint()[0];
@@ -84,4 +84,40 @@ test('reduced motion keeps a solid static orange outline without effects', () =>
   assert.equal(before.strokeStyle,'#ff8638');
   assert.equal(before.width,11);
   assert.deepEqual(sparks,[]);
+});
+
+test('first-loop notices prioritize damage over incidental fading and respect reduced motion', () => {
+  const { renderer } = setup();
+  renderer.consume([{ type:'trailNick' }, { type:'trailFade' }]);
+  assert.match(renderer.notice.text, /DAMAGED/);
+  renderer.consume([{ type:'trailCut', x:10, y:20 }, { type:'trailFade' }]);
+  assert.match(renderer.notice.text, /LINE CUT/);
+  renderer.consume([{ type:'hit', by:'glyph', blocked:10, lost:0, x:10, y:20 }]);
+  assert.match(renderer.notice.text, /LETTER · SHIELD -10/);
+  renderer.clock += 2;
+  renderer.consume([{ type:'trailFade' }]);
+  assert.match(renderer.notice.text, /FADED/);
+});
+
+test('the blue ring follows the upgraded snap radius and the timer uses the current pen life', () => {
+  const { renderer, t } = setup(true, 'txt');
+  Object.assign(renderer.g, { arena: {x:0,y:0,w:1200,h:600}, stats: {loops:0} });
+  t.reset(200,200);
+  for (let x=215; x<=320; x+=15) t.update(0, x, 200);
+  for (let y=215; y<=320; y+=15) t.update(0, 320, y);
+  renderer.g.player = { x:320, y:320 };
+  const radii = [], labels = [];
+  const ctx = new Proxy({
+    arc(x,y,r) { radii.push(r); },
+    fillText(label) { labels.push(label); },
+  }, { get: (target, key) => target[key] ?? (()=>{}) });
+  renderer._trail(ctx);
+  assert.ok(radii.includes(40));
+  assert.deepEqual(labels, ['5.0s']);
+  radii.length = 0;
+  t.o.snap = 52;
+  t.update(1,320,320);
+  renderer._trail(ctx);
+  assert.ok(radii.includes(52));
+  assert.equal(labels.at(-1), '4.0s');
 });

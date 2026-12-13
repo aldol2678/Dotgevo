@@ -13,6 +13,7 @@ import { FOLD_MESH_DIR, preloadFoldArt } from './fold-assets.js';
 import { BoardCamera } from './camera.js';
 import { KINDS, WINDOW_ORDER, WINDOWS } from './windows.js';
 import { SpriteSet, spriteKey } from './sprites.js';
+import { captures } from './lasso.js';
 import { COPY } from './copy.js';
 import { stampsFor, tipWindow, windowTimes } from './summary.js';
 import { BgSet } from './bg.js';
@@ -96,6 +97,7 @@ export class Renderer {
           break;
         }
         case 'cut': {
+          if (this.notice?.priority <= 2 && this.notice.priority > 0) this.notice = null;
           this.flashes.push({ loop: e.loop, t: 0, n: e.n });
           const c = P(e.x, e.y);
           const label = COPY.banner.cut(e.n);
@@ -133,6 +135,7 @@ export class Renderer {
           break;
         }
         case 'blast': {
+          if (this.g.windowName === 'paint') this.blastUntil = this.clock + 0.5;
           const c = P(e.x, e.y);
           this.particles.ring(c.x, c.y, e.r * c.s, 'vermilion', 0.5);
           if (!this.cuts.add(e, this.g.windowName, this.clock)) {
@@ -156,21 +159,32 @@ export class Renderer {
           this.particles.ring(c.x,c.y,38,'#29c893',0.5);
           break;
         }
+        case 'firstCaret':
+          this._notice(COPY.guide.letters, '#29489d', 0, 3);
+          break;
+        case 'trailFade':
+          this._notice(COPY.guide.faded, '#845400', 1);
+          break;
         case 'hit': {
+          if (e.lost || e.blocked) {
+            const parts = COPY.guide.source[e.by] ? [COPY.guide.source[e.by]] : [];
+            if (e.blocked) parts.push(COPY.build.block(e.blocked));
+            if (e.lost) parts.push(COPY.guide.hit(e.lost));
+            this._notice(parts.join(' · '), e.lost ? '#aa3020' : '#2354af', 4);
+          }
           if (e.lost > 0 && !this.reducedMotion) this.inkRingHit = { player: this.g.player, at: this.clock };
           const c = P(e.x, e.y);
           if (e.blocked) {
             this.particles.ring(c.x, c.y, 48, '#3889ee', 0.42);
-            this.particles.floatText(c.x, c.y - 19, COPY.build.block(e.blocked), '#3889ee', 0.85);
             if (!e.lost) break;
           }
-          if (e.lost) this.particles.floatText(c.x, c.y + 18, `-${e.lost}`, 'vermilion', 0.9);
           this.particles.burst(c.x, c.y, 16, 'vermilion', 220, 'dot', 0.5);
           this.paperEffects.add('paperHit', c.x, c.y, 82);
           this.hitFlash = 0.18;
           break;
         }
         case 'trailNick': {
+          this._notice(COPY.guide.nick, '#a54209', 2);
           if (!this.reducedMotion) {
             this.trailNickPulse = { nick: this.g.trail.nick, at: this.clock };
             const c = P(e.x, e.y);
@@ -180,9 +194,11 @@ export class Renderer {
           break;
         }
         case 'trailCut': {
+          const source = COPY.guide.source[e.by];
+          this._notice(source ? `${source} · ${COPY.guide.cut}` : COPY.guide.cut, '#6c3298', 3);
           this.trailNickPulse = null;
           const c = P(e.x, e.y);
-          this.particles.burst(c.x, c.y, 5, 'pencil', 120, 'dot', 0.3);
+          this.particles.burst(c.x, c.y, 5, '#873eaf', 120, 'dot', 0.3);
           break;
         }
         case 'dash': this.dashGhost = { x: e.x, y: e.y, t: 0 }; break;
@@ -205,6 +221,8 @@ export class Renderer {
           this.ripSnap.getContext('2d').drawImage(this.canvas, 0, 0);
           break;
         case 'window':
+          this.notice = null;
+          this.blastUntil = 0;
           this.lastWord = null;
           this.cuts.clear();
           this.banners = [];
@@ -293,12 +311,27 @@ export class Renderer {
     this._entities(ctx);
     this._guides(ctx);
     this._trail(ctx);
-    this._player(ctx);
+    const blast = this.blastUntil > this.clock;
+    if (!blast) this._player(ctx);
     this._pillars(ctx, 'over');
     this.foldFx.drawOver(ctx, this.cam, g, stage, this.clock);
     this.particles.render(ctx);
     this.paperEffects.draw(ctx);
     this._banners(ctx);
+    if (blast) this._player(ctx);
+    if (g.mode === 'play' && this.notice?.until > this.clock) {
+      const x = a.x + a.w / 2, y = a.y + 22;
+      ctx.save();
+      ctx.font = MONO;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const w = ctx.measureText(this.notice.text).width + 28;
+      ctx.fillStyle = this.notice.color;
+      ctx.fillRect(x - w / 2, y - 14, w, 28);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(this.notice.text, x, y);
+      ctx.restore();
+    }
     ctx.restore();
     this._status(ctx);
     if (this.hitFlash) {
@@ -438,6 +471,12 @@ export class Renderer {
     }
   }
 
+  _notice(text, color, priority, duration = 1.45) {
+    const old = this.notice;
+    if (old?.until > this.clock && (old.priority > priority || old.text === text)) return;
+    this.notice = { text, color, priority, until: this.clock + duration };
+  }
+
   _trail(ctx) {
     const g = this.g, pts = g.trail.points;
     if (pts.length < 2 && !g.player) return;
@@ -467,10 +506,15 @@ export class Renderer {
     }
     for (let i = 1; i < pts.length; i++) {
       const a = this.cam.project(pts[i - 1].x, pts[i - 1].y), b = this.cam.project(pts[i].x, pts[i].y);
-      const fade = 1 - pts[i].age / life;
+      const fade = clamp(1 - pts[i].age / life, 0, 1);
       ctx.strokeStyle = vp ? `rgba(236,231,220,${0.25 + 0.75 * fade})` : `rgba(20,20,20,${0.25 + 0.75 * fade})`;
+      if (fade < 0.25) {
+        ctx.strokeStyle = vp ? '#ffcd63' : '#ae6700';
+        ctx.setLineDash([5, 5]);
+      }
       ctx.lineWidth = (1.6 + 3.4 * fade) * Math.max(0.6, a.s);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      if (fade < 0.25) ctx.setLineDash([]);
     }
     const tip = pts[pts.length - 1];
     if (tip) {
@@ -479,15 +523,43 @@ export class Renderer {
       ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
-    // the start point beats when coming back to it would close a loop that counts (v1 §3.7.6)
-    const start = g.trail.closableStart(g.player.x, g.player.y);
-    if (start) {
-      const s = this.cam.project(start.x, start.y);
-      const beat = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(this.clock * 5.5);
-      ctx.strokeStyle = `rgba(228,69,31,${0.5 + 0.5 * beat})`;
+    if (pts.length <= g.trail.o.snapBack) return;
+    const start = pts[0], s = this.cam.project(start.x, start.y);
+    const left = clamp(1 - start.age / life, 0, 1);
+    ctx.save();
+    if (g.trail.closableStart(g.player.x, g.player.y)) {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, g.trail.o.snap * s.s, 0, 2 * Math.PI);
+      ctx.fillStyle = 'rgba(40,105,240,0.10)';
+      ctx.fill();
+      ctx.strokeStyle = vp ? '#92d9ff' : PALETTE.cobalt;
       ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(s.x, s.y, (8 + beat * 6) * s.s, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([5, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
+    // The dial measures the oldest surviving sample, not the whole stroke.
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 9, 0, 2 * Math.PI);
+    ctx.fillStyle = '#202431';
+    ctx.fill();
+    ctx.strokeStyle = left <= 0.25 ? '#ffcd63' : '#79eed0';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 7, -Math.PI / 2, 2 * Math.PI * left - Math.PI / 2);
+    ctx.stroke();
+    if (g.windowName === 'txt' && g.stats.loops < 3 && left > 0 && !g.trail.faded) {
+      ctx.font = MONO;
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 4;
+      const label = COPY.guide.seconds(Math.ceil(left * life * 10) / 10);
+      const x = clamp(s.x, g.arena.x + 22, g.arena.x + g.arena.w - 22);
+      const y = s.y < g.arena.y + 36 ? s.y + 25 : s.y - 19;
+      ctx.strokeText(label, x, y);
+      ctx.fillText(label, x, y);
+    }
+    ctx.restore();
   }
 
   _player(ctx) {
@@ -515,6 +587,18 @@ export class Renderer {
       ctx.restore();
     }
     const r = p.r * s.s * (p.dashT > 0 ? 1.25 : 1);
+    if (this.blastUntil > this.clock) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r + 10, 0, 2 * Math.PI);
+      ctx.strokeStyle = '#131623';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
     const ink = clamp(p.ink / g.T.INK_MAX, 0, 1);
     // Screen-space: the ring stays circular on the tilted board and visible on invulnerability blink frames.
     if (ink > 0) {
@@ -742,7 +826,11 @@ export class Renderer {
         ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.ellipse(best.x, best.y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
-        say(COPY.guide.firstLoop, best.x, best.y - ry - 16, PALETTE.vermilion);
+        // A valid empty loop would still miss the highlighted word.
+        const canClose = g.trail.closableStart(p.x, p.y) && captures([...g.trail.points, p], best.x, best.y);
+        say(canClose ? COPY.guide.snap : COPY.guide.firstLoop, best.x, best.y - ry - 16,
+          canClose ? PALETTE.cobalt : PALETTE.vermilion);
+        if (!canClose) say(COPY.guide.life(g.trail.o.life), best.x, best.y + ry + 12, PALETTE.ink);
       }
     }
 
@@ -823,15 +911,16 @@ export class Renderer {
     let bx = 763; // buffs start here, or after the boss pips when those run wider than the gauge
     if (g.window.exitKind) {
       const k = clamp(g.rip / g.WT.RIP_GOAL, 0, 1);
-      const label = g.exitSpawned ? COPY.hud.exitOpen(g.window.exitLabel) : COPY.hud.tear;
-      if (g.exitSpawned) ctx.fillStyle = PALETTE.vermilion;
-      ctx.fillText(label, gx, y);
-      const bx = gx + ctx.measureText(label).width + 12;
-      ctx.strokeStyle = PALETTE.paper;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(bx, y - 6, gw - (bx - gx), 12);
-      ctx.fillStyle = PALETTE.vermilion;
-      ctx.fillRect(bx + 2, y - 4, (gw - (bx - gx) - 4) * k, 8);
+      const label = g.exitSpawned ? COPY.hud.exitOpen(g.window.exitLabel)
+        : COPY.hud.tear(Math.floor(k * 100), g.window.exitLabel);
+      ctx.save();
+      ctx.fillStyle = g.exitSpawned ? '#ffab82' : PALETTE.paper;
+      ctx.fillText(label, gx, y - 4, gw);
+      ctx.fillStyle = '#515565';
+      ctx.fillRect(gx, y + 7, gw, 4);
+      ctx.fillStyle = g.exitSpawned ? '#ffab82' : '#74e4c6';
+      ctx.fillRect(gx, y + 7, gw * k, 4);
+      ctx.restore();
     } else if (g.boss) {
       ctx.fillText(COPY.hud.boss, gx, y);
       const px = gx + ctx.measureText(COPY.hud.boss).width + 12;
