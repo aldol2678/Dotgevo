@@ -1,3 +1,4 @@
+import { paperPavilion } from './fold-city-pavilion.js';
 import { workshopMeshes } from './workshop-mesh-data.js';
 import { BoardCamera } from './camera.js';
 import { FoldedCity, COURT, LOOKOUT, ALLEY, LANDING, FOLD_PIN, GATE } from './fold-city.js';
@@ -68,8 +69,33 @@ for(const [x,y] of [[76,149],[76,516],[385,515],[386,149]]){
 }
 path([[182,434,22],[390,434,22],[512,437,22]],'route-dash',terrain);
 path([[185,271,22],[381,271,22]],'route-dash primary',terrain);
-label('01 / ENTRY COURT',80,156,terrain);label('02 / LOOKOUT',409,429,terrain);
+label('01 / ENTRY COURT',86,296,terrain);label('02 / LOOKOUT',409,429,terrain);
 label('03 / FOLDED PLAZA',626,385,terrain).classList.add('on-dark');
+// Folded cardstock landmark, out of the alley's approach and independent of PAINT geometry.
+function pavilion() {
+  const x=128,y=174,w=123,d=72,h=148;
+  poly(rect({x:x-8,y:y+6,w:w+24,h:d+12},22),'house-anchor',terrain);
+  const surface=el('g',{'data-paper-mesh':'pavilion','aria-hidden':'true'},buildings);
+  const world=paperPavilion.v.map(([a,b,c])=>[x+a*w,y+(1-b)*d,22+c*h]);
+  const pixels=world.map(p=>P(...p));
+  const paints=['#756281','#9a7b9c','#bb91af','#d6acc1','#efc9cc','#ffe1cc'];
+  const litFaces=[];
+  for(const [i,j,k] of paperPavilion.f) {
+    const [a,b,c]=[pixels[i],pixels[j],pixels[k]];
+    if((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y)<.035)continue;
+    const [u,v,q]=[world[i],world[j],world[k]];
+    const [e,f,g]=v.map((n,t)=>n-u[t]),[l,m,n]=q.map((k,t)=>k-u[t]);
+    const normal=[f*n-g*m,g*l-e*n,e*m-f*l];
+    const [nx,ny,nz]=normal.map(n=>n/(Math.hypot(...normal)||1));
+    const tone=Math.max(0,Math.min(5,Math.round(2.8+2.3*(.44*nx-.38*ny-.81*nz))));
+    const depth=[u,v,q].reduce((sum,[x,y,z])=>sum+cam._raw(x,y,z).d,0);
+    litFaces.push({depth,points:[a,b,c].map(p=>[p.x.toFixed(2),p.y.toFixed(2)].join(',')).join(' '),fill:paints[tone]});
+  }
+  for(const {points,fill} of litFaces.sort((a,b)=>b.depth-a.depth)) {
+    el('polygon',{points,fill,stroke:fill,'stroke-width':'.45'},surface);
+  }
+}
+pavilion();
 const gate=$('gate'), ghost=$('ghost'), trace=$('trace'), dot=$('dot');
 const pin=P(FOLD_PIN.x,FOLD_PIN.y,22);
 $('pin').setAttribute('transform', 'translate('+pin.x+' '+pin.y+')');
