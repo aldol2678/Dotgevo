@@ -200,6 +200,11 @@ export class CoreGame {
     this.windowName = WINDOW_ORDER[index];
     this.window = WINDOWS[this.windowName];
     this.windowTime = 0;
+    // Result advice is based on this window, even after a difficult TXT run.
+    const { hits, trailCuts, trailFades, emptyLoops } = this.stats;
+    this.windowStart = { hits, trailCuts, trailFades, emptyLoops };
+    this.enemyLoops = 0;
+    this.blasts = 0;
     this.rip = 0;
     this.exitSpawned = false;
     this.entities = [];
@@ -448,7 +453,11 @@ export class CoreGame {
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
     this._rewardCut();
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
-    if (hostile >= T.BUCKET_MIN) this._inkBlast(centroid, hostile);
+    if (enemies) this.enemyLoops++;
+    if (hostile >= T.BUCKET_MIN) {
+      this.blasts++;
+      this._inkBlast(centroid, hostile);
+    }
     if (exit) this._beginRip(exit);
     else if (shape) unfold(this, shape, centroid, { enemies });
   }

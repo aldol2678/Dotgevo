@@ -108,3 +108,41 @@ test('a run that fails in the second window keeps the first window\'s time', () 
     { name: 'viewport', state: 'unseen', time: null },
   ]);
 });
+
+test('result advice follows the current window and keeps an opened exit first', () => {
+  const g = new CoreGame(T, { seed: 3 });
+  g.stats.trailFades = 3;
+  assert.equal(tipWindow(g), 'fade');
+  g.stats.trailCuts = 4;
+  assert.equal(tipWindow(g), 'cut');
+  g.stats.hits = 5;
+  assert.equal(tipWindow(g), 'dodge');
+  g.exitSpawned = true;
+  assert.equal(tipWindow(g), 'find');
+  g._enterWindow(1);
+  g.windowTime = 12;
+  assert.equal(tipWindow(g), 'fold');
+  g.stats.emptyLoops = 2;
+  assert.equal(tipWindow(g), 'empty');
+  g.exitSpawned = true;
+  assert.equal(tipWindow(g), 'layer');
+  g.won = true;
+  assert.equal(tipWindow(g), null);
+});
+
+test('small PAINT cuts suggest grouping until a blast has been achieved', () => {
+  const g = new CoreGame(T, { seed: 9, startWindow: 1 });
+  g.start();
+  g.entities = [];
+  const cut = n => {
+    for (let i=0; i<n; i++) g.spawn('pixel', 500+i, 350);
+    g._resolveLoop({ loop:[{x:400,y:250},{x:600,y:250},{x:600,y:450},{x:400,y:450}],
+      centroid:{x:500,y:350}, closedBy:'cross' });
+  };
+  cut(1);
+  cut(1);
+  g.stats.hits = 3;
+  assert.equal(tipWindow(g), 'paint');
+  cut(g.T.BUCKET_MIN);
+  assert.equal(tipWindow(g), 'dodge');
+});

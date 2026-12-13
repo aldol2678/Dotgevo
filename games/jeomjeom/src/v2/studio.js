@@ -68,7 +68,36 @@ function icon(c, i, x, y, color) {
   c.restore();
 }
 
-export function surround(c, g, ready, cam) {
+// The last 310 px of the tool row are outside the play field.
+const silhouette = {
+  triangle: 'M-14 -3L14 -10L5 10L-2 4L-7 8L-7 1L9 -7L-9 -1Z',
+  square: 'M-13 -6L-5 -10L4 -6L13 -10V6L4 10L-5 6L-13 10Z',
+  poly: 'M-15 -7L-3 0L-8 -10L3 -2L10 -9L15 -5L10 -6L5 4L-1 10L-2 6Z',
+};
+function foldHint(c, g, preview) {
+  const words = COPY.folds;
+  const first = !g.stats.folds && !g.foldTimer && !g.fold;
+  const learned = g.stats.folds === 1 && g.fold && g.fold.age < 3;
+  if (!preview && !first && !learned) return false;
+  const shape = preview || (learned ? g.fold.shape : 'square');
+  const text = preview ? words.forecast[shape] : learned ? words.folded[shape] : words.lesson;
+  const color = preview ? '#ffce65' : learned ? '#74e4c6' : white;
+  c.save();
+  c.font = '700 14px system-ui, sans-serif';
+  const w = Math.min(308, Math.ceil(c.measureText(text).width) + 56);
+  box(c, 1240 - w, 35, w, 27, ink);
+  c.translate(1262 - w, 48);
+  path(c, silhouette[shape], color);
+  if (shape === 'square') path(c, 'M-5 -9V6M4 -6V9', null, ink, 1.5);
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  c.fillStyle = color;
+  c.fillText(text, 21, 1, w - 52);
+  c.restore();
+  return true;
+}
+
+export function surround(c, g, ready, cam, preview = null) {
   c.save();
   const i = WINDOW_ORDER.indexOf(g.windowName),
     accent = ready ? gold : accents[i];
@@ -104,7 +133,9 @@ export function surround(c, g, ready, cam) {
     drawFoldedPaper(c, g.paperImprint, imprintSlot.x, imprintSlot.y, 20, 0.8);
     label(c, COPY.paper.layer, 450, 49, white);
   }
-  label(c, ready ? S.rgb : g.window.hint, 1238, 49, white, 14, 650, 'right');
+  if (ready || i !== 1 || !foldHint(c, g, preview)) {
+    label(c, ready ? S.rgb : g.window.hint, 1238, 49, white, 14, 650, 'right');
+  }
   box(c, a.x, 64, a.w, 12, '#1d2028');
   for (let n = 0; n < a.w; n += 10) box(c, a.x + n, 76 - (n % 100 ? 4 : 10), 1, n % 100 ? 4 : 10, '#777d89');
   if (!ready) {

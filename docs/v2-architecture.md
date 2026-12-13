@@ -89,6 +89,22 @@ Someone who has only read the title has to get a first cut without being told tw
 With real keys in headless Chromium, walking a box round the marked line gives the first cut at about 3.4 s
 (seeds 1, 7, 12). That is a script doing what the screen says, not a person.
 
+## Fold discovery (v2.2)
+
+PAINT uses the right end of the tool row for the first wall example, a live silhouette and the
+first fold's effect. The pause panel still lists all three patterns. On the way into VIEWPORT,
+the offer mentions the PAINT imprint only when the player actually made one.
+
+`fold-preview.js` samples a straight trip back to the ring at most 20 times per game second.
+It replays the normal trail updates on a private copy, including expiry, snap radius and crossing,
+then calls the same `pattern` classifier as a real capture. Current target positions stay fixed.
+Turning, dashing, a moving foe or an incoming shot can change the outcome. A prediction needs two
+matching samples. Bullets and tools alone cannot trigger a fold, and an enclosed exit takes priority.
+
+A PAINT blast draws debris under active targets and outlines remaining threats for half a second.
+The result screen selects one tip using changes since the current window opened. An open exit
+takes priority over technique advice. Cleared runs keep their stamps.
+
 ## Pixel sprites
 
 `render.js` draws every kind in code (`SPRITES[kind]`). A kind switches to a PNG when

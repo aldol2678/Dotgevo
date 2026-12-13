@@ -6,6 +6,7 @@ import { PALETTE, clamp } from '../rng.js';
 import { ParticlePool } from '../particles.js';
 import { PaperEffects, paperBitmap, paperEraserWarning } from '../paper-assets.js';
 import { drawFolds } from './fold-art.js';
+import { FoldPreview } from './fold-preview.js';
 import { FoldFx } from './fold-fx.js';
 import { drawStencil } from './stencil-art.js';
 import { drawPaperCube, drawViewportClips } from './viewport-paper.js';
@@ -63,6 +64,7 @@ export class Renderer {
     // the WebP art that stands in for them, and the moments that outlive a frame.
     this.foldModels = new ModelSet();
     this.foldModels.dir = FOLD_MESH_DIR;
+    this.foldPreview = new FoldPreview();
     this.foldFx = new FoldFx(reducedMotion);
     preloadFoldArt();
     this.flashes = []; // cut loops filling with ink
@@ -289,7 +291,7 @@ export class Renderer {
     const shake = this.reducedMotion ? 0 : g.shake;
     if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
-    surround(ctx, g, false, this.cam);
+    surround(ctx, g, false, this.cam, this.foldPreview.update(g));
     const equip = this.toolEquip;
     loadout(ctx, g, equip?.run === g.picks && equip.until > this.clock ? equip.id : null);
     ctx.save();
@@ -308,15 +310,22 @@ export class Renderer {
     this.foldFx.drawUnder(ctx, this.cam, g);
     drawFolds(ctx, this.cam, g, this.reducedMotion, stage, this.foldFx.riseState(g), this.clock);
     this._hazards(ctx);
+    const blast = this.blastUntil > this.clock;
+    // Keep the full splash, but composite it behind the live PAINT targets.
+    if (blast) {
+      this.particles.render(ctx);
+      this.paperEffects.draw(ctx);
+    }
     this._entities(ctx);
     this._guides(ctx);
     this._trail(ctx);
-    const blast = this.blastUntil > this.clock;
     if (!blast) this._player(ctx);
     this._pillars(ctx, 'over');
     this.foldFx.drawOver(ctx, this.cam, g, stage, this.clock);
-    this.particles.render(ctx);
-    this.paperEffects.draw(ctx);
+    if (!blast) {
+      this.particles.render(ctx);
+      this.paperEffects.draw(ctx);
+    }
     this._banners(ctx);
     if (blast) this._player(ctx);
     if (g.mode === 'play' && this.notice?.until > this.clock) {
@@ -707,6 +716,17 @@ export class Renderer {
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.scale(s.s, s.s);
+      if (this.blastUntil > this.clock && KINDS[e.kind].harm) {
+        ctx.beginPath();
+        if (e.kind === 'pixel') ctx.rect(-e.r - 1, -e.r - 1, 2 * e.r + 2, 2 * e.r + 2);
+        else ctx.arc(0, 0, e.r + 2, 0, Math.PI * 2);
+        ctx.strokeStyle = '#181a27';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
       if (e.kind === 'brush') {
         const pose = brushPose(e, g, this.reducedMotion);
         ctx.rotate(pose.angle);
@@ -1174,7 +1194,7 @@ export class Renderer {
     if (tip) {
       ctx.fillStyle = PALETTE.cobalt;
       ctx.font = `600 14px ${SANS}`;
-      ctx.fillText(R.tips[tip], cx, y + h - 82);
+      ctx.fillText(R.tips[tip], cx, y + h - 82, w - 42);
     } else {
       stampsFor(g).forEach((st, i) => {
         const c = R.stamps[st.key];

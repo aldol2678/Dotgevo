@@ -155,6 +155,42 @@ class V2Smoke(TestCase):
         self.assertLess(page.evaluate(f"{STATE}.trailPoints"), 20)
         self.assertEqual(errors, [])
 
+    def test_fold_preview_matches_first_wall_and_disappears_on_cooldown(self):
+        page, errors = self.open("?seed=7&window=1")
+        self.addCleanup(page.close)
+        page.evaluate("""() => {
+          const g = window.__dotgevoV2.game;
+          window.labels = new Set();
+          const ctx = document.getElementById("game-canvas").getContext("2d");
+          const fill = ctx.fillText.bind(ctx);
+          ctx.fillText = (text,...args) => { labels.add(text); fill(text,...args); };
+          g.start();
+          g.entities = [];
+          g.buffs.freeze = 6;
+          g.spawn('pixel', 600, 360);
+          g.player.x = 480; g.player.y = 480;
+          g.trail.reset(480,480);
+        }""")
+        page.wait_for_function("labels.has('Try 4 corners around a foe → Wall')")
+        page.evaluate("""() => {
+          const g = window.__dotgevoV2.game;
+          for (let y=465; y>=240; y-=15) g.trail.update(0,480,y);
+          for (let x=495; x<=720; x+=15) g.trail.update(0,x,240);
+          for (let y=255; y<=480; y+=15) g.trail.update(0,720,y);
+          g.player.x = 720;
+        }""")
+        page.wait_for_function("labels.has('4 corners → Wall')", timeout=4000)
+        self.shot(page, "fold-preview")
+        page.keyboard.down("a")
+        page.wait_for_function("labels.has('Wall blocks shots and pushes foes')", timeout=4000)
+        page.keyboard.up("a")
+        self.assertEqual(page.evaluate(STATE)["fold"], "square")
+        page.evaluate("labels.clear()")
+        page.wait_for_function("labels.has('Bulwark')")
+        self.assertFalse(page.evaluate("labels.has('4 corners → Wall')"))
+        self.shot(page, "first-wall")
+        self.assertEqual(errors, [])
+
     def test_card_controls_and_restart(self):
         page, errors = self.open("?seed=7")
         self.addCleanup(page.close)

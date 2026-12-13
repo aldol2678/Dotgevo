@@ -53,7 +53,17 @@ export function windowTimes(game) {
   });
 }
 
-/** Which window's tip a failed run gets; a cleared run gets none. */
+/** Choose one actionable tip for the window where the run ended. */
 export function tipWindow(game) {
-  return game.won ? null : game.windowName;
+  if (game.won) return null;
+  if (game.exitSpawned) return game.windowName === 'txt' ? 'find' : 'layer';
+  const recent = key => game.stats[key] - game.windowStart[key];
+  const misses = [['trailCuts', 'cut'], ['trailFades', 'fade'], ['emptyLoops', 'empty']]
+    .map(([key, tip]) => ({ count: recent(key), tip }))
+    .sort((a, b) => b.count - a.count);
+  if (misses[0].count >= 2 && misses[0].count >= recent('hits')) return misses[0].tip;
+  if (game.windowName === 'paint' && game.enemyLoops >= 2 && !game.blasts) return 'paint';
+  if (recent('hits') >= 3) return 'dodge';
+  if (game.windowName === 'paint' && !game.stats.folds && game.windowTime >= 8) return 'fold';
+  return game.windowName;
 }
