@@ -2,7 +2,7 @@
 // URL: ?seed=N  ?window=0|1|2 (start window, QA)  ?god=1 (no ink loss, QA)  ?bot=1 (lasso bot plays)
 //      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
 //      ?difficulty=easy|normal|hard (otherwise the level chosen last time)
-//      ?toolcombo=0 (QA: a run without the experimental PAINT tool combo; never recorded)
+//      ?toolcombo=1 / ?toolcombo=0 (QA: force PAINT combo on / off; neither is recorded)
 
 import { cardAt } from './build-ui.js';
 import { AudioSystem } from '../audio.js';
@@ -28,10 +28,11 @@ async function boot() {
   const params = new URLSearchParams(window.location.search);
   const canvas = document.getElementById('game-canvas');
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+  const comboParam = params.get('toolcombo');
   const opts = {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     difficulty: params.has('difficulty') ? levelOf(params.get('difficulty')) : loadLevel(storage),
-    ...(params.get('toolcombo') === '0' ? { toolCombo: false } : {}),
+    ...((comboParam === '0' || comboParam === '1') ? { toolCombo: comboParam === '1' } : {}),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
     ...(params.get('allies') === '1' ? { allies: true } : {}), // QA: the proposed fold allies (off by default)
@@ -62,7 +63,7 @@ async function boot() {
   let best = loadBest(storage, game.difficulty);
   let stamps = { kept: loadStamps(storage, game.difficulty), fresh: [] };
   let newBest = false;
-  const qaRun = () => game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies || game.opts.toolCombo === false;
+  const qaRun = () => game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies || game.opts.toolCombo !== undefined;
   let assisted = qaRun();
   // The level is chosen on the title only: a run keeps the one it started with.
   const setLevel = (level) => {

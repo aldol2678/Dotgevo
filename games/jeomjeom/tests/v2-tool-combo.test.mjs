@@ -10,7 +10,7 @@ const T = JSON.parse(readFileSync(new URL('../balance.json', import.meta.url), '
 const C = T.PAINT.TOOL_COMBO, P = T.PAINT;
 const BUFF = { tool_eraser: ['eraser', P.ERASER_S], layer_eye: ['eye', P.EYE_S], layer_lock: ['freeze', P.LOCK_S] };
 
-function loop({ pixels = 0, tools = [], shots = 0, opts = {}, tuning = T, startWindow = 1 } = {}) {
+function loop({ pixels = 0, tools = [], shots = 0, opts = { toolCombo: true }, tuning = T, startWindow = 1 } = {}) {
   const g = new CoreGame(tuning, { seed: 7, startWindow, ...opts });
   g.start();
   g.entities = [];
@@ -24,12 +24,25 @@ function loop({ pixels = 0, tools = [], shots = 0, opts = {}, tuning = T, startW
 }
 const combo = (g) => g.events.find(e => e.type === 'toolCombo');
 
-test('the numbers are an experiment that can be switched off', () => {
-  assert.equal(C.ENABLED, true);
+test('the numbers are an experiment disabled by default', () => {
+  assert.equal(C.ENABLED, false);
   assert.match(C._note, /EXPERIMENT/);
   assert.ok(C.BOOST_MAX > 1 && C.BOOST_MAX <= 2.5 && C.TEAR_MAX <= P.RIP_GOAL / 10, 'a bonus, not a way out');
   for (const kind of Object.keys(BUFF)) assert.equal(KINDS[kind].tool, true);
   for (const kind of ['scrollthumb', 'findbox', 'new3d', 'extrude', 'gizmo']) assert.ok(!KINDS[kind].tool, kind);
+});
+
+test('normal runs keep the ordinary reward unless the experimental flag is explicit', () => {
+  for (const difficulty of ['easy', 'normal', 'hard']) {
+    const ordinary = loop({ pixels: 4, tools: ['tool_eraser'], opts: { difficulty } });
+    const experiment = loop({ pixels: 4, tools: ['tool_eraser'], opts: { difficulty, toolCombo: true } });
+    assert.equal(ordinary.stats.toolCombos, 0, difficulty);
+    assert.equal(ordinary.buffs.eraser, P.ERASER_S, difficulty);
+    assert.equal(ordinary.tearSources.tool, 0, difficulty);
+    assert.equal(experiment.stats.toolCombos, 1, difficulty);
+    assert.equal(experiment.tearSources.tool, 2, difficulty);
+    assert.equal(ordinary.score, experiment.score, difficulty);
+  }
 });
 
 test('each tool lasts longer for every enemy in its loop, up to the cap', () => {
@@ -80,7 +93,7 @@ test('off by the QA flag, off in balance.json, and absent from an older balance.
   disabled.PAINT.TOOL_COMBO.ENABLED = false;
   const older = structuredClone(T);
   delete older.PAINT.TOOL_COMBO;
-  for (const [name, arg] of [['?toolcombo=0', { opts: { toolCombo: false } }], ['ENABLED false', { tuning: disabled }], ['older file', { tuning: older }]]) {
+  for (const [name, arg] of [['?toolcombo=0', { opts: { toolCombo: false } }], ['ENABLED false', { tuning: disabled, opts: {} }], ['older file with opt-in', { tuning: older, opts: { toolCombo: true } }]]) {
     const g = loop({ pixels: 5, tools: ['layer_lock'], ...arg });
     assert.equal(combo(g), undefined, name);
     assert.equal(g.buffs.freeze, P.LOCK_S, name);
@@ -90,7 +103,7 @@ test('off by the QA flag, off in balance.json, and absent from an older balance.
 });
 
 test('nothing is added once the exit is open, and other windows have no combo', () => {
-  const g = new CoreGame(T, { seed: 7, startWindow: 1 });
+  const g = new CoreGame(T, { seed: 7, startWindow: 1, toolCombo: true });
   g.start();
   g.entities = [];
   g.rip = P.RIP_GOAL;
@@ -118,7 +131,7 @@ test('nothing is added once the exit is open, and other windows have no combo', 
 
 test('the same reward on every difficulty', () => {
   for (const difficulty of ['easy', 'normal', 'hard']) {
-    const g = loop({ pixels: 4, tools: ['tool_eraser'], opts: { difficulty } });
+    const g = loop({ pixels: 4, tools: ['tool_eraser'], opts: { difficulty, toolCombo: true } });
     assert.equal(g.tearSources.tool, 2, difficulty);
     assert.ok(Math.abs(g.buffs.eraser - P.ERASER_S * 1.8) < 1e-9, difficulty);
   }

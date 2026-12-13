@@ -861,7 +861,7 @@ class V2Smoke(TestCase):
 
     def test_easy_and_hard_paint_runs_and_the_tool_combo_notice(self):
         for level in ("easy", "hard"):
-            page, errors = self.open(f"?seed=6&window=1&difficulty={level}")
+            page, errors = self.open(f"?seed=6&window=1&difficulty={level}&toolcombo=1")
             page.evaluate("window.__dotgevoV2.god(true)")
             page.keyboard.press("ArrowRight")
             page.wait_for_function(f"{STATE}?.mode === 'play' && {STATE}.window === 'paint'")
@@ -893,6 +893,26 @@ class V2Smoke(TestCase):
             page.evaluate("window.__dotgevoV2.speed(4); window.__dotgevoV2.bot(true)")
             page.wait_for_function(f"{STATE}?.window === 'viewport' || {STATE}?.mode === 'result'", timeout=90000)
             self.assertEqual(page.evaluate(STATE)["window"], "viewport", "the bot tears PAINT on this level")
+            self.assertEqual(errors, [])
+            page.close()
+
+    def test_paint_combo_is_off_without_qa_and_override_cannot_save_records(self):
+        for query, forced, expected in (("", None, 0), ("&toolcombo=1", True, 1), ("&toolcombo=0", False, 0)):
+            page, errors = self.open("?seed=6" + query)
+            self.assertEqual(page.evaluate("window.__dotgevoV2.game.opts.toolCombo"), forced)
+            self.assertEqual(page.evaluate("window.__dotgevoV2.best()")["assisted"], forced is not None)
+            page.keyboard.press("ArrowRight")
+            page.wait_for_function(f"{STATE}?.mode === 'play'")
+            page.evaluate(
+                """(() => { const v = window.__dotgevoV2; v.setWindow(1); const g = v.game; g.entities = [];
+                  for (let i = 0; i < 4; i++) g.spawn('pixel', 500 + i * 12, 350);
+                  g.spawn('tool_eraser', 540, 380);
+                  g._resolveLoop({loop:[{x:440,y:280},{x:640,y:280},{x:640,y:460},{x:440,y:460}],
+                    centroid:{x:540,y:370}, closedBy:'cross'}); })()"""
+            )
+            s = page.evaluate(STATE)
+            self.assertEqual(s["stats"]["toolCombos"], expected)
+            self.assertEqual(s["tearSources"]["tool"], expected * 2)
             self.assertEqual(errors, [])
             page.close()
 

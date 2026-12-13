@@ -17,7 +17,7 @@ export class CoreGame {
   /**
    * @param tuning balance.json `v2`
    * @param opts.seed run seed · opts.god no ink loss · opts.noAugments baseline simulation
-   *   opts.difficulty easy | normal | hard · opts.toolCombo false: QA run without the PAINT tool combo
+   *   opts.difficulty easy | normal | hard · opts.toolCombo true | false: override the PAINT tool combo for QA
    */
   constructor(tuning, opts = {}) {
     this.base = tuning;
@@ -548,7 +548,7 @@ export class CoreGame {
    */
   _toolCombo(ui, enemies) {
     const c = this.WT.TOOL_COMBO;
-    if (!c?.ENABLED || this.opts.toolCombo === false || enemies < c.MIN_ENEMIES) return null;
+    if (!c || !(this.opts.toolCombo ?? c.ENABLED) || enemies < c.MIN_ENEMIES) return null;
     const tools = ui.filter(e => KINDS[e.kind].tool).length;
     if (!tools) return null;
     return {
