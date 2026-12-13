@@ -1,3 +1,4 @@
+import { workshopMeshes } from './workshop-mesh-data.js';
 import { BoardCamera } from './camera.js';
 import { FoldedCity, COURT, LOOKOUT, ALLEY, LANDING, FOLD_PIN, GATE } from './fold-city.js';
 import { readImprint } from './world-export.js';
@@ -22,8 +23,24 @@ const pts=values=>values.map(v=>{const p=P(...v);return p.x.toFixed(2)+','+p.y.t
 const el=(tag, attrs, into)=>{const p=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))p.setAttribute(k,v);into.append(p);return p;};
 const poly=(pos,cls,into)=>el('polygon',{points:pts(pos),class:cls},into);
 const path=(pos,cls,into)=>el('polyline',{points:pts(pos),class:cls},into);
-function label(text,x,y,into){const p=P(x,y,24);el('text',{x:p.x,y:p.y,class:'world-label'},into).textContent=text;}
+function label(text,x,y,into){const p=P(x,y,24);const t=el('text',{x:p.x,y:p.y,class:'world-label'},into);t.textContent=text;return t;}
 const terrain=$('terrain'), buildings=$('buildings');
+const accents=el('g',{id:'paper-relief','aria-hidden':'true'},terrain);
+function relief(model, box, phases, name) {
+  const v=model.v.map(([x,y,z])=>P(box.x+x*box.w,box.y+y*box.h,box.z+z*box.d));
+  const faces=model.f.map(f=>f.map(i=>v[i])).filter(([a,b,c])=>
+    (b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y)>.04);
+  faces.sort((a,b)=>(a[0].y+a[1].y+a[2].y)-(b[0].y+b[1].y+b[2].y));
+  const g=el('g',{'data-paper-mesh':name,class:phases},accents);
+  for(const f of faces){
+    const [a,b,c]=f;
+    const k=Math.min(2,Math.abs(b.x-c.x)>8?2:Math.abs(a.y-b.y)>3?1:0);
+    const color=['#a78273','#af8f7d','#c7a692'][k];
+    el('polygon',{points:f.map(v=>v.x.toFixed(2)+','+v.y.toFixed(2)).join(' '),fill:color,stroke:color,'stroke-width':'.35'},g);
+  }
+}
+relief(workshopMeshes.cliff,{x:91,y:493,w:272,h:56,z:-12,d:24},'deck-crease','cliff');
+relief(workshopMeshes.bridge,{x:433,y:310,w:205,h:26,z:-7,d:17},'alley-relief','bridge');
 const rect=(r,z=20)=>[[r.x,r.y,z],[r.x+r.w,r.y,z],[r.x+r.w,r.y+r.h,z],[r.x,r.y+r.h,z]];
 function slab(r,style){
   const [a,b,c,d]=rect(r);
@@ -38,10 +55,21 @@ slab(LANDING,'plaza-base');
 const outline=room.plaza.map(p=>[p.x,p.y,24]);
 poly(outline.map(([x,y])=>[x,y,19]),'plaza-shadow',terrain);
 poly(outline,'plaza',terrain).setAttribute('data-source',imprint.player?'player':'demo');
+$('plaza-mask').setAttribute('points',pts(outline));
+const plazaInk=el('g',{'clip-path':'url(#plaza-clip)',class:'plaza-ink'},terrain);
+for(let i=0;i<9;i++) path([[570,129+i*31,25],[915,129+i*31,25]],'guide-rule',plazaInk);
+for(let i=0;i<7;i++) path([[585+i*47,106,25],[585+i*47,442,25]],'survey-rule',plazaInk);
 path([...outline,outline[0]],'plaza-stitch',terrain);
 for(let i=0;i<8;i++) path([[122,159+39*i,21],[365,159+39*i,21]],'guide-rule',terrain);
+path([[78,143,21],[78,522,21],[376,522,21]],'deck-seam',terrain);
+path([[98,143,21],[98,511,21]],'deck-seam faint',terrain);
+for(const [x,y] of [[76,149],[76,516],[385,515],[386,149]]){
+  const a=P(x,y,23);el('circle',{cx:a.x,cy:a.y,r:2.7,class:'registration-dot'},terrain);
+}
+path([[182,434,22],[390,434,22],[512,437,22]],'route-dash',terrain);
+path([[185,271,22],[381,271,22]],'route-dash primary',terrain);
 label('01 / ENTRY COURT',80,156,terrain);label('02 / LOOKOUT',409,429,terrain);
-label('03 / FOLDED PLAZA',626,385,terrain);
+label('03 / FOLDED PLAZA',626,385,terrain).classList.add('on-dark');
 const gate=$('gate'), ghost=$('ghost'), trace=$('trace'), dot=$('dot');
 const pin=P(FOLD_PIN.x,FOLD_PIN.y,22);
 $('pin').setAttribute('transform', 'translate('+pin.x+' '+pin.y+')');

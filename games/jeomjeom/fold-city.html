@@ -32,11 +32,20 @@
       <defs>
         <pattern id="paper" width="245" height="245" patternUnits="userSpaceOnUse"><rect width="245" height="245" fill="#e9c9a8"/><image width="245" height="245" opacity=".35" href="./assets/v2/workshop/paper-ivory.webp"/></pattern>
         <linearGradient id="desk" x2="0%" y2="100%"><stop stop-color="#f3e0c8"/><stop offset="1" stop-color="#cfa88b"/></linearGradient>
-        <radialGradient id="shade" r=".75"><stop stop-color="#595568"/><stop offset="1" stop-color="#242133"/></radialGradient>
+        <radialGradient id="shade" r=".75"><stop stop-color="#4a465c"/><stop offset="1" stop-color="#27263c"/></radialGradient>
+        <pattern id="blue-paper" width="286" height="286" patternUnits="userSpaceOnUse"><rect width="286" height="286" fill="#39364e"/><image width="286" height="286" opacity=".16" href="./assets/v2/workshop/paper-cobalt.webp"/></pattern>
+        <pattern id="plaza-paper" width="208" height="208" patternUnits="userSpaceOnUse"><rect width="208" height="208" fill="#e9ce9f"/><image width="208" height="208" opacity=".31" href="./assets/v2/workshop/paper-ivory.webp"/></pattern>
+        <clipPath id="plaza-clip"><polygon id="plaza-mask"/></clipPath>
         <pattern id="blueprint" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0v22" fill="none" stroke="#84664f" stroke-opacity=".18"/></pattern>
       </defs>
       <rect width="980" height="620" fill="url(#desk)"/><rect width="980" height="620" fill="url(#blueprint)"/>
-      <path d="M28 448 241 194 568 79 919 152 956 527 573 610 88 598z" fill="url(#shade)" opacity=".9"/>
+      <g class="board-backing">
+        <path d="M28 463 241 209 568 94 919 167 956 542 573 618 88 614z" fill="#34253b" opacity=".36"/>
+        <path d="M28 452 241 198 568 83 919 156 956 531 573 611 88 602z" fill="#caa989"/>
+        <path d="M28 448 241 194 568 79 919 152 956 527 573 607 88 598z" fill="url(#blue-paper)" stroke="#645669" stroke-width="2"/>
+        <path d="M28 448 241 194 568 79 919 152 956 527 573 607 88 598z" fill="url(#shade)" opacity=".51"/>
+        <path d="M53 449 254 207 570 99 897 166 935 516 573 587 105 580z" class="backing-crease"/>
+      </g>
       <g id="terrain"></g><g id="buildings"></g>
       <polygon id="gate"/><polygon id="ghost"/>
       <polygon id="selected"/><polyline id="trace"/>

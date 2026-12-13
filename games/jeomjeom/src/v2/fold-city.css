@@ -38,3 +38,15 @@ kbd{border:1px solid #9d8b9e;border-radius:4px;padding:1px 4px;font:inherit}
 .house-anchor{fill:#e7c397;stroke:#ad8066;stroke-width:1.2}
 #board{background:#ddbea5}
 .world-label{paint-order:stroke fill;stroke:#edcfb580;stroke-width:1}
+
+/* Paper-diorama polish: source textures and mesh silhouettes are decorative only. */
+.backing-crease{fill:none;stroke:#a8a5bc;stroke-width:1;stroke-dasharray:6 7;opacity:.36}
+#paper-relief{pointer-events:none}.deck-crease{opacity:.91}.alley-relief{opacity:.44}
+[data-phase=walk] .alley-relief,[data-phase=done] .alley-relief{opacity:.87}
+.plaza{fill:url(#plaza-paper);stroke:#ffe9c3;stroke-width:2.1}
+.plaza-ink .guide-rule{opacity:.19}.survey-rule{fill:none;stroke:#9a765f;stroke-width:1;opacity:.13}
+.deck-seam{fill:none;stroke:#b18370;stroke-width:1.2;stroke-dasharray:3 4;opacity:.63}.deck-seam.faint{opacity:.35}
+.registration-dot{fill:#b18370}
+.route-dash{fill:none;stroke:#a97962;stroke-width:2;stroke-dasharray:4 10;opacity:.48}
+.route-dash.primary{stroke:#497d75;opacity:.45}
+.world-label.on-dark{fill:#efcfb6;stroke:#41364f;stroke-width:1.1}
