@@ -467,6 +467,7 @@ export class CoreGame {
       e.dead = true;
       units += K.value || 0;
       rip += K.rip || 0;
+      if (e.kind === 'textline') rip += T.TXT.TEXT_LOOP_BONUS ?? 0;
       if (K.harm) {
         hostile++;
         if (!K.bullet) { enemies++; enemyTear += K.rip || 0; }

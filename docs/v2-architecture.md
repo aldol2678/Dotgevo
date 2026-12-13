@@ -243,3 +243,17 @@ The sentry (fixed support) is a candidate and is not in the build.
   allies; no GLB request without WebGL or before PAINT, and a held download not blocking VIEWPORT; a companion
   stamp made to throw (boss keeps drawing, canvas state stack does not grow).
   Locally, `CHROMIUM_PATH=<chrome-headless-shell>` points it at a preinstalled browser.
+
+## TXT pacing and release checks
+
+Directly enclosing a text line earns 0.75 TEAR. Scrolling it away earns 0.5.
+The goal stays at 8. After 45 seconds FIND opens even if the goal is unmet.
+The player still has to enclose FIND. Run `node tools/txt-balance.mjs` from
+the repository root to compare 40 seeds per steering interval and scroll
+preference. Times cover successful runs only. Hits and trail cuts cover all runs.
+
+After changing game modules or balance.json, run
+`node games/jeomjeom/tools/version-modules.mjs` and commit the updated
+index.html with the sources. The entry script, local module imports and balance
+request share a content hash. The release test checks for a stale map and
+the Chromium smoke test checks the requested URLs across a warm reload.

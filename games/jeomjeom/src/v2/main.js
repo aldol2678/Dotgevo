@@ -15,7 +15,11 @@ const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
 const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
 
 async function boot() {
-  const res = await fetch('./balance.json');
+  const version = new URL(import.meta.url).searchParams.get('v');
+  const config = new URL('./balance.json', document.baseURI);
+  if (version) config.searchParams.set('v', version);
+  const res = await fetch(config);
+  if (!res.ok) throw new Error('Balance load failed ' + res.status);
   const balance = await res.json();
   const params = new URLSearchParams(window.location.search);
   const canvas = document.getElementById('game-canvas');
@@ -193,6 +197,7 @@ async function boot() {
 
   // QA contract (Instinct): same shape idea as v1's getDebugState, scoped to v2.
   window.__dotgevoV2 = {
+    version,
     game,
     getDebugState: () => game.debugState(),
     bot(on = true) { bot = on ? new LassoBot() : null; if (bot) assisted = true; begin(); return !!bot; },
