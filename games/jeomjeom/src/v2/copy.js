@@ -16,6 +16,7 @@ export const KEYS = {
   mute: 'M',
   pause: 'P',
   pauseAlt: 'Esc',
+  level: '1 / 2 / 3',
 };
 
 const n = (v) => v.toLocaleString('en-US');
@@ -56,7 +57,7 @@ export const COPY = {
       margin: ['Edge Tape', 'Shield', 'Gain 15 shield now.', 'Absorbs damage first.'],
       precision: ['Auto Close', 'Control', 'Loops snap shut from', '52 px away instead of 40.'],
       velocity: ['Fast Stroke', 'Speed', 'Move 10% faster.', 'Dash speed stays the same.'],
-      long_memory: ['Long Ink Pen', 'Trail', 'Your ink line lasts 5s', 'instead of 3.5s.'],
+      long_memory: ['Long Ink Pen', 'Trail', 'Your ink line lasts', '1.5s longer.'],
       double_stroke: ['Quick Fill', 'Blast', 'Trigger an ink blast with', '3 threats instead of 4.'],
       magnetism: ['Wide Nozzle', 'Reach', 'Add 45 px to the base', 'radius of every ink blast.'],
       purification: ['Ink Recycler', 'Recovery', 'Every 3 successful loops', 'restore 12 ink instead of 6.'],
@@ -78,14 +79,27 @@ export const COPY = {
     tagline: 'Loop it. Cut it. Tear through every window.',
     route: 'TXT.EXE  →  PAINT.EXE  →  VIEWPORT',
     controls: [
-      `Move with ${KEYS.move} or the ${KEYS.moveAlt}. Your line fades after 3.5s.`,
+      `Move with ${KEYS.move} or the ${KEYS.moveAlt}.`,
       `Return near your line to loop and cut. ${KEYS.dash} dashes.`,
     ],
+    life: (s) => `Your line fades after ${s}s.`,
     demoWord: 'loop around me',
     demoCut: 'CUT',
     start: `Press ${KEYS.move} or click to start`,
     keys: `${KEYS.mute} mute  ·  ${KEYS.pause} pause`,
     best: (score) => `BEST ${n(score)}`,
+  },
+
+  // Chosen on the title. The note says what the level changes, in the order it is felt.
+  difficulty: {
+    names: { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' },
+    notes: {
+      easy: 'Longer line. Tools stay pointed out.',
+      normal: 'The standard run.',
+      hard: 'Pixels flank. Big loops pay less.',
+    },
+    pick: `${KEYS.level} or click to choose`,
+    stamps: (count, of) => `${count}/${of} stamps`,
   },
 
   // The three programs. `hint` sits in the menu bar; it is the one thing to try in that window.
@@ -116,6 +130,7 @@ export const COPY = {
     boost: (pct, boost) => `TEAR ${pct}% · ENEMY LOOPS ×${boost}`,
     dashTear: n => `DASH +${n} TEAR`,
     multiTear: n => `MULTI CUT · +${n} BONUS TEAR`,
+    toolCombo: (boost, tear) => `TOOL COMBO · ×${Number(boost).toFixed(1)} TIME · +${tear} TEAR`,
     exitOpen: (label) => `LOOP ${label}`,
     boss: 'THE ERASER',
     phaseTwo: 'ERASER II',
@@ -141,6 +156,7 @@ export const COPY = {
       cube: 'CUBE', crumb: 'SHARD', boss: 'ERASER', rub: 'ERASER',
     },
     lockTool: 'XYZ · Loop to stop a dodge',
+    toolNew: 'NEW TOOL · Loop it with pixels',
     letters: 'Flying letters can cut your line',
     faded: 'INK FADED · Try a smaller loop',
     nick: 'LINE DAMAGED · Next shot cuts',
@@ -202,6 +218,8 @@ export const COPY = {
     failHead: 'ERASED',
     best: (score) => `BEST ${n(score)}`,
     newBest: 'NEW BEST',
+    level: (name) => `Difficulty  ${name}`,
+    stampKept: 'earned before',
     rows: {
       time: 'Time',
       cut: 'Cut',

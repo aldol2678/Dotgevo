@@ -9,6 +9,7 @@ import { Trail, captures, grazes, distToSegment, polygonCentroid } from './lasso
 import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
 import { makePaperImprint } from './paper-imprint.js';
 import { armStencil, tickStencil } from './stencil.js';
+import { levelOf, tuningFor } from './difficulty.js';
 
 export { WINDOW_ORDER };
 
@@ -16,6 +17,7 @@ export class CoreGame {
   /**
    * @param tuning balance.json `v2`
    * @param opts.seed run seed · opts.god no ink loss · opts.noAugments baseline simulation
+   *   opts.difficulty easy | normal | hard · opts.toolCombo false: QA run without the PAINT tool combo
    */
   constructor(tuning, opts = {}) {
     this.base = tuning;
@@ -27,7 +29,9 @@ export class CoreGame {
 
   reset(seed = this.seed + 1) {
     // Private copies for this run. A card must never modify the next run or another game.
-    const T = this.T = { ...this.base, VIEWPORT: { ...this.base.VIEWPORT } };
+    this.difficulty = levelOf(this.opts.difficulty);
+    const T = this.T = tuningFor(this.base, this.difficulty);
+    this.toolBoost = 1; // how much longer a PAINT tool lasts while its loop is being resolved
     this.picks = [];
     this.offer = null;
     this.refill = 0;
@@ -68,6 +72,7 @@ export class CoreGame {
     this.stats = {
       folds: 0, foldKills: 0, foldBlocks: 0, allies: 0, allyHealed: 0, captures: 0, loops: 0, emptyLoops: 0, biggest: 0, maxCombo: 0, grazes: 0, hits: 0, absorbed: 0, healed: 0, dashKills: 0,
       trailFades: 0, trailCuts: 0, closeCalls: 0, weapons: 0, windowTimes: [], bossHits: 0, firstCutAt: null,
+      toolCombos: 0,
     };
     this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
     this._enterWindow(this.opts.startWindow ?? 0);
@@ -138,6 +143,14 @@ export class CoreGame {
   }
 
   // ------------------------------------------------------------ flow
+  /** Choose the level on the title. Once a run has started it keeps the level it started with. */
+  setDifficulty(level) {
+    if (this.mode !== 'ready') return this.difficulty;
+    this.opts.difficulty = levelOf(level);
+    this.reset(this.seed);
+    return this.difficulty;
+  }
+
   start() {
     if (this.mode !== 'ready') return;
     this.mode = 'play';
@@ -214,7 +227,7 @@ export class CoreGame {
     this.blasts = 0;
     this.rip = 0;
     this.floorCredit = 0;
-    this.tearSources = { loop: 0, bonus: 0, dash: 0, blast: 0, fold: 0, eraser: 0, assist: 0 };
+    this.tearSources = { loop: 0, bonus: 0, dash: 0, blast: 0, fold: 0, eraser: 0, assist: 0, tool: 0 };
     this.dashTear = 0;
     this.exitSpawned = false;
     this.entities = [];
@@ -489,12 +502,14 @@ export class CoreGame {
     this.stats.biggest = Math.max(this.stats.biggest, n);
     if (this.stats.firstCutAt === null) this.stats.firstCutAt = +this.time.toFixed(2);
     if (closeCall) this.stats.closeCalls++;
-    const mult = this.multiplier * (1 + T.MULTI_BONUS * (n - 1)) * (closeCall ? T.CLOSE_CALL_MULT : 1);
+    // Hard stops the size bonus growing past MULTI_COUNT_CAP things in one loop.
+    const counted = Math.min(n, T.MULTI_COUNT_CAP ?? Infinity);
+    const mult = this.multiplier * (1 + T.MULTI_BONUS * (counted - 1)) * (closeCall ? T.CLOSE_CALL_MULT : 1);
     const points = this.addScore(units * 100 * mult, centroid.x, centroid.y);
     this._creditTear('loop', rip);
     if (this.windowName === 'paint' && enemies) {
       const w = this.WT, guard = w.MULTI_GUARD_S;
-      const bonus = enemies >= 3 ? Math.floor(enemies / 2) : 0;
+      const bonus = enemies >= 3 ? Math.min(w.MULTI_TEAR_CAP ?? Infinity, Math.floor(enemies / 2)) : 0;
       if (bonus) {
         const duration = enemies >= 8 ? guard.large : enemies >= 5 ? guard.medium : guard.small;
         p.invuln = Math.max(p.invuln, duration);
@@ -508,7 +523,15 @@ export class CoreGame {
     this.shake = Math.max(this.shake, Math.min(T.SHAKE_MAX, T.SHAKE_BASE + T.SHAKE_PER * n));
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
     this._rewardCut();
+    const combo = this._toolCombo(ui, enemies);
+    if (combo) {
+      this.toolBoost = combo.boost;
+      this.stats.toolCombos++;
+      this._creditTear('tool', combo.tear);
+      this.emit('toolCombo', { x: centroid.x, y: centroid.y, ...combo });
+    }
     for (const e of ui) { this.usedUi.add(e.kind); KINDS[e.kind].onCapture?.(e, this); }
+    this.toolBoost = 1;
     if (enemies) this.enemyLoops++;
     if (hostile >= T.BUCKET_MIN) {
       this.blasts++;
@@ -516,6 +539,22 @@ export class CoreGame {
     }
     if (exit) this._beginRip(exit);
     else if (shape) unfold(this, shape, centroid, { enemies });
+  }
+
+  /**
+   * EXPERIMENT (PAINT.TOOL_COMBO): a tool looped together with enemies lasts longer and adds TEAR once.
+   * Returns `{ boost, tear, enemies, tools }`, or null when the loop earns nothing extra.
+   */
+  _toolCombo(ui, enemies) {
+    const c = this.WT.TOOL_COMBO;
+    if (!c?.ENABLED || this.opts.toolCombo === false || enemies < c.MIN_ENEMIES) return null;
+    const tools = ui.filter(e => KINDS[e.kind].tool).length;
+    if (!tools) return null;
+    return {
+      boost: Math.min(c.BOOST_MAX, 1 + c.BOOST_PER_ENEMY * enemies),
+      tear: Math.min(c.TEAR_MAX, c.TEAR_PER_ENEMY * enemies),
+      enemies, tools,
+    };
   }
 
   /** Catching many at once bursts the ink: everything hostile nearby goes too (the paint bucket). */
@@ -648,7 +687,7 @@ export class CoreGame {
   debugState() {
     const p = this.player;
     return {
-      mode: this.mode, window: this.windowName, windowIndex: this.windowIndex, windowTime: +this.windowTime.toFixed(2),
+      mode: this.mode, difficulty: this.difficulty, window: this.windowName, windowIndex: this.windowIndex, windowTime: +this.windowTime.toFixed(2),
       time: +this.time.toFixed(2), score: this.score, combo: this.combo, multiplier: +this.multiplier.toFixed(2),
       fold: this.fold?.shape ?? null, ally: this.fold?.ally?.kind ?? null, allies: alliesOn(this), allyUse: { ...this.allyUse, shapes: [...this.allyUse.shapes] }, finish: finishOf(this), foldCooldown: +this.foldTimer.toFixed(2),
       inkMax: this.T.INK_MAX, shield: p.shield, shieldCap: p.shieldCap, refill: this.refill,

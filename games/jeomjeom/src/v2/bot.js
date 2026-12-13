@@ -28,6 +28,9 @@ export class LassoBot {
     return best;
   }
 
+  /** How wide the bot walks round its target. A balance probe overrides this to try wider loops. */
+  radius(e) { return Math.max(70, e.r + 46); }
+
   input(g, dt = 1 / 60) {
     if (g.mode === 'augment') return { pick: 1 };
     this.lockFor -= dt;
@@ -44,7 +47,7 @@ export class LassoBot {
     const p = g.player;
     const e = this.target;
     if (!e) return { x: 0, y: 0, dash: false };
-    const R = Math.max(70, e.r + 46);
+    const R = this.radius(e, g);
     const dx = p.x - e.x, dy = p.y - e.y;
     const d = Math.hypot(dx, dy) || 1;
     let tx, ty;

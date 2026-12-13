@@ -29,7 +29,8 @@ export function applyCard(game, id) {
       t.PLAYER_SPEED *= a.MOVE;
       break;
     case 'long_memory':
-      game.trail.o.life = a.LIFE;
+      // The same 1.5 s on every level: Normal 3.5 → 5, Easy 4.5 → 6.
+      game.trail.o.life += a.LIFE - game.base.TRAIL.life;
       break;
     case 'precision':
       game.trail.o.snap = a.SNAP;

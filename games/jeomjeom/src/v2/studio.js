@@ -4,6 +4,7 @@ import { foldSlot } from './fold-art.js';
 import { COPY } from './copy.js';
 import { WINDOW_ORDER } from './windows.js';
 import { drawFoldedPaper } from './paper-imprint.js';
+import { LEVELS } from './difficulty.js';
 
 const S = COPY.studio;
 const ink = '#191c24',
@@ -239,8 +240,34 @@ function poster(c, t) {
   c.restore();
 }
 
-export function cover(c, clock, best, demo) {
-  const T = COPY.title;
+// The three difficulty chips on the title, in the 1280 × 720 design space.
+export const CHIP = { x: 107, y: 633, w: 112, h: 30, gap: 8 };
+const chipX = (i) => CHIP.x + i * (CHIP.w + CHIP.gap);
+
+/** Which difficulty chip a point on the title is over, or -1. */
+export function levelAt(x, y) {
+  if (y < CHIP.y || y > CHIP.y + CHIP.h) return -1;
+  return LEVELS.findIndex((_, i) => x >= chipX(i) && x <= chipX(i) + CHIP.w);
+}
+
+function levelChips(c, level) {
+  const D = COPY.difficulty;
+  LEVELS.forEach((name, i) => {
+    const x = chipX(i), on = name === level;
+    box(c, x, CHIP.y, CHIP.w, CHIP.h, on ? blue : '#f7f4eb');
+    c.strokeStyle = on ? blue : ink;
+    c.lineWidth = 1.5;
+    c.strokeRect(x + 0.75, CHIP.y + 0.75, CHIP.w - 1.5, CHIP.h - 1.5);
+    label(c, String(i + 1), x + 12, CHIP.y + CHIP.h / 2 + 1, on ? '#c9d6ff' : '#707787', 13, 700);
+    label(c, D.names[name], x + CHIP.w / 2 + 8, CHIP.y + CHIP.h / 2 + 1, on ? white : ink, 14, 800, 'center');
+  });
+  const after = chipX(LEVELS.length) + 6;
+  label(c, D.notes[level], after, CHIP.y + CHIP.h / 2 + 1, '#40444d', 14, 600);
+  label(c, D.pick, 1169, CHIP.y + CHIP.h / 2 + 1, '#707787', 13, 500, 'right');
+}
+
+export function cover(c, clock, view, demo) {
+  const T = COPY.title, { best = 0, stamps = [], level, life } = view;
   c.save();
   box(c, 40, 76, 1200, 604, '#f7f4eb');
   for (let y = 94; y < 680; y += 24) for (let x = 57; x < 1240; x += 24) box(c, x, y, 1.5, 1.5, '#d6d2c8');
@@ -255,12 +282,15 @@ export function cover(c, clock, best, demo) {
   c.textBaseline = 'alphabetic';
   c.fillText(T.name, 117, 283, 470);
   label(c, T.tagline, 108, 342, ink, 20, 800);
-  T.controls.forEach((line, j) => label(c, line, 109, 384 + j * 25, '#40444d', 15, 500));
+  T.controls.forEach((line, j) => label(c, j ? line : `${line} ${T.life(life)}`, 109, 384 + j * 25, '#40444d', 15, 500));
   demo(283, 490);
   box(c, 112, 569, 347, 54, ink);
   box(c, 107, 564, 347, 54, blue);
   label(c, T.start, 129, 591, white, 18, 750);
   path(c, 'M403 591H428M419 582L428 591L419 600', null, white, 2.5);
-  if (best > 0) label(c, T.best(best), 1169, 618, ink, 15, 800, 'right');
+  levelChips(c, level);
+  // Records belong to the chosen difficulty: its best score, and how many of the three stamps it holds.
+  const record = [best > 0 && T.best(best), stamps.length > 0 && COPY.difficulty.stamps(stamps.length, 3)].filter(Boolean);
+  if (record.length) label(c, record.join('   ·   '), 1169, 603, ink, 15, 800, 'right');
   c.restore();
 }

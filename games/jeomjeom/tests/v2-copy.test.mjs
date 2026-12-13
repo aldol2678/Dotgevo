@@ -37,9 +37,10 @@ test('only keys the game listens to are named, and it listens to no others', () 
   }
   const codes = new Set(src('main.js').match(/\b(Key[A-Z]|Arrow(Up|Down|Left|Right)|Space|Escape|Enter|Tab|Shift(Left|Right)|Digit\d)\b/g));
   assert.deepEqual([...codes].sort(), [
-    'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Enter', 'Escape', 'KeyA', 'KeyD', 'KeyM', 'KeyP', 'KeyR', 'KeyS', 'KeyW', 'Space',
+    'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Digit1', 'Digit2', 'Digit3', 'Enter', 'Escape', 'KeyA', 'KeyD', 'KeyM', 'KeyP', 'KeyR', 'KeyS', 'KeyW', 'Space',
   ]);
-  assert.deepEqual(KEYS, { move: 'WASD', moveAlt: 'arrow keys', dash: 'Space', restart: 'R', retry: 'Enter', mute: 'M', pause: 'P', pauseAlt: 'Esc' });
+  assert.deepEqual(KEYS, { move: 'WASD', moveAlt: 'arrow keys', dash: 'Space', restart: 'R', retry: 'Enter', mute: 'M', pause: 'P', pauseAlt: 'Esc', level: '1 / 2 / 3' });
+  assert.ok(COPY.difficulty.pick.includes(KEYS.level), 'the title names the keys that choose a difficulty');
   const title = [...COPY.title.controls, COPY.title.start, COPY.title.keys].join(' ');
   for (const key of [KEYS.move, KEYS.moveAlt, KEYS.dash, KEYS.mute, KEYS.pause]) assert.ok(title.includes(key), `the title never names ${key}`);
   assert.ok(COPY.result.restart.includes(KEYS.restart));
