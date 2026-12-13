@@ -765,5 +765,216 @@ class V2Smoke(TestCase):
         page.close()
 
 
+    def chip(self, page, index):
+        """Where on the page the title's difficulty chip `index` is (the canvas may be scaled)."""
+        return page.evaluate(
+            """async (i) => {
+              const { CHIP } = await import('./src/v2/studio.js');
+              const c = document.querySelector('canvas'), r = c.getBoundingClientRect();
+              const x = CHIP.x + i * (CHIP.w + CHIP.gap) + CHIP.w / 2, y = CHIP.y + CHIP.h / 2;
+              return [r.left + x * r.width / c.width, r.top + y * r.height / c.height];
+            }""",
+            index,
+        )
+
+    def test_difficulty_is_chosen_on_the_title_shown_there_and_kept_for_the_next_visit(self):
+        page, errors = self.open("?seed=3")
+        self.assertEqual(page.evaluate(STATE)["difficulty"], "normal", "a first visit plays Normal")
+        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"))
+        page.keyboard.press("3")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["mode"], s["difficulty"]), ("ready", "hard"), "choosing a level does not start the run")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"), "hard")
+        self.shot(page, "7-title-hard")
+        page.mouse.click(*self.chip(page, 0))
+        s = page.evaluate(STATE)
+        self.assertEqual((s["mode"], s["difficulty"]), ("ready", "easy"), "a click on a chip chooses, and only chooses")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.game.trail.o.life"), 4.5)
+        page.wait_for_function("document.querySelector('canvas').dataset.difficulty === 'easy'")
+        self.shot(page, "7-title-easy")
+        page.reload()
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertEqual(page.evaluate(STATE)["difficulty"], "easy", "the level chosen last time")
+        # a link can name the level for one visit without changing the stored choice
+        page.goto(self.url + "?seed=3&difficulty=hard")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertEqual(page.evaluate(STATE)["difficulty"], "hard")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"), "easy")
+        # once the run is on, the level stays: keys, the QA call and a click where the chips were do nothing
+        page.keyboard.down("d")
+        page.wait_for_function(f"{STATE}?.mode === 'play'")
+        page.keyboard.up("d")
+        page.keyboard.press("1")
+        page.mouse.click(*self.chip(page, 1))
+        self.assertEqual(page.evaluate("window.__dotgevoV2.difficulty('normal')"), "hard")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["mode"], s["difficulty"]), ("play", "hard"))
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"), "easy")
+        self.assertEqual(errors, [])
+        page.close()
+
+    def test_a_best_saved_before_levels_is_the_normal_best_and_each_level_keeps_its_own(self):
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        self.addCleanup(page.close)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        # what v2.2.2 left in a returning player's browser: one best and no level (it kept no stamps)
+        page.add_init_script(
+            "if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1');"
+            " localStorage.setItem('dotgevo_v2_best', '5000'); }"
+        )
+        page.goto(self.url + "?seed=5")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        api = "window.__dotgevoV2"
+        self.assertEqual(page.evaluate(STATE)["difficulty"], "normal")
+        self.assertEqual(page.evaluate(f"{api}.best()"), {"best": 5000, "newBest": False, "assisted": False})
+        self.assertEqual(page.evaluate(f"{api}.records().stamps.kept"), [])
+        page.evaluate("localStorage.setItem('dotgevo_v2_stamps', JSON.stringify(['bigLoop']))")  # a Normal stamp
+        page.keyboard.press("3")
+        self.assertEqual(page.evaluate(f"{api}.best()")["best"], 0, "Hard starts with no record of its own")
+        self.assertEqual(page.evaluate(f"{api}.records().stamps.kept"), [])
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function(f"{STATE}?.mode === 'play'")
+        page.evaluate(
+            "(() => { const g = window.__dotgevoV2.game; g.player.ink = 1; g.player.shield = 0; g.player.invuln = 0; g.score = 4321;"
+            " g.spawn('caret', g.player.x, g.player.y); })()"
+        )
+        page.wait_for_function(f"{STATE}?.mode === 'result'")
+        self.assertEqual(page.evaluate(f"{api}.best()"), {"best": 4321, "newBest": True, "assisted": False})
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_best_hard')"), "4321")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_best')"), "5000", "the Normal best is untouched")
+        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_best_easy')"))
+        page.wait_for_timeout(900)
+        self.shot(page, "8-result-hard")  # the bar reads "Difficulty  HARD"
+        page.keyboard.press("Escape")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertEqual(page.evaluate(STATE)["difficulty"], "hard", "back on the title with the level just played")
+        self.assertEqual(page.evaluate(f"{api}.best()")["best"], 4321)
+        page.keyboard.press("2")
+        self.assertEqual(page.evaluate(f"{api}.best()")["best"], 5000)
+        self.assertEqual(
+            page.evaluate(f"{api}.records().all"),
+            {"easy": {"best": 0, "stamps": []}, "normal": {"best": 5000, "stamps": ["bigLoop"]}, "hard": {"best": 4321, "stamps": []}},
+        )
+        self.assertEqual(errors, [])
+
+    def test_easy_and_hard_paint_runs_and_the_tool_combo_notice(self):
+        for level in ("easy", "hard"):
+            page, errors = self.open(f"?seed=6&window=1&difficulty={level}&toolcombo=1")
+            page.evaluate("window.__dotgevoV2.god(true)")
+            page.keyboard.press("ArrowRight")
+            page.wait_for_function(f"{STATE}?.mode === 'play' && {STATE}.window === 'paint'")
+            s = page.evaluate(STATE)
+            self.assertEqual(s["difficulty"], level)
+            flankers = page.evaluate("window.__dotgevoV2.game.entities.filter(e => e.kind === 'pixel' && e.flank).length")
+            hints = page.evaluate("window.__dotgevoV2.game.T.GUIDE")
+            if level == "hard":
+                self.assertGreater(flankers, 0, "some of the opening pixels come round the side")
+                self.assertEqual(hints, {"TOOL_HINTS_REPEAT": False, "TOOL_POINTER": False, "TOOL_NOTICE": False})
+            else:
+                self.assertEqual(flankers, 0)
+                self.assertEqual(hints, {"TOOL_HINTS_REPEAT": True, "TOOL_POINTER": True, "TOOL_NOTICE": True})
+            page.wait_for_timeout(600)
+            self.shot(page, f"9-paint-{level}")
+            # four pixels and an Eraser in one loop: the Eraser lasts 1.8x as long and the loop adds 2 TEAR
+            page.evaluate(
+                """(() => { const g = window.__dotgevoV2.game; g.entities = []; g.player.x = 300; g.player.y = 600;
+                  for (let i = 0; i < 4; i++) g.spawn('pixel', 500 + i * 12, 350);
+                  g.spawn('tool_eraser', 540, 380);
+                  g._resolveLoop({loop:[{x:440,y:280},{x:640,y:280},{x:640,y:460},{x:440,y:460}], centroid:{x:540,y:370}, closedBy:'cross'}); })()"""
+            )
+            s = page.evaluate(STATE)
+            self.assertEqual(s["stats"]["toolCombos"], 1)
+            self.assertEqual(s["tearSources"]["tool"], 2)
+            self.assertGreater(s["buffs"]["eraser"], 10)
+            page.wait_for_timeout(400)
+            self.shot(page, f"9-tool-combo-{level}")
+            page.evaluate("window.__dotgevoV2.speed(4); window.__dotgevoV2.bot(true)")
+            page.wait_for_function(f"{STATE}?.window === 'viewport' || {STATE}?.mode === 'result'", timeout=90000)
+            self.assertEqual(page.evaluate(STATE)["window"], "viewport", "the bot tears PAINT on this level")
+            self.assertEqual(errors, [])
+            page.close()
+
+    def test_paint_combo_is_off_without_qa_and_override_cannot_save_records(self):
+        for query, forced, expected in (("", None, 0), ("&toolcombo=1", True, 1), ("&toolcombo=0", False, 0)):
+            page, errors = self.open("?seed=6" + query)
+            self.assertEqual(page.evaluate("window.__dotgevoV2.game.opts.toolCombo"), forced)
+            self.assertEqual(page.evaluate("window.__dotgevoV2.best()")["assisted"], forced is not None)
+            page.keyboard.press("ArrowRight")
+            page.wait_for_function(f"{STATE}?.mode === 'play'")
+            page.evaluate(
+                """(() => { const v = window.__dotgevoV2; v.setWindow(1); const g = v.game; g.entities = [];
+                  for (let i = 0; i < 4; i++) g.spawn('pixel', 500 + i * 12, 350);
+                  g.spawn('tool_eraser', 540, 380);
+                  g._resolveLoop({loop:[{x:440,y:280},{x:640,y:280},{x:640,y:460},{x:440,y:460}],
+                    centroid:{x:540,y:370}, closedBy:'cross'}); })()"""
+            )
+            s = page.evaluate(STATE)
+            self.assertEqual(s["stats"]["toolCombos"], expected)
+            self.assertEqual(s["tearSources"]["tool"], expected * 2)
+            self.assertEqual(errors, [])
+            page.close()
+
+    def test_the_tool_combo_can_be_switched_off_for_a_qa_run_that_is_not_recorded(self):
+        page, errors = self.open("?seed=6&window=1&toolcombo=0")
+        self.assertTrue(page.evaluate("window.__dotgevoV2.best()")["assisted"])
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function(f"{STATE}?.mode === 'play'")
+        page.evaluate(
+            """(() => { const g = window.__dotgevoV2.game; g.entities = [];
+              for (let i = 0; i < 4; i++) g.spawn('pixel', 500 + i * 12, 350);
+              g.spawn('tool_eraser', 540, 380);
+              g._resolveLoop({loop:[{x:440,y:280},{x:640,y:280},{x:640,y:460},{x:440,y:460}], centroid:{x:540,y:370}, closedBy:'cross'}); })()"""
+        )
+        s = page.evaluate(STATE)
+        self.assertEqual(s["stats"]["toolCombos"], 0)
+        self.assertEqual(s["tearSources"]["tool"], 0)
+        self.assertLessEqual(s["buffs"]["eraser"], 6)
+        self.assertEqual(errors, [])
+        page.close()
+
+    def test_an_older_cached_balance_file_plays_every_level_as_normal_without_errors(self):
+        """A refresh can pair the new scripts with a balance.json the browser cached before this patch."""
+        def older(route):
+            reply = route.fetch()
+            data = reply.json()
+            for key in ("DIFFICULTY", "GUIDE"):
+                data["v2"].pop(key)
+            data["v2"]["PAINT"].pop("TOOL_COMBO")
+            route.fulfill(response=reply, json=data)
+
+        page = self.browser.new_page(viewport={"width": 1280, "height": 720})
+        self.addCleanup(page.close)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.route("**/balance.json*", older)
+        page.goto(self.url + "?seed=6&window=1&difficulty=hard")
+        page.wait_for_function(f"{STATE}?.mode === 'ready'")
+        self.assertEqual(page.evaluate("'DIFFICULTY' in window.__dotgevoV2.game.base"), False, "the old file is what loaded")
+        self.shot(page, "10-title-old-balance")
+        page.keyboard.press("1")
+        self.assertEqual(page.evaluate(STATE)["difficulty"], "easy", "the level can still be chosen")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.game.trail.o.life"), 3.5, "and plays with the Normal numbers")
+        page.keyboard.press("3")
+        page.evaluate("window.__dotgevoV2.god(true)")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function(f"{STATE}?.mode === 'play'")
+        self.assertEqual(page.evaluate("window.__dotgevoV2.game.entities.filter(e => e.flank).length"), 0)
+        page.evaluate(
+            """(() => { const g = window.__dotgevoV2.game; g.entities = [];
+              for (let i = 0; i < 4; i++) g.spawn('pixel', 500 + i * 12, 350);
+              g.spawn('layer_lock', 540, 380);
+              g._resolveLoop({loop:[{x:440,y:280},{x:640,y:280},{x:640,y:460},{x:440,y:460}], centroid:{x:540,y:370}, closedBy:'cross'}); })()"""
+        )
+        s = page.evaluate(STATE)
+        self.assertEqual((s["stats"]["toolCombos"], s["buffs"]["freeze"] <= 3), (0, True))
+        page.evaluate("window.__dotgevoV2.speed(4); window.__dotgevoV2.bot(true)")
+        page.wait_for_function(f"{STATE}?.window === 'viewport' || {STATE}?.mode === 'result'", timeout=90000)
+        self.assertEqual(page.evaluate(STATE)["window"], "viewport")
+        self.assertEqual(errors, [])
+
+
 if __name__ == "__main__":
     main()

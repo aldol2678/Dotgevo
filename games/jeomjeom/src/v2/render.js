@@ -26,6 +26,7 @@ import { transitionArt } from './transition.js';
 import { CutEffects } from './cut-effects.js';
 import { ToolEffects, brushPose, brushCue, wetDrop, eraseBand } from './tool-effects.js';
 import { surround, cover, imprintSlot as PAPER_IN_VIEWPORT } from './studio.js';
+import { toolPointer } from './difficulty.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -167,6 +168,12 @@ export class Renderer {
         case 'multiTear':
           this._notice(COPY.hud.multiTear(e.bonus), '#086358', 0, 1.1);
           break;
+        case 'toolCombo':
+          this._notice(COPY.hud.toolCombo(e.boost, e.tear), '#1f4fa8', 0, 1.4);
+          break;
+        case 'toolSpawn':
+          if (this.g.T.GUIDE?.TOOL_NOTICE) this._notice(COPY.guide.toolNew, '#1f4fa8', 0, 2.2);
+          break;
         case 'firstCaret':
           this._notice(COPY.guide.letters, '#29489d', 0, 3);
           break;
@@ -287,7 +294,9 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (g.mode === 'ready') {
       surround(ctx, g, true, this.cam);
-      cover(ctx, this.reducedMotion ? 0 : this.clock, view.best, (x, y) => this._titleDemo(ctx, x, y));
+      cover(ctx, this.reducedMotion ? 0 : this.clock,
+        { best: view.best, stamps: view.stamps?.kept, level: g.difficulty, life: g.trail.o.life },
+        (x, y) => this._titleDemo(ctx, x, y));
       ctx.restore();
       return;
     }
@@ -906,14 +915,18 @@ export class Renderer {
       const showLock = e.kind === 'gizmo' && g.boss && g.boss.hp <= g.WT.PHASE_TWO_HP &&
         !g.boss.locked && !g.boss.exposed;
       const hint = showLock ? COPY.guide.lockTool : COPY.guide.ui[e.kind];
-      if ((!showLock && g.usedUi.has(e.kind)) || !hint) continue;
+      // Easy keeps the line under a tool after its first use; an exit never needed the reminder dropped.
+      const repeat = g.T.GUIDE?.TOOL_HINTS_REPEAT && !K.exit;
+      if ((!showLock && !repeat && g.usedUi.has(e.kind)) || !hint) continue;
       const s = this.cam.project(e.x, e.y);
       say(hint, s.x, s.y + (e.r + 24) * s.s, K.exit ? PALETTE.vermilion : (dark ? '#8FB4F0' : PALETTE.cobalt));
     }
 
     // The way out, when it is not next to the player: a chevron on the player's side pointing at it. In
     // VIEWPORT there is no exit: until the first pillar the chevron points at the Extrude button instead.
-    const goal = exit || (g.usedUi.has('extrude') ? null : g.entities.find(e => e.kind === 'extrude' && !e.dead));
+    const first = exit || (g.usedUi.has('extrude') ? null : g.entities.find(e => e.kind === 'extrude' && !e.dead));
+    const tool = first ? null : toolPointer(g); // Easy: the tool worth walking to, in the tool colour
+    const goal = first || tool;
     if (goal) {
       const from = this.cam.project(p.x, p.y), to = this.cam.project(goal.x, goal.y);
       const dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
@@ -922,7 +935,7 @@ export class Renderer {
         ctx.save();
         ctx.translate(from.x + dx / d * (40 + beat * 8), from.y + dy / d * (40 + beat * 8));
         ctx.rotate(Math.atan2(dy, dx));
-        ctx.fillStyle = PALETTE.vermilion;
+        ctx.fillStyle = tool ? (dark ? '#8FB4F0' : PALETTE.cobalt) : PALETTE.vermilion;
         ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-6, -8); ctx.lineTo(-2, 0); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fill();
         ctx.restore();
       }
@@ -1198,6 +1211,8 @@ export class Renderer {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(g.won ? R.winBar : R.failBar, x + 12, y + 15);
+    ctx.textAlign = 'right';
+    ctx.fillText(R.level(COPY.difficulty.names[g.difficulty]), x + w - 12, y + 15);
     ctx.textAlign = 'center';
     ctx.fillStyle = g.won ? PALETTE.ink : PALETTE.vermilion;
     ctx.font = `900 40px ${SANS}`;
@@ -1246,9 +1261,13 @@ export class Renderer {
       ctx.font = `600 14px ${SANS}`;
       ctx.fillText(R.tips[tip], cx, y + h - 82, w - 42);
     } else {
+      // A stamp earned in an earlier run on this difficulty stays on the card, in pencil.
+      const before = (view.stamps?.kept ?? []).filter(k => !(view.stamps.fresh ?? []).includes(k));
       stampsFor(g).forEach((st, i) => {
         const c = R.stamps[st.key];
-        this._stamp(ctx, cx + (i - 1) * 190, y + h - 96, c.name, typeof c.how === 'function' ? c.how(st.need) : c.how, st.earned, i);
+        const kept = !st.earned && before.includes(st.key);
+        const how = kept ? R.stampKept : typeof c.how === 'function' ? c.how(st.need) : c.how;
+        this._stamp(ctx, cx + (i - 1) * 190, y + h - 96, c.name, how, st.earned, i, kept);
       });
     }
     ctx.textAlign = 'center';
@@ -1260,16 +1279,16 @@ export class Renderer {
   }
 
   /** A rubber stamp: pressed in vermilion at a slight angle when earned, a faint outline with its condition when not. */
-  _stamp(ctx, cx, cy, name, how, earned, i) {
+  _stamp(ctx, cx, cy, name, how, earned, i, kept = false) {
     const w = 168, h = 38;
     ctx.save();
     ctx.translate(cx, cy);
     if (earned) ctx.rotate([-0.07, 0.04, -0.03][i % 3]);
-    const col = earned ? PALETTE.vermilion : 'rgba(20,20,20,0.28)';
+    const col = earned ? PALETTE.vermilion : kept ? 'rgba(20,20,20,0.62)' : 'rgba(20,20,20,0.28)';
     ctx.strokeStyle = col;
     ctx.fillStyle = col;
     ctx.lineWidth = earned ? 3 : 1.5;
-    if (!earned) ctx.setLineDash([5, 4]);
+    if (!earned && !kept) ctx.setLineDash([5, 4]);
     roundRect(ctx, -w / 2, -h / 2, w, h, 5);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -1283,7 +1302,7 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(name, 0, 1);
     ctx.restore();
-    ctx.fillStyle = earned ? PALETTE.ink : 'rgba(20,20,20,0.45)';
+    ctx.fillStyle = earned ? PALETTE.ink : kept ? 'rgba(20,20,20,0.62)' : 'rgba(20,20,20,0.45)';
     ctx.font = '600 11px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(how, cx, cy + 34);

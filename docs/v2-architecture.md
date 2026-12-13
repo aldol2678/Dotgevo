@@ -10,8 +10,10 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 - `games/jeomjeom/index.html` loads v2. The previous `v2.html` link forwards here with its query and fragment.
   The v1 game and its browser regression checks use `v1.html`.
 - QA URL flags: `?seed=N`, `?window=0|1|2` (start in TXT/PAINT/VIEWPORT), `?god=1` (no ink loss), `?bot=1`
-  (lasso bot plays), `?speed=1..8` (simulation N× real time).
-- `window.__dotgevoV2`: `getDebugState()`, `bot(on)`, `god(on)`, `setWindow(i)`, `speed(n)`, `restart()`, `log`, `best()`;
+  (lasso bot plays), `?speed=1..8` (simulation N× real time), `?difficulty=easy|normal|hard` (for this visit;
+  otherwise the level chosen last time), `?toolcombo=0` (a run without the experimental PAINT tool combo, never recorded).
+- `window.__dotgevoV2`: `getDebugState()`, `bot(on)`, `god(on)`, `setWindow(i)`, `speed(n)`, `restart()`, `log`, `best()`,
+  `difficulty(level)` (title only), `records()` (best and stamps of every level);
   what loaded: `sprites()` / `spritesReady`, `bg()` / `bgReady`, `models()` / `modelsReady`, `layer3d()` / `layerReady` (3D layer on or off, frames drawn per kind).
 
 ## Files (`games/jeomjeom/src/v2/`)
@@ -23,7 +25,8 @@ the canvas and everything inside is cut out at once. This note is the engineerin
 | `windows.js` | Every kind of thing (`KINDS`) and the three windows (`WINDOWS`): spawns, UI weapons, exit, boss | no |
 | `bot.js` | Lasso bot for tests and QA | no |
 | `copy.js` | Every word on screen (`COPY`) and the keys it may name (`KEYS`). `render.js` and `windows.js` write no text of their own | no |
-| `summary.js` | What the result screen says about a run: best score (storage passed in), stamps, time per window, which tip | no |
+| `difficulty.js` | Easy / Normal / Hard: `tuningFor` lays `balance.json` → `v2.DIFFICULTY.<level>` over the shared numbers (Normal is the file as written), and `toolPointer` picks the tool Easy points at | no |
+| `summary.js` | What the result screen says about a run: best score and stamps per difficulty (storage passed in), time per window, which tip | no |
 | `bg.js` | Window background photos (`assets/v2/bg/<window>.jpg`, listed in `index.json`); a missing one leaves the solid page colour | loader only |
 | `models.js` | GLB models by kind (`assets/v2/models/<kind>.glb`, listed in `index.json`); three.js and its loaders are imported only when the list is not empty | loader only |
 | `layer3d.js` | VIEWPORT's three.js layer: draws those GLBs through a camera matched to `camera.js` (`matchBoardCamera`), one model at a time, rendered into a small tile round it (`tileAround`) and stamped onto the 2D canvas in painter's order. Off (no WebGL2, lost context, no model) → the 2D sprite is drawn | pure maths + WebGL |
@@ -235,7 +238,12 @@ The sentry (fixed support) is a candidate and is not in the build.
 - `v2-copy.test.mjs`: the wording rules (English, one verb, guide length, only real keys, no text written outside `copy.js`).
 - `v2-layer3d.test.mjs`: the 3D camera lands board points on the same pixel as the board camera, at every tilt; a tile lands where the full view would.
 - `v2-result.test.mjs`: best score with working, blocked and missing storage; stamps; window times; the fail tip.
+- `v2-difficulty.test.mjs`: Normal is `balance.json` as written; only the listed numbers differ per level; an older
+  `balance.json` plays every level as Normal; Easy's line and pointer; Hard's flankers and bonus caps; records per level.
+- `v2-tool-combo.test.mjs`: the PAINT tool combo (longer tool, TEAR once per loop, caps, no score, the three ways it is off).
 - `tests/v2_smoke.py`: first key, a square drawn with real keys, sprites, bot through all three windows at 4×,
+  difficulty chosen on the title by key and by click and kept for the next visit; a best saved before levels shown as the
+  Normal best; Easy and Hard PAINT; the new scripts with an older cached `balance.json`;
   a lost run's result screen with its best score and restart on R; listed assets load and the 3D layer draws (models fit the tile);
   the run plays with every asset missing, and with no WebGL (one warning, no console error).
   Fold Studio: cues with a play spy (wall, reflect not block, unfold, nothing when muted or restarted), pause,
@@ -257,3 +265,15 @@ After changing game modules or balance.json, run
 index.html with the sources. The entry script, local module imports and balance
 request share a content hash. The release test checks for a stale map and
 the Chromium smoke test checks the requested URLs across a warm reload.
+
+## Difficulty and the PAINT tool combo (2026-12-13)
+
+- Three levels, chosen on the title with `1` / `2` / `3` or a click. Normal plays `balance.json` → `v2` as written.
+  `v2.DIFFICULTY.easy` and `.hard` list only what they replace; `difficulty.js` merges a block key by key.
+- Records: Normal keeps `dotgevo_v2_best` (so a best saved before levels existed is the Normal best) and
+  `dotgevo_v2_stamps`; Easy and Hard add `_easy` / `_hard`. The level chosen last is `dotgevo_v2_difficulty`.
+- `PAINT.TOOL_COMBO` is an experiment that is on by default: `ENABLED: false` restores the previous rule.
+- Numbers, bot comparisons and what is still a proposal: `docs/next-patch-2026-12-13.md`.
+- Normal alone has PAINT tools arrive every 15 s (`PAINT.TOOL_EVERY_S`; Easy and Hard keep 13) to offset the combo.
+- Probes share `tools/lib/sim.mjs`: `tools/txt-candidates.mjs`, `tools/paint-tools.mjs`, `tools/paint-tool-frequency.mjs`, `tools/difficulty-balance.mjs`,
+  `tools/viewport-balance.mjs` (`--md` prints Markdown tables; a path argument runs another checkout).

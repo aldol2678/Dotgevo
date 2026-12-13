@@ -650,6 +650,20 @@
     "RIP_INVULN_S": 1.0,
     "RESULT_DELAY_WIN_S": 2.0,
     "RESULT_DELAY_FAIL_S": 0.6,
+    "GUIDE": { "TOOL_HINTS_REPEAT": false, "TOOL_POINTER": false, "TOOL_NOTICE": false },
+    "DIFFICULTY": {
+      "_note": "2026-12-13. Normal is this file as written. Each level lists only what it replaces: a block is merged key by key (src/v2/difficulty.js). Easy: a longer line and more tool guidance. Normal alone has PAINT tools arrive every 15 s instead of 13 (interval unchanged when the experiment was disabled); Easy and Hard keep 13. Hard: part of every pixel group comes at the player's side, and the multi-cut bonuses stop growing (TEAR bonus at MULTI_TEAR_CAP, score at MULTI_COUNT_CAP things in one loop).",
+      "easy": {
+        "TRAIL": { "life": 4.5 },
+        "GUIDE": { "TOOL_HINTS_REPEAT": true, "TOOL_POINTER": true, "TOOL_NOTICE": true },
+        "PAINT": { "TOOL_EVERY_S": 13 }
+      },
+      "normal": {},
+      "hard": {
+        "MULTI_COUNT_CAP": 8,
+        "PAINT": { "TOOL_EVERY_S": 13, "MULTI_TEAR_CAP": 3, "FLANK": { "SHARE": 0.4, "OFFSET": 120, "NEAR": 70 } }
+      }
+    },
     "STAMPS": {
       "BIG_LOOP_N": 20,
       "CLOSE_SHAVE_N": 5
@@ -693,11 +707,20 @@
       "OPEN_BRUSHES": 1,
       "OPEN_TOOLS": 2,
       "TOOL_FIRST_S": 8,
-      "TOOL_EVERY_S": 13,
+      "TOOL_EVERY_S": 15,
       "TOOL_LIFE_S": 12,
       "ERASER_S": 6,
       "EYE_S": 4,
-      "LOCK_S": 3
+      "LOCK_S": 3,
+      "TOOL_COMBO": {
+        "_note": "EXPERIMENT 2026-12-13, not final. A loop that holds a PAINT tool together with enemies makes that tool last longer (BOOST) and adds TEAR once per loop. Off by default. ?toolcombo=1 enables it in an unranked QA run. The existing tool intervals are unchanged. It never adds score.",
+        "ENABLED": false,
+        "MIN_ENEMIES": 1,
+        "BOOST_PER_ENEMY": 0.2,
+        "BOOST_MAX": 2,
+        "TEAR_PER_ENEMY": 0.5,
+        "TEAR_MAX": 3
+      }
     },
     "VIEWPORT": {
       "BOSS_HP": 6,

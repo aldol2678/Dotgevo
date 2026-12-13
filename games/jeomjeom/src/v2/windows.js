@@ -127,10 +127,23 @@ export const KINDS = {
   // not cut. Cutting is for bullets, carets, the boss and its rub.
   pixel: {
     r: 9, harm: true, cuts: false, capture: 'centre', value: 1, rip: 1, dashKill: true,
-    init(e, g) { e.color = ['ink', 'vermilion', 'cobalt', 'ochre'][Math.floor(g.rand() * 4)]; e.wob = g.rand() * 6; },
+    init(e, g) {
+      e.color = ['ink', 'vermilion', 'cobalt', 'ochre'][Math.floor(g.rand() * 4)]; e.wob = g.rand() * 6;
+      // No draw is taken where nothing flanks, so Normal and Easy keep the spawns they had.
+      const F = g.WT.FLANK;
+      if (F?.SHARE > 0 && g.rand() < F.SHARE) e.flank = g.rand() < 0.5 ? -1 : 1;
+    },
     update(e, g, dt) {
       const sp = Math.min(g.WT.PIXEL_SPEED_MAX, g.WT.PIXEL_SPEED + g.windowTime * 0.5);
-      const v = towardPlayer(e, g, sp);
+      const v = towardPlayer(e, g, sp), F = g.WT.FLANK;
+      // Hard: a flanker heads for a point beside the player's path and turns in only when it gets there,
+      // so a wide circle no longer gathers the whole group behind the player.
+      if (e.flank && v.d > F.NEAR) {
+        const p = g.player;
+        const tx = p.x - p.dirY * e.flank * F.OFFSET - e.x, ty = p.y + p.dirX * e.flank * F.OFFSET - e.y;
+        const td = Math.hypot(tx, ty);
+        if (td > F.NEAR) { v.vx = tx / td * sp; v.vy = ty / td * sp; } else e.flank = 0;
+      }
       e.x += (v.vx + Math.sin(e.t * 3 + e.wob) * 30) * dt;
       e.y += (v.vy + Math.cos(e.t * 3 + e.wob) * 30) * dt;
     },
@@ -163,12 +176,13 @@ export const KINDS = {
     r: 5, harm: true, cuts: true, capture: 'centre', value: 0.25, rip: 0.25, dashKill: true, bullet: true,
     update: moveBullet,
   },
-  tool_eraser: uiTool(COPY.weapon.tool_eraser, (g) => { g.buffs.eraser = g.WT.ERASER_S; }),
+  // `g.toolBoost` is above 1 only while a loop that also held enemies is being resolved (PAINT.TOOL_COMBO).
+  tool_eraser: uiTool(COPY.weapon.tool_eraser, (g) => { g.buffs.eraser = g.WT.ERASER_S * g.toolBoost; }),
   layer_eye: uiTool(COPY.weapon.layer_eye, (g) => {
-    g.buffs.eye = g.WT.EYE_S;
+    g.buffs.eye = g.WT.EYE_S * g.toolBoost;
     clearBullets(g);
   }),
-  layer_lock: uiTool(COPY.weapon.layer_lock, (g) => { g.buffs.freeze = Math.max(g.buffs.freeze, g.WT.LOCK_S); }),
+  layer_lock: uiTool(COPY.weapon.layer_lock, (g) => { g.buffs.freeze = Math.max(g.buffs.freeze, g.WT.LOCK_S * g.toolBoost); }),
   new3d: {
     r: 30, ui: true, exit: true, capture: 'centre', value: 5, rip: 0,
     update: exitDrift,
@@ -246,7 +260,7 @@ export const KINDS = {
 
 function uiTool(label, apply) {
   return {
-    r: 22, ui: true, capture: 'centre', value: 2, rip: 1.5,
+    r: 22, ui: true, tool: true, capture: 'centre', value: 2, rip: 1.5,
     update(e, g) { if (e.t > g.WT.TOOL_LIFE_S) e.dead = true; },
     onCapture(e, g) { apply(g); g.weapon(label, e.x, e.y); },
   };
@@ -338,6 +352,13 @@ function bossUpdate(e, g, dt) {
 // ---------------------------------------------------------------- windows
 const PAINT_TOOLS = ['tool_eraser', 'layer_eye', 'layer_lock'];
 
+/** `toolSpawn` lets a level with GUIDE.TOOL_NOTICE say that a tool has arrived. */
+function spawnTool(g, kind, at) {
+  const e = g.spawn(kind, at.x, at.y);
+  g.emit('toolSpawn', { kind, x: e.x, y: e.y });
+  return e;
+}
+
 export const WINDOWS = {
   txt: {
     key: 'TXT', ...COPY.windows.txt, exitKind: 'findbox', view: 'flat',
@@ -420,7 +441,7 @@ export const WINDOWS = {
         // Apart from each other: each tool has a line of help under it, and two lines must not overlap.
         let p = farSpot(g, 240, 90);
         for (let n = 0; n < 8 && tools.some(o => Math.abs(o.x - p.x) < 330 && Math.abs(o.y - p.y) < 60); n++) p = farSpot(g, 240, 90);
-        tools.push(g.spawn(PAINT_TOOLS[i % PAINT_TOOLS.length], p.x, p.y));
+        tools.push(spawnTool(g, PAINT_TOOLS[i % PAINT_TOOLS.length], p));
       }
     },
     update(g, dt) {
@@ -446,7 +467,7 @@ export const WINDOWS = {
       if (tm.tool <= 0) {
         tm.tool = W.TOOL_EVERY_S;
         const p = farSpot(g, 220, 90);
-        g.spawn(PAINT_TOOLS[tm.toolIx++ % PAINT_TOOLS.length], p.x, p.y);
+        spawnTool(g, PAINT_TOOLS[tm.toolIx++ % PAINT_TOOLS.length], p);
       }
     },
   },

@@ -1,28 +1,79 @@
 // v2.0: what the result screen says about a run (GDD v2.0 §9). DOM-free: storage is passed in.
 
 import { WINDOW_ORDER } from './windows.js';
+import { DEFAULT_LEVEL, LEVELS, levelOf } from './difficulty.js';
 
+// Records are kept per difficulty. Normal keeps the keys the game had before there were levels, so a best
+// saved by an older build is the Normal best without being moved, and an older cached build that is still
+// running goes on reading and writing the same value. Easy and Hard add a suffix.
 export const BEST_KEY = 'dotgevo_v2_best';
+export const STAMPS_KEY = 'dotgevo_v2_stamps';
+export const LEVEL_KEY = 'dotgevo_v2_difficulty';
+const STAMP_KEYS = ['unerased', 'bigLoop', 'closeShave'];
 
-/** Best score so far, or 0. A browser that blocks storage simply has no best. */
-export function loadBest(storage) {
+const keyFor = (base, level) => (levelOf(level) === DEFAULT_LEVEL ? base : `${base}_${levelOf(level)}`);
+export const bestKey = (level) => keyFor(BEST_KEY, level);
+export const stampsKey = (level) => keyFor(STAMPS_KEY, level);
+
+/** Best score so far on this level, or 0. A browser that blocks storage simply has no best. */
+export function loadBest(storage, level = DEFAULT_LEVEL) {
   try {
-    const v = Number(storage?.getItem(BEST_KEY));
+    const v = Number(storage?.getItem(bestKey(level)));
     return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
   } catch {
     return 0;
   }
 }
 
+/** The level chosen last time, or Normal. */
+export function loadLevel(storage) {
+  try { return levelOf(storage?.getItem(LEVEL_KEY)); } catch { return DEFAULT_LEVEL; }
+}
+
+export function saveLevel(storage, level) {
+  try { storage?.setItem(LEVEL_KEY, levelOf(level)); } catch { /* the choice lasts for this visit only */ }
+  return levelOf(level);
+}
+
+/** Stamps ever earned on this level, in display order. Anything unreadable counts as none. */
+export function loadStamps(storage, level = DEFAULT_LEVEL) {
+  try {
+    const list = JSON.parse(storage?.getItem(stampsKey(level)) ?? '[]');
+    return Array.isArray(list) ? STAMP_KEYS.filter(k => list.includes(k)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Add the stamps a finished run earned to its level. Returns `{ kept, fresh }`: every stamp held on the
+ * level now, and the ones this run added. A run with QA help adds none.
+ */
+export function recordStamps(storage, game, { assisted = false } = {}) {
+  const before = loadStamps(storage, game.difficulty);
+  const earned = assisted ? [] : stampsFor(game).filter(s => s.earned).map(s => s.key);
+  const fresh = earned.filter(k => !before.includes(k));
+  const kept = STAMP_KEYS.filter(k => before.includes(k) || fresh.includes(k));
+  if (fresh.length) {
+    try { storage?.setItem(stampsKey(game.difficulty), JSON.stringify(kept)); } catch { /* kept for the session */ }
+  }
+  return { kept, fresh };
+}
+
+/** Best score and stamps of every level, for the title. */
+export function loadRecords(storage) {
+  return Object.fromEntries(LEVELS.map(level => [level, { best: loadBest(storage, level), stamps: loadStamps(storage, level) }]));
+}
+
 /**
  * Record a finished run. Returns `{ best, isNew }`: the best to show and whether this run set it.
  * A run played with QA help (god mode, the bot, a start window other than the first) is never recorded.
  */
-export function recordBest(storage, score, { assisted = false } = {}) {
-  const before = loadBest(storage);
+export function recordBest(storage, score, { assisted = false, level = DEFAULT_LEVEL } = {}) {
+  const before = loadBest(storage, level);
   if (assisted || !(score > before)) return { best: before, isNew: false };
   try {
-    storage?.setItem(BEST_KEY, String(Math.floor(score)));
+    storage?.setItem(bestKey(level), String(Math.floor(score)));
   } catch {
     // Storage is blocked or full: the screen still shows this run as the best of the session.
   }

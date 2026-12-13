@@ -92,3 +92,21 @@ test('enclosing the whole boss during phase 2 can finish a run without tools', (
   assert.ok(g.won);
   assert.equal(g.stats.bossHits,1);
 });
+
+// The order of use, as measured by tools/viewport-balance.mjs part 1.
+test('XYZ before EXTRUDE skips the dodge altogether; EXTRUDE alone is dodged once, then tracks', () => {
+  const dodges = (steps) => {
+    const g = arena();
+    let n = 0;
+    for (const step of steps) {
+      if (typeof step === 'string') tool(g, step);
+      else for (let i = 0; i < Math.ceil(step / dt); i++) { g.step(dt); n += g.events.filter(e => e.type === 'evade').length; g.events.length = 0; }
+    }
+    return { n, hp: g.boss.hp, extrudes: g.stats.weapons };
+  };
+  const W = T.VIEWPORT, retry = W.EVADE_WARN_S + W.EVADE_MOVE_S + W.EVADE_RETRY_S;
+  assert.deepEqual(dodges(['extrude', retry, 'extrude', 2]), { n: 1, hp: 2, extrudes: 2 });
+  assert.deepEqual(dodges(['gizmo', 'extrude', 2]), { n: 0, hp: 2, extrudes: 2 });
+  assert.deepEqual(dodges(['gizmo', W.GIZMO_STUN_S + 0.5, 'extrude', 2]), { n: 0, hp: 2, extrudes: 2 });
+  assert.deepEqual(dodges(['extrude', 0.3, 'gizmo', 2]), { n: 0, hp: 2, extrudes: 2 });
+});

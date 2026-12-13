@@ -1,13 +1,17 @@
 // v2.0 browser entry (index.html). Fixed 60 Hz simulation, Canvas2D drawing, ElevenLabs sound from v1.
 // URL: ?seed=N  ?window=0|1|2 (start window, QA)  ?god=1 (no ink loss, QA)  ?bot=1 (lasso bot plays)
 //      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
+//      ?difficulty=easy|normal|hard (otherwise the level chosen last time)
+//      ?toolcombo=1 / ?toolcombo=0 (QA: force PAINT combo on / off; neither is recorded)
 
 import { cardAt } from './build-ui.js';
 import { AudioSystem } from '../audio.js';
 import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
-import { loadBest, recordBest } from './summary.js';
+import { loadBest, loadLevel, loadRecords, loadStamps, recordBest, recordStamps, saveLevel } from './summary.js';
+import { LEVELS, levelOf } from './difficulty.js';
+import { levelAt } from './studio.js';
 import { FOLD_CUES, foldCues, shieldCue } from './fold-sounds.js';
 import { foldArtState } from './fold-assets.js';
 
@@ -23,8 +27,12 @@ async function boot() {
   const balance = await res.json();
   const params = new URLSearchParams(window.location.search);
   const canvas = document.getElementById('game-canvas');
+  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+  const comboParam = params.get('toolcombo');
   const opts = {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
+    difficulty: params.has('difficulty') ? levelOf(params.get('difficulty')) : loadLevel(storage),
+    ...((comboParam === '0' || comboParam === '1') ? { toolCombo: comboParam === '1' } : {}),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
     ...(params.get('allies') === '1' ? { allies: true } : {}), // QA: the proposed fold allies (off by default)
@@ -50,11 +58,23 @@ async function boot() {
   audio.preloadFoldCues(FOLD_CUES);
   let bot = params.get('bot') === '1' ? new LassoBot() : null;
   let paused = false;
-  // Best score (GDD v2.0 §9). A run that had QA help at any point is shown but never recorded.
-  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
-  let best = loadBest(storage);
+  // Best score and stamps (GDD v2.0 §9), kept per difficulty. A run that had QA help at any point is shown
+  // but never recorded.
+  let best = loadBest(storage, game.difficulty);
+  let stamps = { kept: loadStamps(storage, game.difficulty), fresh: [] };
   let newBest = false;
-  let assisted = opts.god || !!bot || opts.startWindow > 0 || !!opts.allies;
+  const qaRun = () => game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies || game.opts.toolCombo !== undefined;
+  let assisted = qaRun();
+  // The level is chosen on the title only: a run keeps the one it started with.
+  const setLevel = (level) => {
+    if (game.mode !== 'ready' || !LEVELS.includes(level)) return game.difficulty;
+    game.setDifficulty(level);
+    saveLevel(storage, level);
+    best = loadBest(storage, level);
+    stamps = { kept: loadStamps(storage, level), fresh: [] };
+    newBest = false;
+    return game.difficulty;
+  };
   const held = new Set();
   let dashPressed = false;
   let selection = 1;
@@ -66,17 +86,19 @@ async function boot() {
     dashPressed = false;
     audio.unlock();
   };
-  const pointerCard = ev => {
+  const pointerAt = ev => {
     const rect = canvas.getBoundingClientRect();
-    return cardAt((ev.clientX - rect.left) * canvas.width / rect.width, (ev.clientY - rect.top) * canvas.height / rect.height);
+    return [(ev.clientX - rect.left) * canvas.width / rect.width, (ev.clientY - rect.top) * canvas.height / rect.height];
   };
+  const pointerCard = ev => cardAt(...pointerAt(ev));
 
   const restart = () => {
     held.clear();
     dashPressed = false;
     game.reset(opts.seed = (opts.seed * 1103515245 + 12345) >>> 0);
     newBest = false;
-    assisted = game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies;
+    stamps = { kept: stamps.kept, fresh: [] };
+    assisted = qaRun();
     renderer.flashes = [];
     renderer.banners = [];
     renderer.rip = null;
@@ -90,6 +112,7 @@ async function boot() {
     if (game.mode === 'ready') game.start();
   };
 
+  const LEVEL_KEYS = { Digit1: 'easy', Digit2: 'normal', Digit3: 'hard' };
   const MOVE = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
   window.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return; // never steal browser shortcuts (Ctrl+F stays the browser's)
@@ -104,6 +127,10 @@ async function boot() {
       return;
     }
     if (code === 'KeyM') { audio.toggleMute(); return; }
+    if (LEVEL_KEYS[code]) {
+      if (game.mode === 'ready' && !ev.repeat) setLevel(LEVEL_KEYS[code]);
+      return;
+    }
     if (game.mode === 'augment') {
       // Keep tracking held directions so movement resumes the moment a card is taken.
       if (MOVE[code]) held.add(MOVE[code]);
@@ -133,6 +160,7 @@ async function boot() {
     if (ev.button !== 0) return;
     canvas.focus?.();
     if (game.mode === 'augment') choose(pointerCard(ev));
+    else if (game.mode === 'ready' && levelAt(...pointerAt(ev)) >= 0) setLevel(LEVELS[levelAt(...pointerAt(ev))]);
     else begin();
   });
 
@@ -191,7 +219,8 @@ async function boot() {
   const keepBest = (events) => {
     for (const e of events) {
       if (e.type !== 'clear' && e.type !== 'fail') continue;
-      ({ best, isNew: newBest } = recordBest(storage, game.score, { assisted }));
+      ({ best, isNew: newBest } = recordBest(storage, game.score, { assisted, level: game.difficulty }));
+      stamps = recordStamps(storage, game, { assisted });
     }
   };
 
@@ -208,6 +237,8 @@ async function boot() {
     sprites: () => renderer.sprites.keys(), // pixel sprites in use; every other kind is code-drawn
     spritesReady,
     best: () => ({ best, newBest, assisted }),
+    difficulty(level) { return level === undefined ? game.difficulty : setLevel(levelOf(level)); }, // title only
+    records: () => ({ level: game.difficulty, stamps, all: loadRecords(storage) }),
     bg: () => renderer.bg.keys(), // window background photos in use; the rest is the solid page colour
     bgReady,
     models: () => renderer.models.keys(), // GLB models in use; every other kind is code-drawn
@@ -251,8 +282,9 @@ async function boot() {
       }
       audio.update?.(elapsed);
     }
-    renderer.draw(paused || game.mode === 'augment' ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest });
+    renderer.draw(paused || game.mode === 'augment' ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest, stamps });
     canvas.dataset.mode = game.mode;
+    canvas.dataset.difficulty = game.difficulty;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);
   };
