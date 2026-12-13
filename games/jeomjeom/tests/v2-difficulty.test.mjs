@@ -79,8 +79,8 @@ test('only the listed numbers differ between levels', () => {
     return out.sort();
   };
   assert.deepEqual(changed('normal'), []);
-  assert.deepEqual(changed('easy'), ['GUIDE.TOOL_HINTS_REPEAT', 'GUIDE.TOOL_NOTICE', 'GUIDE.TOOL_POINTER', 'TRAIL.life']);
-  assert.deepEqual(changed('hard'), ['MULTI_COUNT_CAP', 'PAINT.FLANK', 'PAINT.MULTI_TEAR_CAP']);
+  assert.deepEqual(changed('easy'), ['GUIDE.TOOL_HINTS_REPEAT', 'GUIDE.TOOL_NOTICE', 'GUIDE.TOOL_POINTER', 'PAINT.TOOL_EVERY_S', 'TRAIL.life']);
+  assert.deepEqual(changed('hard'), ['MULTI_COUNT_CAP', 'PAINT.FLANK', 'PAINT.MULTI_TEAR_CAP', 'PAINT.TOOL_EVERY_S']);
   // Vitals, enemy counts, timers and the boss are the same on every level.
   for (const level of LEVELS) {
     const t = tuningFor(T, level);
@@ -157,6 +157,25 @@ test('Easy: the pointer names a tool to walk to; the other levels have none', ()
   assert.equal(toolPointer(v), xyz);
   v.boss.locked = true;
   assert.equal(toolPointer(v), extrude, 'already locked: strike');
+});
+
+test('Normal alone spaces PAINT tools out; a first half minute still shows four on every level', () => {
+  // 13 s was the interval before the tool combo. Normal has 15 s to offset the combo; Easy and Hard keep 13.
+  assert.deepEqual(LEVELS.map(level => tuningFor(T, level).PAINT.TOOL_EVERY_S), [13, 15, 13]);
+  for (const level of LEVELS) assert.equal(tuningFor(T, level).PAINT.TOOL_FIRST_S, 8, level);
+  const arrivals = (difficulty, seconds) => {
+    const g = new CoreGame(T, { seed: 7, startWindow: 1, god: true, difficulty });
+    g.start();
+    const at = [];
+    const note = () => { for (const e of g.events) if (e.type === 'toolSpawn') at.push(Math.round(g.windowTime)); g.events.length = 0; };
+    note();
+    for (let i = 0; i < 60 * seconds; i++) { g.step(dt); note(); }
+    return at;
+  };
+  assert.deepEqual(arrivals('normal', 45), [0, 0, 8, 23, 38]);
+  assert.deepEqual(arrivals('easy', 45), [0, 0, 8, 21, 34]);
+  assert.deepEqual(arrivals('hard', 45), [0, 0, 8, 21, 34]);
+  for (const level of LEVELS) assert.equal(arrivals(level, 30).length, 4, `${level}: the combo can still be learnt early`);
 });
 
 test('a tool arriving in PAINT is announced to the renderer on every level', () => {

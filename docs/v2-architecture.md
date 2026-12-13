@@ -274,5 +274,6 @@ the Chromium smoke test checks the requested URLs across a warm reload.
   `dotgevo_v2_stamps`; Easy and Hard add `_easy` / `_hard`. The level chosen last is `dotgevo_v2_difficulty`.
 - `PAINT.TOOL_COMBO` is an experiment that is on by default: `ENABLED: false` restores the previous rule.
 - Numbers, bot comparisons and what is still a proposal: `docs/next-patch-2026-12-13.md`.
-- Probes share `tools/lib/sim.mjs`: `tools/txt-candidates.mjs`, `tools/paint-tools.mjs`, `tools/difficulty-balance.mjs`,
+- Normal alone has PAINT tools arrive every 15 s (`PAINT.TOOL_EVERY_S`; Easy and Hard keep 13) to offset the combo.
+- Probes share `tools/lib/sim.mjs`: `tools/txt-candidates.mjs`, `tools/paint-tools.mjs`, `tools/paint-tool-frequency.mjs`, `tools/difficulty-balance.mjs`,
   `tools/viewport-balance.mjs` (`--md` prints Markdown tables; a path argument runs another checkout).
