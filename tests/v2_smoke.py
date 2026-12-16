@@ -658,6 +658,10 @@ class V2Smoke(TestCase):
                 centroid: {x: 540, y: 370}, closedBy: 'snap',
             });
         }''')
+        page.wait_for_function(f"{STATE}.mode === 'map'")
+        page.wait_for_timeout(450)  # a separate input is required after the map opens
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")  # Repair Desk crosses into VIEWPORT without a second PAINT loop
         page.wait_for_function("paperLabels.has('Your PAINT loop')")
         page.wait_for_function(f"{STATE}?.window === 'viewport' && paperLabels.has('PAINT loop')")
         self.assertEqual(page.evaluate("window.__dotgevoV2.game.paperImprint.enemies"), 2)
