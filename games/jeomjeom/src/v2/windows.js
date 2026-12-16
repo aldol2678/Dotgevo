@@ -363,14 +363,17 @@ export const WINDOWS = {
   txt: {
     key: 'TXT', ...COPY.windows.txt, exitKind: 'findbox', view: 'flat',
     enter(g) {
-      g.timers = { line: 0.3, caret: g.WT.CARET_FIRST_S, scrollAt: g.WT.SCROLL_AT_S };
+      const W = g.WT;
+      g.timers = { line: 0.3, caret: W.CARET_FIRST_S, scrollAt: W.SCROLL_AT_S };
       for (let i = 0; i < 3; i++) {
         const y = g.arena.y + 140 + i * 150;
         const x = g.arena.x + 260 + g.rand() * 700;
         // The middle line starts next to the player: the first thing to loop is one short circle away.
-        if (i === 1) Object.assign(g.spawn('textline', g.player.x + 170, g.player.y + 36), { w: 150, text: COPY.starterLine, starter: true });
+        if (i === 1 && W.STARTER_LINE !== false) Object.assign(g.spawn('textline', g.player.x + 170, g.player.y + 36), { w: 150, text: COPY.starterLine, starter: true });
         else g.spawn('textline', x, y);
       }
+      // A route room (ROUTE.ROOMS) can open with cursors already in: they are not the lesson's first cursor.
+      for (let i = 0; i < (W.OPEN_CARETS ?? 0); i++) { const p = farSpot(g, 300); g.spawn('caret', p.x, p.y); g.timers.introduced = true; }
     },
     update(g, dt) {
       const W = g.WT, tm = g.timers;
@@ -476,7 +479,8 @@ export const WINDOWS = {
     key: 'VIEWPORT', ...COPY.windows.viewport, exitKind: null, view: 'viewport',
     enter(g) {
       const W = g.WT, a = g.arena;
-      g.timers = { cube: W.CUBE_EVERY_S, extrudeAt: Infinity, gizmoAt: W.GIZMO_AT_S, bossAt: 1.0 };
+      // BOSS_AT_S and CUBES_ALONE are set by route rooms only (ROUTE.ROOMS): cubes with no Eraser yet.
+      g.timers = { cube: W.CUBE_EVERY_S, extrudeAt: Infinity, gizmoAt: W.GIZMO_AT_S, bossAt: W.BOSS_AT_S ?? 1.0 };
       // The Extrude button is there before the Eraser is, a short walk from the player: the header says to
       // loop it, so it has to be the first thing seen. Kept clear of where the boss comes in (top centre).
       const p = nearSpot(g, W.OPEN_EXTRUDE_DIST);
@@ -493,7 +497,7 @@ export const WINDOWS = {
         g.boss = b;
         g.emit('bossIn', { x: b.x, y: b.y });
       }
-      if (!g.boss || g.boss.dead) return;
+      if ((!g.boss || g.boss.dead) && !W.CUBES_ALONE) return;
       tm.cube -= dt;
       if (tm.cube <= 0) {
         tm.cube = W.CUBE_EVERY_S;

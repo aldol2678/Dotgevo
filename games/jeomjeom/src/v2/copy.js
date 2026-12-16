@@ -261,8 +261,8 @@ export const COPY = {
   route: {
     title: {
       chip: 'ROUTE MODE', on: 'ON', off: 'OFF', key: KEYS.restart,
-      route: 'TXT.EXE  →  PAINT.EXE  →  CHOOSE A FILE  →  VIEWPORT',
-      note: 'After PAINT, choose your next file. Scores are kept apart.',
+      route: 'TXT.EXE  /  PAINT.EXE  /  VIEWPORT   ·   CHOOSE A FILE IN EACH',
+      note: 'In each program you choose your next file. Scores are kept apart.',
       best: (score) => `ROUTE BEST ${n(score)}`,
     },
     // The six kinds of file. A kind is always shown as an icon and these words together, never by colour alone.
@@ -273,20 +273,32 @@ export const COPY = {
     // [name, what it holds]. Risk, the kind of reward and the ink restored are told; spawn numbers are not.
     nodes: {
       txt: ['TXT.EXE', 'Text and cursors'],
-      paint: ['PAINT EXIT', 'Pixels and brushes'],
+      blink: ['Blink Twice', 'Two cursors   ·   1 supply'],
+      margin: ['Quiet Margin', (ink) => `No combat   ·   +${ink} ink`],
+      paint: ['PAINT.EXE', 'Same destination'],
       storm: ['Brush Storm', 'Bullet pressure   ·   1 relic'],
       desk: ['Repair Desk', (ink) => `No combat   ·   +${ink} ink`],
-      boss: ['VIEWPORT', 'Same destination'],
+      landing: ['Landing', 'VIEWPORT   ·   Same destination'],
+      cubes: ['Crossed Cubes', 'Cube pressure   ·   1 relic'],
+      plane: ['Safe Plane', (ink) => `No combat   ·   +${ink} ink`],
+      boss: ['Locked Eraser', 'Same destination'],
     },
+    // What a room asks for, in place of its program's own line in the header.
+    hints: {
+      BLINK: 'The scrollbar wipes letters, never a cursor',
+      STORM: 'Loop the eye to wipe the shots',
+      LANDING: 'Loop the cubes before the Eraser lands',
+      CUBES: 'Loop cubes, or raise a pillar on them',
+    },
+    count: (done, goal) => `${done} / ${goal}`,
     map: {
-      crumb: 'DOTGEVO  /  WORKSPACE ROUTE',
+      crumb: (fork, forks) => `DOTGEVO  /  WORKSPACE ROUTE  /  FORK ${fork} OF ${forks}`,
       head: (program) => `${program}  /  Choose your next file`,
       ink: (ink, max) => `INK ${ink} / ${max}`,
       shield: (shield) => `SHIELD ${shield}`,
       fold: (name) => `Fold: ${name}`,
       noFold: 'No fold yet',
       kit: 'ROUTE KIT', relic: 'RELIC', item: 'SUPPLY', empty: 'Empty',
-      found: (name) => `Found here: ${name}`,
       controls: `W / S or ${KEYS.moveAlt} to select   ·   ${KEYS.dash} or ${KEYS.retry} to open   ·   Or click a file`,
       use: `${KEYS.dash} or ${KEYS.retry} to use it now`,
       auto: 'Used by itself when the next fight begins',
@@ -316,7 +328,9 @@ export const COPY = {
       ruler: 'CUTTING RULER · Shot stopped',
       flap: (shield) => `FOLD FLAP · +${shield} SHIELD`,
       clip: 'PAPER CLIP · First line lasts longer',
-      repair: (ink) => (ink > 0 ? `REPAIR DESK · +${ink} INK` : 'REPAIR DESK · Ink already full'),
+      repair: (ink) => (ink > 0 ? `SAVE POINT · +${ink} INK` : 'SAVE POINT · Ink already full'),
+      found: (name) => `FOUND · ${name}`,
+      took: (name) => `RELIC · ${name}`,
       cartridge: (ink) => `INK CARTRIDGE · +${ink} INK`,
     },
     result: {

@@ -1,7 +1,9 @@
-"""Route mode in Chromium: the opt-in course with a fork after PAINT.
+"""Route mode in Chromium: the opt-in course with a fork in each program, from TXT to the result.
 
-Real keys and clicks choose the file. Both files reach the VIEWPORT boss, the same seed offers the same
-rewards, and the default run's saved records stay as they were. Set V2_SHOTS=<dir> to save screenshots.
+Real keys and clicks choose the files. Every file reaches the VIEWPORT boss, the same seed and choices hand
+out the same rewards, and the default run's saved records stay as they were. Doors are opened by the test
+(the tear gauge is filled and the door looped): what is under test is the route, not the fight.
+Set V2_SHOTS=<dir> to save screenshots.
 """
 import os
 from functools import partial
@@ -33,6 +35,11 @@ LOOP_DOOR = """() => {
   g.trail.reset(g.player.x, g.player.y);
   g._resolveLoop({ loop: [{ x: d.x - 80, y: d.y - 80 }, { x: d.x + 80, y: d.y - 80 }, { x: d.x + 80, y: d.y + 80 }, { x: d.x - 80, y: d.y + 80 }],
     centroid: { x: d.x, y: d.y }, closedBy: 'cross' });
+}"""
+# Remove cubes the way a loop does: a room with no door counts them.
+CUT_CUBES = """(n) => {
+  const g = window.__dotgevoV2.game;
+  for (let i = 0; i < n; i++) g._kill(g.entities.find(e => e.kind === 'cube' && !e.dead) ?? g.spawn('cube', 300 + i * 40, 300), 'lasso');
 }"""
 # Where a map entry or a relic card is on the page (the canvas may be scaled).
 MAP_POINT = """async ([type, index]) => {
@@ -112,10 +119,33 @@ class V2Route(TestCase):
     def mode(self, page, mode):
         page.wait_for_function(f"{STATE}?.mode === '{mode}'")
 
+    def card(self, page):
+        """Take the tool card a program offers (as in the default run), if one is open."""
+        page.wait_for_function(f"['play', 'augment'].includes({STATE}.mode)")
+        if page.evaluate(STATE)["mode"] == "augment":
+            page.wait_for_timeout(LOCK_MS)
+            page.keyboard.press("Space")
+            self.mode(page, "play")
+
+    def torn_into(self, page, window):
+        """Past the tear, into `window`, its tool card taken."""
+        page.wait_for_function(f"{STATE}.window === '{window}' && ['play', 'augment'].includes({STATE}.mode)")
+        self.card(page)
+
+    def cut_cubes(self, page, then, locked=False):
+        """Clear a room that has no door (VIEWPORT) by removing the cubes it counts."""
+        if locked:
+            page.evaluate("window.holdClock(true)")
+        page.evaluate(CUT_CUBES, page.evaluate(STATE)["route"]["count"]["goal"])
+        self.mode(page, then)
+        self.frame(page)
+
     def through_door(self, page, then, locked=False):
         """Open the door of the room being played and loop it. `locked`: the screen that opens stays in its confirm lock."""
+        self.card(page)
         page.evaluate(CALL_DOOR)
         page.wait_for_function(f"{STATE}.exitSpawned")
+        self.card(page)  # TXT shows its first card before the door can be taken
         if locked:
             page.evaluate("window.holdClock(true)")
         page.evaluate(LOOP_DOOR)
@@ -129,14 +159,9 @@ class V2Route(TestCase):
         page.evaluate("window.holdClock(false)")
         page.wait_for_timeout(LOCK_MS)
 
-    def to_boss(self, page):
-        """Past the tear into VIEWPORT (taking the tool card it offers, as in the default run) until the boss is in."""
-        page.wait_for_function(f"{STATE}.window === 'viewport' && ['play', 'augment'].includes({STATE}.mode)")
-        if page.evaluate(STATE)["mode"] == "augment":
-            page.wait_for_timeout(LOCK_MS)
-            page.keyboard.press("Space")
-            self.mode(page, "play")
-        page.wait_for_function(f"{STATE}.window === 'viewport' && !!{STATE}.boss", timeout=20000)
+    def boss(self, page):
+        """The Eraser comes in once the last file before it is done."""
+        page.wait_for_function(f"{STATE}.route.at === 'boss' && !!{STATE}.boss", timeout=20000)
         return page.evaluate(STATE)
 
     # ------------------------------------------------------------------------------------------ title
@@ -183,14 +208,14 @@ class V2Route(TestCase):
         self.assertEqual(errors, [])
 
     # ------------------------------------------------------------------------------------------ keyboard
-    def test_keyboard_opens_the_storm_room_takes_a_relic_and_reaches_the_boss(self):
-        page, errors = self.open("?mode=route&seed=7&window=1&god=1")
+    def test_keyboard_opens_every_fight_file_from_txt_to_the_boss(self):
+        page, errors = self.open("?mode=route&seed=7&god=1")
         page.keyboard.press("w")
         self.mode(page, "play")
+        # ---- TXT: the first map
         self.through_door(page, "map", locked=True)
         before = page.evaluate(STATE)
-        self.assertEqual(before["route"]["map"]["options"], ["storm", "desk"])
-        self.assertEqual(before["window"], "paint")
+        self.assertEqual((before["window"], before["route"]["map"]["options"]), ("txt", ["blink", "margin"]))
         # A dash press that lands as the map opens must not open a file; Escape and P do nothing here.
         page.keyboard.press("Space")
         page.keyboard.press("Enter")
@@ -203,79 +228,135 @@ class V2Route(TestCase):
         self.assertEqual(page.evaluate(STATE), before)
         page.keyboard.press("s")
         self.assertEqual(page.evaluate(f"{API}.mapFocus()"), 1)
-        page.keyboard.press("ArrowDown")
-        self.assertEqual(page.evaluate(f"{API}.mapFocus()"), 2, "the supply found here can be reached by key")
         page.keyboard.press("ArrowUp")
+        self.assertEqual(page.evaluate(f"{API}.mapFocus()"), 0)
+        self.shot(page, "route-2-map-txt")
+        page.keyboard.press("Enter")
+        self.mode(page, "play")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["window"], s["windowIndex"], s["route"]["room"]), ("txt", 0, "BLINK"))
+        self.assertEqual(s["entities"].get("caret"), 2)
+        page.wait_for_function(f"{STATE}.windowTime > 2.4")
+        self.shot(page, "route-3-blink-room")
+        self.through_door(page, "rip")
+        supply = page.evaluate(STATE)["route"]["items"]
+        self.assertEqual(len(supply), 1, "the fight in TXT hands over one supply")
+        # ---- PAINT: the second map
+        self.torn_into(page, "paint")
+        self.through_door(page, "map")
+        s = page.evaluate(STATE)
+        self.assertEqual(s["route"]["map"]["options"], ["storm", "desk"])
+        self.unlock(page)
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        focus = page.evaluate(f"{API}.mapFocus()")
+        self.assertEqual(focus, 2 if s["route"]["items"] else 0, "a supply in the bag can be reached by key")
+        page.keyboard.press("w")
         page.keyboard.press("w")
         self.assertEqual(page.evaluate(f"{API}.mapFocus()"), 0)
-        self.shot(page, "route-2-map-keyboard")
+        self.shot(page, "route-4-map-paint")
         page.keyboard.down("Enter")
         self.mode(page, "play")
         s = page.evaluate(STATE)
-        self.assertEqual((s["window"], s["windowIndex"], s["route"]["room"], s["route"]["path"]), ("paint", 1, "STORM", ["paint", "storm"]))
-        self.assertEqual(s["ripGoal"], 16)
+        self.assertEqual((s["window"], s["windowIndex"], s["route"]["room"], s["ripGoal"]), ("paint", 1, "STORM", 16))
         self.assertGreaterEqual(s["entities"].get("brush", 0), 1)
         page.wait_for_function(f"{STATE}.windowTime > 2.6")
-        self.shot(page, "route-3-storm-room")
+        self.shot(page, "route-5-storm-room")
         # Enter is still held when the room is cleared: a held key takes no relic.
         self.through_door(page, "reward", locked=True)
         page.keyboard.down("Enter")
         page.keyboard.press("Space")  # a fresh press inside the lock takes nothing either
-        offer = page.evaluate(STATE)["route"]["offer"]
-        self.assertEqual(sorted(offer), ["flap", "ruler", "tracing"])
+        first = page.evaluate(STATE)["route"]["offer"]
+        self.assertEqual(sorted(first), ["flap", "ruler", "tracing"])
         self.assertEqual(page.evaluate(STATE)["mode"], "reward")
         self.unlock(page)
         page.keyboard.down("Enter")  # auto-repeat of the held key, after the lock
         self.assertEqual(page.evaluate(STATE)["mode"], "reward")
         page.keyboard.up("Enter")
         page.keyboard.press("d")
-        self.shot(page, "route-4-relic-offer")
+        self.shot(page, "route-6-relic-offer")
         page.keyboard.press("Space")
         page.keyboard.press("Space")
         s = page.evaluate(STATE)
-        self.assertEqual(s["route"]["relics"], [offer[1]])
-        self.assertEqual(s["mode"], "rip")
-        s = self.to_boss(page)
-        self.assertEqual(s["route"]["path"], ["paint", "storm", "boss"])
-        self.assertEqual(s["route"]["relics"], [offer[1]])
-        self.assertEqual(s["ripGoal"], None)
-        self.shot(page, "route-5-boss-after-storm")
+        self.assertEqual((s["mode"], s["route"]["relics"]), ("rip", [first[1]]))
+        # ---- VIEWPORT: the landing, the third map, the cube room, the boss
+        self.torn_into(page, "viewport")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["route"]["at"], s["route"]["room"], s["boss"]), ("landing", "LANDING", None))
+        self.assertEqual(s["route"]["count"]["goal"], 3)
+        self.shot(page, "route-7-landing")
+        self.cut_cubes(page, "map")
+        self.assertEqual(page.evaluate(STATE)["route"]["map"]["options"], ["cubes", "plane"])
+        self.unlock(page)
+        self.shot(page, "route-8-map-viewport")
+        page.keyboard.press("Space")
+        self.mode(page, "play")
+        s = page.evaluate(STATE)
+        self.assertEqual((s["window"], s["windowIndex"], s["route"]["room"], s["boss"]), ("viewport", 2, "CUBES", None))
+        page.wait_for_function(f"{STATE}.windowTime > 2")
+        self.shot(page, "route-9-cube-room")
+        self.cut_cubes(page, "reward")
+        second = page.evaluate(STATE)["route"]["offer"]
+        self.assertEqual(sorted(second), sorted(set(first) - {first[1]}), "the relic already held is not offered again")
+        self.unlock(page)
+        page.keyboard.press("Enter")
+        s = self.boss(page)
+        self.assertEqual(s["route"]["path"], ["txt", "blink", "paint", "storm", "landing", "cubes", "boss"])
+        self.assertEqual(s["route"]["relics"], [first[1], second[0]])
+        self.assertEqual((s["window"], s["route"]["room"], s["ripGoal"]), ("viewport", None, None))
+        self.shot(page, "route-10-boss-after-fights")
         self.assertEqual(errors, [])
 
     # ------------------------------------------------------------------------------------------ mouse
-    def test_mouse_uses_a_supply_opens_the_repair_desk_and_reaches_the_boss(self):
-        page, errors = self.open("?mode=route&seed=7&window=1&god=1")
+    def test_mouse_opens_every_rest_file_from_txt_to_the_boss(self):
+        page, errors = self.open("?mode=route&seed=7&god=1")
         page.mouse.click(640, 300)
         self.mode(page, "play")
+        # ---- TXT
         self.through_door(page, "map", locked=True)
-        page.evaluate(f"{API}.game.player.ink = 55")
-        s = page.evaluate(STATE)
-        self.assertEqual(s["route"]["items"], ["cartridge"], "seed 7 finds a cartridge at the fork")
-        desk = page.evaluate(MAP_POINT, ["node", 1])
-        page.mouse.click(*desk)  # the click that closed the door must not open a file
-        page.mouse.click(*page.evaluate(MAP_POINT, ["item", 0]))
-        s = page.evaluate(STATE)
-        self.assertEqual((s["mode"], s["ink"], s["route"]["items"]), ("map", 55, ["cartridge"]))
+        page.evaluate(f"{API}.game.player.ink = 15")
+        margin = page.evaluate(MAP_POINT, ["node", 1])
+        page.mouse.click(*margin)  # the click that closed the door must not open a file
+        self.assertEqual(page.evaluate(STATE)["mode"], "map")
         self.unlock(page)
         page.mouse.click(640, 700)  # not on a file: nothing opens
         self.assertEqual(page.evaluate(STATE)["mode"], "map")
-        page.mouse.move(*desk)
+        page.mouse.move(*margin)
         self.assertEqual(page.evaluate(f"{API}.mapFocus()"), 1, "pointing at a file selects it")
-        self.shot(page, "route-6-map-mouse")
+        self.shot(page, "route-11-map-mouse")
+        page.mouse.click(*margin)
+        s = page.evaluate(STATE)
+        self.assertEqual((s["mode"], s["ink"], s["route"]["path"]), ("rip", 35, ["txt", "margin"]))
+        # ---- PAINT (a cartridge is put in the bag here: the rest files hand over none)
+        self.torn_into(page, "paint")
+        self.through_door(page, "map", locked=True)
+        page.evaluate(f"(() => {{ const g = {API}.game; g.player.ink = 55; g.route.addItem(g, 'cartridge'); }})()")
+        desk = page.evaluate(MAP_POINT, ["node", 1])
+        page.mouse.click(*page.evaluate(MAP_POINT, ["item", 0]))
+        s = page.evaluate(STATE)
+        self.assertEqual((s["mode"], s["ink"], s["route"]["items"]), ("map", 55, ["cartridge"]), "no supply is used inside the lock")
+        self.unlock(page)
         page.mouse.click(*page.evaluate(MAP_POINT, ["item", 0]))
         s = page.evaluate(STATE)
         self.assertEqual((s["mode"], s["ink"], s["route"]["items"]), ("map", 75, []), "the cartridge restores 20 ink on the map")
         page.mouse.dblclick(*desk)
         s = page.evaluate(STATE)
-        self.assertEqual(s["mode"], "rip")
-        self.assertEqual(s["ink"], 95, "the repair desk restores 20 ink")
-        self.assertEqual(s["route"]["path"], ["paint", "desk"], "a double click opens one file")
+        self.assertEqual((s["mode"], s["ink"]), ("rip", 95), "the repair desk restores 20 ink")
+        self.assertEqual(s["route"]["path"], ["txt", "margin", "paint", "desk"], "a double click opens one file")
         self.frame(page)
-        self.assertEqual(len([e for e in page.evaluate(f"{API}.log") if e["type"] == "node"]), 1)
-        s = self.to_boss(page)
-        self.assertEqual(s["route"]["path"], ["paint", "desk", "boss"])
+        self.assertEqual([e["id"] for e in page.evaluate(f"{API}.log") if e["type"] == "node"], ["margin", "desk"])
+        # ---- VIEWPORT
+        self.torn_into(page, "viewport")
+        self.cut_cubes(page, "map")
+        page.evaluate(f"{API}.game.player.ink = 40")
+        self.unlock(page)
+        page.mouse.dblclick(*page.evaluate(MAP_POINT, ["node", 1]))
+        s = page.evaluate(STATE)
+        self.assertEqual((s["mode"], s["ink"], s["route"]["at"]), ("play", 60, "boss"), "no tear: the boss is in this program")
+        s = self.boss(page)
+        self.assertEqual(s["route"]["path"], ["txt", "margin", "paint", "desk", "landing", "plane", "boss"])
         self.assertEqual(s["route"]["relics"], [])
-        self.shot(page, "route-7-boss-after-desk")
+        self.shot(page, "route-12-boss-after-rests")
         self.assertEqual(errors, [])
 
     def test_mouse_takes_a_relic(self):
@@ -283,7 +364,7 @@ class V2Route(TestCase):
         page.keyboard.press("d")
         self.mode(page, "play")
         self.through_door(page, "map")
-        page.wait_for_timeout(LOCK_MS)
+        self.unlock(page)
         page.mouse.click(*page.evaluate(MAP_POINT, ["node", 0]))
         self.mode(page, "play")
         self.through_door(page, "reward", locked=True)
@@ -304,7 +385,7 @@ class V2Route(TestCase):
         page, errors = self.open(query)
         page.evaluate(f"{API}.bot(true, {path})")
         boss = None
-        for _ in range(400):
+        for _ in range(480):
             s = page.evaluate(STATE)
             if boss is None and s["boss"]:
                 boss = s
@@ -313,40 +394,52 @@ class V2Route(TestCase):
             page.wait_for_timeout(250)
         return page, errors, boss, page.evaluate(STATE), page.evaluate(f"{API}.log")
 
-    def test_the_bot_clears_both_files_without_god_mode_and_the_same_seed_offers_the_same_rewards(self):
+    def test_the_bot_clears_the_course_without_god_mode_and_the_same_seed_hands_out_the_same_rewards(self):
         seen = {}
-        for file, path in (("storm", [0]), ("desk", [1])):
+        files = {"fights": ["txt", "blink", "paint", "storm", "landing", "cubes", "boss"],
+                 "rests": ["txt", "margin", "paint", "desk", "landing", "plane", "boss"]}
+        for name, path in (("fights", [0, 0, 0]), ("rests", [1, 1, 1])):
             page, errors, boss, s, log = self.bot_run("?mode=route&seed=2&speed=8", path)
             self.assertEqual(s["mode"], "result", s)
             self.assertTrue(s["won"], s)
-            self.assertIsNotNone(boss, f"{file}: the boss came")
-            self.assertEqual(boss["route"]["path"], ["txt", "paint", file, "boss"])
+            self.assertIsNotNone(boss, f"{name}: the boss came")
+            self.assertEqual(boss["route"]["path"], files[name])
             self.assertEqual(len(s["stats"]["windowTimes"]), 3)
-            self.shot(page, f"route-8-result-{file}")
-            best = page.evaluate(f"{API}.best()")
-            self.assertTrue(best["assisted"])
+            self.shot(page, f"route-13-result-{name}")
+            self.assertTrue(page.evaluate(f"{API}.best()")["assisted"])
             self.assertEqual(page.evaluate(ROUTE_KEYS), {}, "a bot run is never recorded")
-            seen[file] = {
-                "supply": [e["id"] for e in log if e["type"] == "itemFound"],
-                "offer": [e["ids"] for e in log if e["type"] == "rewardOffer"],
-            }
+            seen[name] = {"relics": s["route"]["relics"]}
             self.assertEqual(errors, [])
-        self.assertEqual(len(seen["storm"]["offer"]), 1)
-        self.assertEqual(seen["desk"]["offer"], [], "the desk offers no relic")
-        self.assertEqual(seen["storm"]["supply"], seen["desk"]["supply"], "the supply at the fork does not depend on the file chosen")
-        # The same seed again, played differently (god mode, PAINT only, the door forced): the same rewards.
-        page, errors = self.open("?mode=route&seed=2&window=1&god=1")
+        self.assertEqual(len(seen["fights"]["relics"]), 2, "one relic from each corrupt file")
+        self.assertEqual(seen["rests"]["relics"], [], "the rest files offer no relic")
+        # The same seed and the same choices, played differently (god mode, every door opened by the test).
+        page, errors = self.open("?mode=route&seed=2&god=1")
         page.keyboard.press("a")
         self.mode(page, "play")
-        page.wait_for_timeout(1500)
         self.through_door(page, "map")
-        self.assertEqual(page.evaluate(STATE)["route"]["items"], seen["storm"]["supply"])
-        page.wait_for_timeout(LOCK_MS)
+        self.unlock(page)
         page.keyboard.press("Enter")
         self.mode(page, "play")
-        page.wait_for_timeout(700)
+        self.through_door(page, "rip")
+        self.torn_into(page, "paint")
+        self.through_door(page, "map")
+        self.unlock(page)
+        page.keyboard.press("Enter")
+        self.mode(page, "play")
         self.through_door(page, "reward")
-        self.assertEqual(page.evaluate(STATE)["route"]["offer"], seen["storm"]["offer"][0])
+        self.unlock(page)
+        page.keyboard.press("Enter")  # the bot also takes the first relic
+        self.torn_into(page, "viewport")
+        self.cut_cubes(page, "map")
+        self.unlock(page)
+        page.keyboard.press("Enter")
+        self.mode(page, "play")
+        self.cut_cubes(page, "reward")
+        self.unlock(page)
+        page.keyboard.press("Enter")
+        s = self.boss(page)
+        self.assertEqual(s["route"]["path"], files["fights"])
+        self.assertEqual(s["route"]["relics"], seen["fights"]["relics"], "the same relics, in the same order")
         self.assertEqual(errors, [])
 
     # ------------------------------------------------------------------------------------------ records
@@ -366,26 +459,38 @@ class V2Route(TestCase):
         page.keyboard.press("2")
         self.assertEqual(page.evaluate(ROUTE_KEYS), {"dotgevo_v2_route_difficulty": "normal"})
         self.assertEqual(page.evaluate(BASE_KEYS), before)
-        # An unassisted route run: PAINT, the fork, the repair desk, the boss, a win.
+        # An unassisted route run through the rest files, from TXT to a win. The player cannot be hurt on
+        # the way (the test is about the records), but no QA flag is set: the run counts.
         page.keyboard.press("d")
         self.mode(page, "play")
+        page.evaluate(f"setInterval(() => {{ {API}.game.player.invuln = 5; }}, 50)")
         self.assertFalse(page.evaluate(f"{API}.best()")["assisted"])
-        page.evaluate("(() => { const g = window.__dotgevoV2.game; g._enterWindow(1); g.mode = 'play'; })()")
         self.through_door(page, "map")
-        page.wait_for_timeout(LOCK_MS)
+        self.unlock(page)
         page.keyboard.press("s")
         page.keyboard.press("Enter")
-        s = self.to_boss(page)
-        self.assertEqual(s["route"]["path"], ["txt", "paint", "desk", "boss"])
+        self.torn_into(page, "paint")
+        self.through_door(page, "map")
+        self.unlock(page)
+        page.keyboard.press("s")
+        page.keyboard.press("Enter")
+        self.torn_into(page, "viewport")
+        self.cut_cubes(page, "map")
+        self.unlock(page)
+        page.keyboard.press("s")
+        page.keyboard.press("Enter")
+        s = self.boss(page)
+        self.assertEqual(s["route"]["path"], ["txt", "margin", "paint", "desk", "landing", "plane", "boss"])
         page.evaluate("(() => { const g = window.__dotgevoV2.game; g.score = 98765; g._finish(true); })()")
         self.mode(page, "result")
         self.assertEqual(page.evaluate(f"{API}.best()"), {"best": 98765, "newBest": True, "assisted": False})
+        self.assertEqual(len(page.evaluate(STATE)["stats"]["windowTimes"]), 3)
         routed = page.evaluate(ROUTE_KEYS)
         self.assertEqual(routed["dotgevo_v2_route_best"], "98765")
         self.assertEqual(routed["dotgevo_v2_route_difficulty"], "normal")
         self.assertEqual(page.evaluate(BASE_KEYS), before, "no default key was written, added or removed")
         page.wait_for_function(f"{API}.game.restartLock <= 0")
-        self.shot(page, "route-9-result-recorded")
+        self.shot(page, "route-14-result-recorded")
         # Back on the default title the old records are what they were.
         page.keyboard.press("Escape")
         self.mode(page, "ready")

@@ -5,6 +5,7 @@ import { COPY } from './copy.js';
 import { WINDOW_ORDER } from './windows.js';
 import { drawFoldedPaper } from './paper-imprint.js';
 import { LEVELS } from './difficulty.js';
+import { roomHint } from './route-ui.js';
 
 const S = COPY.studio;
 const ink = '#191c24',
@@ -140,7 +141,7 @@ export function surround(c, g, ready, cam, preview = null) {
       b.recovery > 0 ? words.recovery : words.dodgeReady;
     label(c, hint, 1238, 49, b.evade ? '#ffab82' : '#74e4c6', 14, 700, 'right');
   } else if (ready || i !== 1 || !foldHint(c, g, preview)) {
-    label(c, ready ? S.rgb : g.window.hint, 1238, 49, white, 14, 650, 'right');
+    label(c, ready ? S.rgb : roomHint(g) ?? g.window.hint, 1238, 49, white, 14, 650, 'right');
   }
   box(c, a.x, 64, a.w, 12, '#1d2028');
   for (let n = 0; n < a.w; n += 10) box(c, a.x + n, 76 - (n % 100 ? 4 : 10), 1, n % 100 ? 4 : 10, '#777d89');

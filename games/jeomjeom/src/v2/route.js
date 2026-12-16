@@ -18,6 +18,8 @@ function hash(text) {
 /** A seed for the stream `name`, from `seed` alone. */
 export const streamSeed = (seed, name) => (Math.imul((seed ^ 0x9e3779b9) >>> 0, 0x85ebca6b) ^ hash(name)) >>> 0;
 const stream = (seed, name) => mulberry32(streamSeed(seed, name));
+/** The ways the player removes a foe. A counted room does not count what leaves by itself. */
+const COUNTED = ['lasso', 'dash', 'fold', 'pillar', 'blast', 'eraser', 'ally'];
 
 /** What the first build hands out. docs/design/node-dungeon/REWARDS.md lists the wider candidate pool. */
 export const RELICS = ['tracing', 'ruler', 'flap'];
@@ -27,20 +29,29 @@ export const ITEMS = ['cartridge', 'clip'];
 export const NODE_KINDS = ['damaged', 'corrupt', 'cache', 'popup', 'save', 'locked'];
 
 /**
- * The course. A node has a fixed id and map position, the nodes it leads to, its kind, and what it is made
- * of: `window` (a program entered by tearing), `room` (a preset played inside the current program) or
- * `rest` (no fight). Every path ends at the boss; no node is a dead end (tests/v2-route.test.mjs).
+ * The course. A node has a fixed id and map position (`x` column, `y` 0 top .. 1 bottom), the program it is
+ * played in, the nodes it leads to, its kind, and what it is made of:
+ *   no `room`, no `rest`  the program as the default run plays it (the first node of TXT and PAINT, the boss)
+ *   `room`                a tuning preset (ROUTE.ROOMS) played inside the program
+ *   `rest`                no fight: ink back, then straight on
+ * A node with two `next` opens the map. A node in another program is reached by tearing, and is that
+ * program's `entry`. Every path ends at the boss; no node is a dead end (tests/v2-route.test.mjs).
  */
 export const COURSE = {
   nodes: {
-    txt: { kind: 'damaged', window: 'txt', x: 0, y: 0.5, next: ['paint'] },
-    paint: { kind: 'damaged', window: 'paint', x: 1, y: 0.5, next: ['storm', 'desk'], grant: 'item' },
-    storm: { kind: 'corrupt', room: 'STORM', x: 2, y: 0, next: ['boss'], reward: 'relic' },
-    desk: { kind: 'save', rest: 'REPAIR_INK', x: 2, y: 1, next: ['boss'] },
-    boss: { kind: 'locked', window: 'viewport', x: 3, y: 0.5, next: [] },
+    txt: { kind: 'damaged', window: 'txt', x: 0, y: 0.5, next: ['blink', 'margin'] },
+    blink: { kind: 'damaged', window: 'txt', room: 'BLINK', x: 1, y: 0, next: ['paint'], reward: 'item' },
+    margin: { kind: 'save', window: 'txt', rest: 'REPAIR_INK', x: 1, y: 1, next: ['paint'] },
+    paint: { kind: 'damaged', window: 'paint', x: 2, y: 0.5, next: ['storm', 'desk'] },
+    storm: { kind: 'corrupt', window: 'paint', room: 'STORM', x: 3, y: 0, next: ['landing'], reward: 'relic' },
+    desk: { kind: 'save', window: 'paint', rest: 'REPAIR_INK', x: 3, y: 1, next: ['landing'] },
+    landing: { kind: 'damaged', window: 'viewport', room: 'LANDING', x: 4, y: 0.5, next: ['cubes', 'plane'] },
+    cubes: { kind: 'corrupt', window: 'viewport', room: 'CUBES', x: 5, y: 0, next: ['boss'], reward: 'relic' },
+    plane: { kind: 'save', window: 'viewport', rest: 'REPAIR_INK', x: 5, y: 1, next: ['boss'] },
+    boss: { kind: 'locked', window: 'viewport', x: 6, y: 0.5, next: [] },
   },
-  /** The node a program belongs to when the run tears into it. */
-  entry: { txt: 'txt', paint: 'paint', viewport: 'boss' },
+  /** The node a program opens on when the run tears into it. */
+  entry: { txt: 'txt', paint: 'paint', viewport: 'landing' },
   end: 'boss',
 };
 
@@ -95,45 +106,44 @@ export class RouteRun {
     this.wall = null; // the Cutting Ruler's wall, until it stops a shot
     this.clip = null; // the Paper Clip's longer first line, until that line ends
     this.presets = {}; // tuning blocks as they were before a room preset replaced them
+    this.count = null; // a room with no door: { kind, goal, done, cap } of foes to remove
   }
 
   has(id) { return this.relics.includes(id); }
 
   // ------------------------------------------------------------ flow (called by core.js)
-  /** A program was torn into (or the run began). */
-  enterWindow(g) {
+  /** A program is about to be entered (the run begins, or a tear ends): before its opening spawns. */
+  arriveWindow(g) {
     this._restoreTuning(g);
     this.room = null;
     this.banked = 0;
     this.map = null;
     this.offer = null;
+    this.exit = null;
     this._arrive(COURSE.entry[g.windowName]);
-    this._fight(g);
+    this._preset(g, COURSE.nodes[this.at]);
   }
 
-  /** A door was looped. True when the route takes over; false leaves the tear to the core. */
+  /** The program has been entered: its first node is being played. */
+  enterWindow(g) {
+    this._begin(g, COURSE.nodes[this.at]);
+  }
+
+  /** A door was looped: the node is done. The route decides what follows, so the core never tears by itself. */
   leave(g, exit) {
-    const node = COURSE.nodes[this.at];
     this.exit = { x: exit.x, y: exit.y };
-    if (node.next.length > 1) return this._openMap(g, node);
-    if (node.reward && this._offer(g, node)) return true;
-    if (!this.room) return false;
-    this._tear(g);
+    this._complete(g);
     return true;
   }
 
   /** Map: open the file at `index`. */
   choose(g, index) {
     if (g.mode !== 'map' || !this.map || !Number.isInteger(index) || !this.map.options[index]) return false;
-    const id = this.map.options[index], node = COURSE.nodes[id];
+    const id = this.map.options[index];
     this.map = null;
-    this._arrive(id);
-    g.emit('node', { id, kind: node.kind });
-    if (node.rest) {
-      const heal = this._heal(g, g.T.ROUTE[node.rest]);
-      g.emit('repair', { id, heal, x: g.player.x, y: g.player.y });
-      this._tear(g);
-    } else this._enterRoom(g, node);
+    g.mode = 'play';
+    g.emit('node', { id, kind: COURSE.nodes[id].kind });
+    this._go(g, id);
     return true;
   }
 
@@ -143,8 +153,9 @@ export class RouteRun {
     const id = this.offer.ids[index];
     this.offer = null;
     this.relics.push(id);
+    g.mode = 'play';
     g.emit('relic', { id });
-    this._tear(g);
+    this._advance(g);
     return true;
   }
 
@@ -180,8 +191,7 @@ export class RouteRun {
       if (!this.clip.points) this.clip.points = g.trail.points;
       else if (g.trail.points !== this.clip.points || g.trail.faded) this._endClip(g);
     }
-    if (!this.wall) return;
-    for (const e of g.entities) {
+    if (this.wall) for (const e of g.entities) {
       if (e.dead || !KINDS[e.kind].bullet || !touchesPolygon(e, this.wall.poly)) continue;
       e.dead = true;
       g._scrap(e, 'ruler');
@@ -189,6 +199,22 @@ export class RouteRun {
       this.wall = null;
       break;
     }
+    // A room with no door (VIEWPORT has none) is done when enough of its foes are gone. Past the time cap
+    // one more is enough: the room never walls the run, and it still takes an act of the player to end it.
+    const c = this.count;
+    if (!c) return;
+    if (!c.capped && g.windowTime >= c.cap) { c.capped = true; c.goal = Math.min(c.goal, c.done + 1); }
+    if (c.done < c.goal) return;
+    this.count = null;
+    this.exit = { x: g.player.x, y: g.player.y };
+    g.emit('roomClear', { id: this.at, x: g.player.x, y: g.player.y });
+    this._complete(g);
+  }
+
+  /** Something was removed from the board by the player (loop, dash, fold, pillar): counted rooms count it. */
+  onScrap(g, e, by) {
+    const c = this.count;
+    if (c && e.kind === c.kind && COUNTED.includes(by)) c.done++;
   }
 
   /**
@@ -228,18 +254,42 @@ export class RouteRun {
     return heal;
   }
 
-  _openMap(g, node) {
-    let found = null; // the supply this node hands over, once, when its map first opens
-    if (node.grant === 'item' && !this.granted.includes(this.at)) {
+  /** The node being played is done: hand over what it gives, then move on. */
+  _complete(g) {
+    const node = COURSE.nodes[this.at];
+    this.count = null;
+    if (node.reward === 'item' && !this.granted.includes(this.at)) {
       this.granted.push(this.at);
-      const id = itemGrant(this.rewardSeed, this.at);
-      if (this.addItem(g, id) >= 0) found = id;
+      this.addItem(g, itemGrant(this.rewardSeed, this.at));
     }
-    this.map = { from: this.at, options: node.next.slice(), found };
+    if (node.reward === 'relic' && this._offer(g, node)) return;
+    this._advance(g);
+  }
+
+  /** On from the current node: the map at a fork, otherwise the one node ahead. */
+  _advance(g) {
+    const node = COURSE.nodes[this.at];
+    if (node.next.length > 1) this._openMap(g, node);
+    else if (node.next.length) this._go(g, node.next[0]);
+  }
+
+  /** Go to `id`: by tearing when it is in another program, otherwise here and now. */
+  _go(g, id) {
+    const node = COURSE.nodes[id];
+    if (node.window !== g.windowName) return this._tear(g); // arriveWindow() arrives at that program's entry
+    this._arrive(id);
+    if (!node.rest) return this._enterRoom(g, node);
+    const heal = this._heal(g, g.T.ROUTE[node.rest]);
+    const tears = COURSE.nodes[node.next[0]].window !== g.windowName;
+    g.emit('repair', { id, heal, tears, x: g.player.x, y: g.player.y });
+    this._advance(g);
+  }
+
+  _openMap(g, node) {
+    this.map = { from: this.at, options: node.next.slice() };
     g.mode = 'map';
     g.dashBuffered = false;
     g.emit('map', { from: this.at, options: this.map.options.slice() });
-    return true;
   }
 
   _offer(g, node) {
@@ -261,21 +311,19 @@ export class RouteRun {
 
   /**
    * A room inside the current program: enemies, shots, tools and the tear gauge are replaced; ink, shield,
-   * score, cards, the PAINT imprint, relics and supplies stay. The program, its index and its tool card
-   * are not touched, and one call commits the whole change.
+   * score, cards, the open fold, the PAINT imprint, relics and supplies stay. The program, its index and its
+   * tool card are not touched, and one call commits the whole change. A node with no preset (the boss) is
+   * the program as the default run opens it.
    */
   _enterRoom(g, node) {
-    const preset = g.T.ROUTE.ROOMS[node.room], key = g.window.key;
-    this.presets[key] ??= g.T[key];
-    const block = { ...this.presets[key] };
-    for (const [k, v] of Object.entries(preset)) if (!k.startsWith('_')) block[k] = v;
-    g.T[key] = block;
-    this.room = node.room;
+    this._restoreTuning(g);
+    this._preset(g, node);
     this.banked += g.windowTime;
     g.windowTime = 0;
     g.entities = [];
     g.hazards = [];
     g.pillars = [];
+    g.boss = null;
     g.stencil = null;
     g.rip = 0;
     g.floorCredit = 0;
@@ -286,12 +334,31 @@ export class RouteRun {
     g.blasts = 0;
     g.hitstop = 0;
     g.dashBuffered = false;
+    g.buffs = { eraser: 0, eye: 0, freeze: 0 };
     g.mode = 'play';
     g.window.enter(g);
-    if (block.FIRST_FAN_S) for (const e of g.entities) if (e.kind === 'brush') e.fireIn = block.FIRST_FAN_S;
     g.player.invuln = Math.max(g.player.invuln, g.T.RIP_INVULN_S);
     g.trail.reset(g.player.x, g.player.y);
-    g.emit('room', { id: this.at, room: node.room, kind: node.kind });
+    g.emit('room', { id: this.at, room: node.room ?? null, kind: node.kind });
+    this._begin(g, node);
+  }
+
+  /** Lay the node's preset over its program's tuning block (this run's copy only). */
+  _preset(g, node) {
+    this.room = node.room ?? null;
+    if (!node.room) return;
+    const key = g.window.key;
+    this.presets[key] ??= g.T[key];
+    const block = { ...this.presets[key] };
+    for (const [k, v] of Object.entries(g.T.ROUTE.ROOMS[node.room])) if (!k.startsWith('_')) block[k] = v;
+    g.T[key] = block;
+  }
+
+  /** The node's fight begins: what ends it when it has no door, a late first fan, and the relics. */
+  _begin(g, node) {
+    const W = g.WT;
+    this.count = node.room && W.CLEAR_CUTS ? { kind: W.CLEAR_KIND, goal: W.CLEAR_CUTS, done: 0, cap: W.SOFT_CAP_S, capped: false } : null;
+    if (node.room && W.FIRST_FAN_S) for (const e of g.entities) if (e.kind === 'brush') e.fireIn = W.FIRST_FAN_S;
     this._fight(g);
   }
 
@@ -340,9 +407,10 @@ export class RouteRun {
     return {
       at: this.at, path: this.path.slice(), room: this.room,
       relics: this.relics.slice(), items: this.items.slice(),
-      map: this.map ? { from: this.map.from, options: this.map.options.slice(), found: this.map.found } : null,
+      map: this.map ? { from: this.map.from, options: this.map.options.slice() } : null,
       offer: this.offer ? this.offer.ids.slice() : null,
       charge: { ...this.charge }, wall: !!this.wall, clip: !!this.clip,
+      count: this.count ? { kind: this.count.kind, goal: this.count.goal, done: this.count.done } : null,
       routeSeed: this.routeSeed, rewardSeed: this.rewardSeed,
     };
   }

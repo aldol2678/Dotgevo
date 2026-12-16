@@ -244,6 +244,7 @@ export class CoreGame {
     this.boss = null;
     this.buffs = { eraser: 0, eye: 0, freeze: 0 };
     this.timers = {};
+    this.route?.arriveWindow(this); // route mode: the program's first node may lay a preset over its tuning
     this.window.enter(this);
     this.emit('window', { name: this.windowName, index });
     this.route?.enterWindow(this);
@@ -259,7 +260,7 @@ export class CoreGame {
   _finish(won) {
     if (this.mode === 'clear' || this.mode === 'result') return;
     this.won = won;
-    if (won) this.stats.windowTimes.push(+this.windowTime.toFixed(2));
+    if (won) this.stats.windowTimes.push(+(this.windowTime + (this.route?.banked ?? 0)).toFixed(2)); // rooms of this window included
     this.mode = won ? 'clear' : 'result';
     this.endTimer = won ? this.T.RESULT_DELAY_WIN_S : this.T.RESULT_DELAY_FAIL_S;
     this.emit(won ? 'clear' : 'fail', { score: this.score, time: this.time });
@@ -463,6 +464,7 @@ export class CoreGame {
   _scrap(e, by) {
     const { id, kind, x, y, z, r, color, text, ch } = e;
     this.emit('scrap', { id, kind, x, y, z, r, color, text: text ?? ch, by });
+    this.route?.onScrap(this, e, by);
   }
 
   /** The heart of the game: a loop closed. */

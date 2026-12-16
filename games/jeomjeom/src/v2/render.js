@@ -279,10 +279,19 @@ export class Renderer {
           break;
         case 'repair':
           this.ripNote = COPY.route.notice.repair(e.heal);
+          if (!e.tears) this.routeSaid = { text: this.ripNote, color: '#0f6b57' }; // no tear follows: said in the next room
           break;
         case 'relic':
-          this.ripNote = COPY.route.relics[e.id][0];
+          this.ripNote = COPY.route.notice.took(COPY.route.relics[e.id][0]);
           break;
+        case 'itemFound':
+          this.ripNote = COPY.route.notice.found(COPY.route.items[e.id][0]);
+          break;
+        case 'roomClear': {
+          const c = P(e.x, e.y);
+          this.particles.ring(c.x, c.y, 60, '#ffe19a', 0.45);
+          break;
+        }
         case 'evade':
           this._notice(COPY.hud.evade, '#81441e', 3, 1.6);
           break;
@@ -546,7 +555,9 @@ export class Renderer {
     this.particles.clear();
     this.cuts.clear();
     this.guideTarget = null;
-    this._notice(COPY.route.notice.room(COPY.route.kinds[e.kind], name.toUpperCase()), '#743a2c', 0, 2.4);
+    const said = this.routeSaid;
+    this.routeSaid = null;
+    this._notice(said?.text ?? COPY.route.notice.room(COPY.route.kinds[e.kind], name.toUpperCase()), said?.color ?? '#743a2c', 0, 2.4);
     if (!this.reducedMotion) this.routeUnfold = { at: this.clock };
   }
 

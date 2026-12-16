@@ -128,7 +128,8 @@ export function drawMap(c, g, { focus = 0, clock = 0, reduced = false } = {}) {
   c.moveTo(40, 133); c.lineTo(1240, 133);
   c.moveTo(40, 600); c.lineTo(1240, 600);
   c.stroke();
-  spaced(c, R.map.crumb, 77, 72, 15, dim, 3);
+  const forks = Object.keys(COURSE.nodes).filter(id => COURSE.nodes[id].next.length > 1);
+  spaced(c, R.map.crumb(forks.indexOf(map.from) + 1, forks.length), 77, 72, 15, dim, 3);
   text(c, R.map.head(g.window.title.split('— ')[1]), 77, 106, 29, ivory, 750);
   text(c, R.map.ink(p.ink, g.T.INK_MAX), 1207, 92, 18, p.ink <= 30 ? '#ffac89' : '#e7d5b4', 750, 'right');
   text(c, R.map.shield(p.shield), 1207, 116, 14, dim, 600, 'right');
@@ -160,8 +161,9 @@ export function drawMap(c, g, { focus = 0, clock = 0, reduced = false } = {}) {
   const end = COURSE.nodes[ends[0]];
   box(c, ex - 13, MID - 13, 26, 26, panel, 13, '#ebdbb8', 4);
   icon(c, end.kind, ex - 13, MID - 58, 26, '#ebdbb8');
-  text(c, R.nodes[ends[0]][0], ex, MID + 34, 16, ivory, 700, 'center');
-  text(c, R.nodes[ends[0]][1], ex, MID + 57, 15, '#b2bfd9', 500, 'center');
+  const [endName, endDetail] = nodeWords(g, ends[0]);
+  text(c, endName, ex, MID + 34, 16, ivory, 700, 'center');
+  text(c, endDetail, ex, MID + 57, 15, '#b2bfd9', 500, 'center');
 
   // the files
   for (const e of entries) {
@@ -180,7 +182,6 @@ export function drawMap(c, g, { focus = 0, clock = 0, reduced = false } = {}) {
 
   // what the run carries: three relics, two supplies
   spaced(c, R.map.kit, 77, 470, 13, dim, 3);
-  if (map.found) text(c, R.map.found(R.items[map.found][0]), 1207, 470, 14, '#ffe19a', 700, 'right');
   KIT.relicX.forEach((x, i) => {
     const id = route.relics[i];
     kitSlot(c, x, KIT.relicW, R.map.relic, id, id && R.relics[id], on?.type === 'relic' && on.index === i);
@@ -273,7 +274,9 @@ export function drawRouteHud(c, g) {
   if (!route?.at) return;
   const node = COURSE.nodes[route.at], a = g.arena;
   const [, edge, tint] = KIND_STYLE[node.kind];
-  const words = R.notice.room(R.kinds[node.kind], R.nodes[route.at][0].toUpperCase());
+  // A room with no door says how far along it is: the count is the only way out.
+  const count = route.count ? `     ${R.count(Math.min(route.count.done, route.count.goal), route.count.goal)}` : '';
+  const words = R.notice.room(R.kinds[node.kind], R.nodes[route.at][0].toUpperCase()) + count;
   c.save();
   c.font = '700 12px system-ui, sans-serif';
   const w = Math.ceil(c.measureText(words).width) + 44;
@@ -290,6 +293,11 @@ export function drawRouteHud(c, g) {
   box(c, RAIL.x + 3, 562, RAIL.w - 6, 1, '#505563');
   RAIL.itemY.forEach((y, i) => cell(y, route.items[i], true));
   c.restore();
+}
+
+/** A room's own line for the header, or null when the program's line stands. */
+export function roomHint(g) {
+  return (g.route?.room && R.hints[g.route.room]) || null;
 }
 
 /** The names of what the run carries, for the pause card and the result. */
