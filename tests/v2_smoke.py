@@ -96,6 +96,11 @@ class V2Smoke(TestCase):
         page.wait_for_function(f"{STATE}?.mode === 'ready'")
         return page, errors
 
+    def enter_boss_fixture(self, page):
+        # These checks isolate the boss visuals from route traversal, which v2_route covers separately.
+        page.wait_for_function(f"{STATE}?.mode === 'play' && {STATE}?.window === 'viewport'")
+        page.evaluate("() => { const g = window.__dotgevoV2.game; if (g.route.at !== 'boss') g.route._go(g, 'boss'); }")
+
     def shot(self, page, name):
         out = os.environ.get("V2_SHOTS")
         if out:
@@ -407,6 +412,8 @@ class V2Smoke(TestCase):
         page, errors = self.fold_page()
         ink = page.evaluate(STATE)["ink"]
         self.carry_dragon(page)
+        self.enter_boss_fixture(page)
+        page.wait_for_function(f"{STATE}.boss !== null")
         page.wait_for_function("window.__dotgevoV2.layer3d().propFrames.stairs > 5")
         page.wait_for_function(f"{STATE}.fold === null", timeout=8000)
         s = page.evaluate(STATE)
@@ -475,6 +482,7 @@ class V2Smoke(TestCase):
         # Review (Ion): make the 2D stamp of a companion throw, in VIEWPORT with the boss in.
         page, errors = self.fold_page("?seed=7&window=1&allies=1")
         self.carry_dragon(page)
+        self.enter_boss_fixture(page)
         page.wait_for_function("window.__dotgevoV2.layer3d().propFrames.dragon > 5")
         page.wait_for_function(f"{STATE}.entities.boss === 1")
         page.evaluate("""() => {
@@ -618,7 +626,7 @@ class V2Smoke(TestCase):
         best = page.evaluate("window.__dotgevoV2.best()")
         self.assertTrue(best["assisted"])
         self.assertFalse(best["newBest"], "a bot run is never recorded as the best")
-        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_best')"))
+        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_route_best')"))
         self.assertEqual(errors, [])
         page.close()
 
@@ -675,6 +683,7 @@ class V2Smoke(TestCase):
         # The 3D layer draws the boss model once the boss is in (the code-drawn eraser is only the fallback).
         self.assertTrue(page.evaluate("window.__dotgevoV2.layerReady"))
         page.keyboard.press("ArrowLeft")
+        self.enter_boss_fixture(page)
         page.wait_for_function(f"{STATE}?.entities.boss === 1")
         page.evaluate("(() => { const g = window.__dotgevoV2.game; g.spawn('gizmo', 860, 420); })()")
         page.wait_for_function("window.__dotgevoV2.layer3d().frames.gizmo > 5")
@@ -704,6 +713,7 @@ class V2Smoke(TestCase):
         self.assertFalse(page.evaluate("window.__dotgevoV2.layerReady"))
         self.assertEqual(page.evaluate("window.__dotgevoV2.layer3d()")["ok"], False)
         page.keyboard.press("ArrowLeft")
+        self.enter_boss_fixture(page)
         page.wait_for_function(f"{STATE}?.windowTime > 1.5")
         s = page.evaluate(STATE)
         self.assertEqual(s["mode"], "play")
@@ -727,6 +737,7 @@ class V2Smoke(TestCase):
         self.assertFalse(layer["ok"])
         self.assertEqual(layer["reason"], "WebGL2 is not available")
         page.keyboard.press("ArrowLeft")
+        self.enter_boss_fixture(page)
         page.wait_for_function(f"{STATE}?.windowTime > 1.5")
         s = page.evaluate(STATE)
         self.assertEqual(s["mode"], "play")
@@ -749,7 +760,7 @@ class V2Smoke(TestCase):
         s = page.evaluate(STATE)
         self.assertFalse(s["won"])
         self.assertEqual(page.evaluate("window.__dotgevoV2.best()"), {"best": 4321, "newBest": True, "assisted": False})
-        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_best')"), "4321")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_route_best')"), "4321")
         page.wait_for_timeout(900)  # past the 0.6 s restart lock
         self.shot(page, "5-result-fail")
         page.keyboard.press("r")
@@ -780,11 +791,11 @@ class V2Smoke(TestCase):
     def test_difficulty_is_chosen_on_the_title_shown_there_and_kept_for_the_next_visit(self):
         page, errors = self.open("?seed=3")
         self.assertEqual(page.evaluate(STATE)["difficulty"], "normal", "a first visit plays Normal")
-        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"))
+        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_route_difficulty')"))
         page.keyboard.press("3")
         s = page.evaluate(STATE)
         self.assertEqual((s["mode"], s["difficulty"]), ("ready", "hard"), "choosing a level does not start the run")
-        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"), "hard")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_route_difficulty')"), "hard")
         self.shot(page, "7-title-hard")
         page.mouse.click(*self.chip(page, 0))
         s = page.evaluate(STATE)
@@ -799,7 +810,7 @@ class V2Smoke(TestCase):
         page.goto(self.url + "?seed=3&difficulty=hard")
         page.wait_for_function(f"{STATE}?.mode === 'ready'")
         self.assertEqual(page.evaluate(STATE)["difficulty"], "hard")
-        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"), "easy")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_route_difficulty')"), "easy")
         # once the run is on, the level stays: keys, the QA call and a click where the chips were do nothing
         page.keyboard.down("d")
         page.wait_for_function(f"{STATE}?.mode === 'play'")
@@ -809,7 +820,7 @@ class V2Smoke(TestCase):
         self.assertEqual(page.evaluate("window.__dotgevoV2.difficulty('normal')"), "hard")
         s = page.evaluate(STATE)
         self.assertEqual((s["mode"], s["difficulty"]), ("play", "hard"))
-        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_difficulty')"), "easy")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_route_difficulty')"), "easy")
         self.assertEqual(errors, [])
         page.close()
 
@@ -822,7 +833,7 @@ class V2Smoke(TestCase):
         # what v2.2.2 left in a returning player's browser: one best and no level (it kept no stamps)
         page.add_init_script(
             "if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1');"
-            " localStorage.setItem('dotgevo_v2_best', '5000'); }"
+            " localStorage.setItem('dotgevo_v2_route_best', '5000'); }"
         )
         page.goto(self.url + "?seed=5")
         page.wait_for_function(f"{STATE}?.mode === 'ready'")
@@ -830,7 +841,7 @@ class V2Smoke(TestCase):
         self.assertEqual(page.evaluate(STATE)["difficulty"], "normal")
         self.assertEqual(page.evaluate(f"{api}.best()"), {"best": 5000, "newBest": False, "assisted": False})
         self.assertEqual(page.evaluate(f"{api}.records().stamps.kept"), [])
-        page.evaluate("localStorage.setItem('dotgevo_v2_stamps', JSON.stringify(['bigLoop']))")  # a Normal stamp
+        page.evaluate("localStorage.setItem('dotgevo_v2_route_stamps', JSON.stringify(['bigLoop']))")  # a Normal stamp
         page.keyboard.press("3")
         self.assertEqual(page.evaluate(f"{api}.best()")["best"], 0, "Hard starts with no record of its own")
         self.assertEqual(page.evaluate(f"{api}.records().stamps.kept"), [])
@@ -842,9 +853,9 @@ class V2Smoke(TestCase):
         )
         page.wait_for_function(f"{STATE}?.mode === 'result'")
         self.assertEqual(page.evaluate(f"{api}.best()"), {"best": 4321, "newBest": True, "assisted": False})
-        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_best_hard')"), "4321")
-        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_best')"), "5000", "the Normal best is untouched")
-        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_best_easy')"))
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_route_best_hard')"), "4321")
+        self.assertEqual(page.evaluate("localStorage.getItem('dotgevo_v2_route_best')"), "5000", "the Normal best is untouched")
+        self.assertIsNone(page.evaluate("localStorage.getItem('dotgevo_v2_route_best_easy')"))
         page.wait_for_timeout(900)
         self.shot(page, "8-result-hard")  # the bar reads "Difficulty  HARD"
         page.keyboard.press("Escape")

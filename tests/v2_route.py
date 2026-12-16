@@ -1,7 +1,7 @@
-"""Route mode in Chromium: the opt-in course with a fork in each program, from TXT to the result.
+"""Route mode in Chromium: the only playable course with a fork in each program, from TXT to the result.
 
 Real keys and clicks choose the files. Every file reaches the VIEWPORT boss, the same seed and choices hand
-out the same rewards, and the default run's saved records stay as they were. Doors are opened by the test
+out the same rewards, and the retired standard course's saved records stay as they were. Doors are opened by the test
 (the tear gauge is filled and the door looped): what is under test is the route, not the fight.
 Set V2_SHOTS=<dir> to save screenshots.
 """
@@ -120,7 +120,7 @@ class V2Route(TestCase):
         page.wait_for_function(f"{STATE}?.mode === '{mode}'")
 
     def card(self, page):
-        """Take the tool card a program offers (as in the default run), if one is open."""
+        """Take the tool card a program offers, if one is open."""
         page.wait_for_function(f"['play', 'augment'].includes({STATE}.mode)")
         if page.evaluate(STATE)["mode"] == "augment":
             page.wait_for_timeout(LOCK_MS)
@@ -165,46 +165,24 @@ class V2Route(TestCase):
         return page.evaluate(STATE)
 
     # ------------------------------------------------------------------------------------------ title
-    def test_route_mode_is_opt_in_on_the_title_and_not_remembered(self):
+    def test_route_is_the_only_course_on_the_title(self):
         page, errors = self.open("?seed=3")
         canvas = "document.querySelector('canvas').dataset"
-        self.assertFalse(page.evaluate(f"{API}.route()"), "a visit opens on the default run")
-        self.assertNotIn("route", page.evaluate(STATE))
-        self.assertIsNone(page.evaluate(f"{canvas}.route ?? null"))
-        self.shot(page, "route-0-title-default")
-        page.keyboard.press("r")
-        s = page.evaluate(STATE)
-        self.assertEqual(s["mode"], "ready", "switching the mode does not start the run")
-        self.assertEqual(s["route"]["path"], ["txt"])
-        page.wait_for_function(f"{canvas}.route === 'on'")
-        self.shot(page, "route-1-title-route")
-        chip = page.evaluate(
-            """async () => {
-              const { ROUTE_CHIP: b } = await import('./src/v2/studio.js');
-              const c = document.querySelector('canvas'), r = c.getBoundingClientRect();
-              return [r.left + (b.x + b.w / 2) * r.width / c.width, r.top + (b.y + b.h / 2) * r.height / c.height];
-            }"""
-        )
-        page.mouse.click(*chip)
-        s = page.evaluate(STATE)
-        self.assertEqual((s["mode"], "route" in s), ("ready", False), "a click on the chip switches back, and only switches")
-        page.mouse.click(*chip)
         self.assertTrue(page.evaluate(f"{API}.route()"))
-        # once the run is on, the mode stays
-        page.keyboard.down("d")
-        self.mode(page, "play")
-        page.keyboard.up("d")
+        self.assertEqual(page.evaluate(STATE)["route"]["path"], ["txt"])
+        page.wait_for_function(f"{canvas}.route === 'on'")
         page.keyboard.press("r")
-        page.mouse.click(*chip)
-        self.assertTrue(page.evaluate(f"{API}.route(false)"), "the QA call cannot switch a run either")
-        self.assertIn("route", page.evaluate(STATE))
-        self.assertEqual(page.evaluate(ROUTE_KEYS), {}, "choosing the mode stores nothing")
-        page.reload()
-        page.wait_for_function(f"{STATE}?.mode === 'ready'")
-        self.assertFalse(page.evaluate(f"{API}.route()"), "the next visit is the default run again")
-        page.goto(self.url + "?seed=3&mode=route")
-        page.wait_for_function(f"{STATE}?.mode === 'ready'")
-        self.assertTrue(page.evaluate(f"{API}.route()"), "a link can open route mode")
+        self.assertEqual(page.evaluate(STATE)["mode"], "ready", "R is only a result-screen shortcut")
+        self.assertTrue(page.evaluate(f"{API}.route(false)"), "the old QA setter is read-only now")
+        self.shot(page, "route-1-title")
+        page.keyboard.press("d")
+        self.mode(page, "play")
+        self.assertEqual(page.evaluate(STATE)["route"]["path"], ["txt"])
+        self.assertEqual(page.evaluate(ROUTE_KEYS), {}, "starting the course stores nothing")
+        for query in ("?seed=3&mode=classic", "?seed=3&mode=route"):
+            page.goto(self.url + query)
+            page.wait_for_function(f"{STATE}?.mode === 'ready'")
+            self.assertTrue(page.evaluate(f"{API}.route()"), "old links cannot change the only course")
         self.assertEqual(errors, [])
 
     # ------------------------------------------------------------------------------------------ keyboard
@@ -451,8 +429,6 @@ class V2Route(TestCase):
         page, errors = self.open("?seed=5", storage=saved)
         before = page.evaluate(BASE_KEYS)
         self.assertEqual(before, saved)
-        self.assertEqual(page.evaluate(f"{API}.best()")["best"], 777, "the default title shows the default Hard best")
-        page.keyboard.press("r")
         s = page.evaluate(STATE)
         self.assertEqual(s["difficulty"], "hard", "route mode starts from the level chosen before")
         self.assertEqual(page.evaluate(f"{API}.best()")["best"], 0, "and has no best of its own yet")
@@ -491,19 +467,18 @@ class V2Route(TestCase):
         self.assertEqual(page.evaluate(BASE_KEYS), before, "no default key was written, added or removed")
         page.wait_for_function(f"{API}.game.restartLock <= 0")
         self.shot(page, "route-14-result-recorded")
-        # Back on the default title the old records are what they were.
+        # Back on the title, the new record is visible and the retired keys still have their old values.
         page.keyboard.press("Escape")
         self.mode(page, "ready")
         page.keyboard.press("r")
-        self.assertFalse(page.evaluate(f"{API}.route()"))
-        self.assertEqual(page.evaluate(STATE)["difficulty"], "hard")
-        self.assertEqual(page.evaluate(f"{API}.best()")["best"], 777)
-        self.assertEqual(page.evaluate(f"{API}.records()")["all"]["normal"]["best"], 4321)
+        self.assertTrue(page.evaluate(f"{API}.route()"))
+        self.assertEqual(page.evaluate(STATE)["difficulty"], "normal")
+        self.assertEqual(page.evaluate(f"{API}.records()")["all"]["normal"]["best"], 98765)
         self.assertEqual(page.evaluate(BASE_KEYS), before)
         page.reload()
         page.wait_for_function(f"{STATE}?.mode === 'ready'")
         self.assertEqual(page.evaluate(BASE_KEYS), before)
-        self.assertEqual(page.evaluate(f"{API}.best()")["best"], 777)
+        self.assertEqual(page.evaluate(f"{API}.best()")["best"], 98765)
         self.assertEqual(errors, [])
 
 
