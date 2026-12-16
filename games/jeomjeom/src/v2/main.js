@@ -3,15 +3,17 @@
 //      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
 //      ?difficulty=easy|normal|hard (otherwise the level chosen last time)
 //      ?toolcombo=1 / ?toolcombo=0 (QA: force PAINT combo on / off; neither is recorded)
+//      ?mode=route (start in route mode; R or the chip on the title switches it)  ?path=0,1 (bot: file at each fork)
 
 import { cardAt } from './build-ui.js';
 import { AudioSystem } from '../audio.js';
 import { CoreGame } from './core.js';
 import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
-import { loadBest, loadLevel, loadRecords, loadStamps, recordBest, recordStamps, saveLevel } from './summary.js';
+import { loadBest, loadLevel, loadRecords, loadStamps, recordBest, recordStamps, ROUTE_MODE, saveLevel } from './summary.js';
 import { LEVELS, levelOf } from './difficulty.js';
-import { levelAt } from './studio.js';
+import { levelAt, routeChipAt } from './studio.js';
+import { mapAt, mapEntries, rewardAt } from './route-ui.js';
 import { FOLD_CUES, foldCues, shieldCue } from './fold-sounds.js';
 import { foldArtState } from './fold-assets.js';
 
@@ -29,9 +31,12 @@ async function boot() {
   const canvas = document.getElementById('game-canvas');
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
   const comboParam = params.get('toolcombo');
+  // Route mode keeps its own level, best scores and stamps (summary.js): `mode` picks the storage keys.
+  let mode = params.get('mode') === 'route' ? ROUTE_MODE : undefined;
   const opts = {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
-    difficulty: params.has('difficulty') ? levelOf(params.get('difficulty')) : loadLevel(storage),
+    difficulty: params.has('difficulty') ? levelOf(params.get('difficulty')) : loadLevel(storage, mode),
+    ...(mode ? { route: true } : {}),
     ...((comboParam === '0' || comboParam === '1') ? { toolCombo: comboParam === '1' } : {}),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
@@ -56,12 +61,14 @@ async function boot() {
   if (opts.startWindow >= 1) loadFoldModels();
   const audio = new AudioSystem();
   audio.preloadFoldCues(FOLD_CUES);
-  let bot = params.get('bot') === '1' ? new LassoBot() : null;
+  const botPath = (params.get('path') ?? '').split(',').filter(Boolean).map(Number);
+  const newBot = () => new LassoBot({ path: botPath });
+  let bot = params.get('bot') === '1' ? newBot() : null;
   let paused = false;
   // Best score and stamps (GDD v2.0 §9), kept per difficulty. A run that had QA help at any point is shown
   // but never recorded.
-  let best = loadBest(storage, game.difficulty);
-  let stamps = { kept: loadStamps(storage, game.difficulty), fresh: [] };
+  let best = loadBest(storage, game.difficulty, mode);
+  let stamps = { kept: loadStamps(storage, game.difficulty, mode), fresh: [] };
   let newBest = false;
   const qaRun = () => game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies || game.opts.toolCombo !== undefined;
   let assisted = qaRun();
@@ -69,11 +76,25 @@ async function boot() {
   const setLevel = (level) => {
     if (game.mode !== 'ready' || !LEVELS.includes(level)) return game.difficulty;
     game.setDifficulty(level);
-    saveLevel(storage, level);
-    best = loadBest(storage, level);
-    stamps = { kept: loadStamps(storage, level), fresh: [] };
+    saveLevel(storage, level, mode);
+    best = loadBest(storage, level, mode);
+    stamps = { kept: loadStamps(storage, level, mode), fresh: [] };
     newBest = false;
     return game.difficulty;
+  };
+  // Route mode is chosen on the title too. It is not remembered: every visit opens on the default run.
+  const setRoute = (on) => {
+    if (game.mode !== 'ready' || !!on === !!game.opts.route) return !!game.opts.route;
+    mode = on ? ROUTE_MODE : undefined;
+    if (on) game.opts.route = true; else delete game.opts.route;
+    if (!params.has('difficulty')) game.opts.difficulty = loadLevel(storage, mode);
+    game.reset(game.seed);
+    best = loadBest(storage, game.difficulty, mode);
+    stamps = { kept: loadStamps(storage, game.difficulty, mode), fresh: [] };
+    newBest = false;
+    audio.unlock();
+    audio.playPickup(on ? 3 : 2);
+    return !!game.opts.route;
   };
   const held = new Set();
   let dashPressed = false;
@@ -91,6 +112,24 @@ async function boot() {
     return [(ev.clientX - rect.left) * canvas.width / rect.width, (ev.clientY - rect.top) * canvas.height / rect.height];
   };
   const pointerCard = ev => cardAt(...pointerAt(ev));
+  // ---- route mode: the map and the relic offer. Both wait a moment before they take a confirm, so the
+  // dash press or click that closed the door cannot open a file.
+  let mapFocus = 0;
+  let routeAt = 0;
+  let uiClock = 0;
+  const ROUTE_LOCK_MS = balance.v2.ROUTE.CONFIRM_LOCK_S * 1000;
+  const routeLocked = () => paused || performance.now() - routeAt < ROUTE_LOCK_MS;
+  const openEntry = (i) => {
+    const entry = mapEntries(game)[i];
+    if (!entry || routeLocked()) return;
+    if (entry.type === 'node' && game.chooseNode(entry.index)) { dashPressed = false; audio.unlock(); }
+    if (entry.type === 'item' && game.useItem(entry.index)) mapFocus = Math.min(mapFocus, mapEntries(game).length - 1);
+  };
+  const takeReward = (i) => {
+    if (routeLocked() || !game.pickReward(i)) return;
+    dashPressed = false;
+    audio.unlock();
+  };
 
   const restart = () => {
     held.clear();
@@ -127,6 +166,10 @@ async function boot() {
       return;
     }
     if (code === 'KeyM') { audio.toggleMute(); return; }
+    if (code === 'KeyR') {
+      if (game.mode === 'ready' && !ev.repeat) setRoute(!game.opts.route);
+      return;
+    }
     if (LEVEL_KEYS[code]) {
       if (game.mode === 'ready' && !ev.repeat) setLevel(LEVEL_KEYS[code]);
       return;
@@ -141,6 +184,23 @@ async function boot() {
       }
       return;
     }
+    if (game.mode === 'map' || game.mode === 'reward') {
+      if (MOVE[code]) held.add(MOVE[code]);
+      if (code === 'Enter') ev.preventDefault();
+      if (ev.repeat || paused) return;
+      const step = { up: -1, left: -1, down: 1, right: 1 }[MOVE[code]] ?? 0;
+      const confirm = code === 'Space' || code === 'Enter';
+      if (game.mode === 'map') {
+        const count = mapEntries(game).length;
+        if (step && count) mapFocus = (mapFocus + step + count) % count;
+        if (confirm) openEntry(mapFocus);
+      } else {
+        const count = game.route.offer.ids.length;
+        if (step) selection = (selection + step + count) % count;
+        if (confirm) takeReward(selection);
+      }
+      return;
+    }
     if ((code === 'KeyP' || code === 'Escape') && (game.mode === 'play' || game.mode === 'rip')) {
       paused = !paused;
       audio.setPaused(paused);
@@ -152,6 +212,8 @@ async function boot() {
   window.addEventListener('keyup', (ev) => { if (MOVE[ev.code]) held.delete(MOVE[ev.code]); });
   window.addEventListener('blur', () => { held.clear(); if (game.mode === 'play') { paused = true; audio.setPaused(true); } });
   canvas.addEventListener('pointermove', ev => {
+    if (game.mode === 'map') { const i = mapAt(game, ...pointerAt(ev)); if (i >= 0) mapFocus = i; return; }
+    if (game.mode === 'reward') { const i = rewardAt(game, ...pointerAt(ev)); if (i >= 0) selection = i; return; }
     if (game.mode !== 'augment') return;
     const i = pointerCard(ev);
     if (i >= 0) selection = i;
@@ -160,6 +222,9 @@ async function boot() {
     if (ev.button !== 0) return;
     canvas.focus?.();
     if (game.mode === 'augment') choose(pointerCard(ev));
+    else if (game.mode === 'map') { const i = mapAt(game, ...pointerAt(ev)); if (i >= 0) { mapFocus = i; openEntry(i); } }
+    else if (game.mode === 'reward') { const i = rewardAt(game, ...pointerAt(ev)); if (i >= 0) { selection = i; takeReward(i); } }
+    else if (game.mode === 'ready' && routeChipAt(...pointerAt(ev))) setRoute(!game.opts.route);
     else if (game.mode === 'ready' && levelAt(...pointerAt(ev)) >= 0) setLevel(LEVELS[levelAt(...pointerAt(ev))]);
     else begin();
   });
@@ -211,6 +276,27 @@ async function boot() {
         case 'bossHit': audio.playHit(); audio.playPaperCue('eraser', 0.3); break;
         case 'bossDown': audio.playEvolve('A5'); break;
         case 'fail': audio.playHit(); break;
+        // ---- route mode
+        case 'map':
+          dashPressed = false;
+          mapFocus = 0;
+          routeAt = performance.now();
+          audio.playToast();
+          break;
+        case 'rewardOffer':
+          dashPressed = false;
+          selection = 0;
+          routeAt = performance.now();
+          audio.playToast();
+          break;
+        case 'node': audio.playFold(1); break;
+        case 'repair': audio.playPickup(3); break;
+        case 'relic': audio.playFaceClose(true, 7); break;
+        case 'item': if (e.id === 'cartridge') audio.playPickup(3); break;
+        case 'itemRefused': audio.playRollBeat(); break;
+        case 'traceSave': audio.playPickup(2); break;
+        case 'rulerBlock': audio.playPaperCue('hit', 0.2); break;
+        case 'flap': audio.playPickup(3); break;
         default: break;
       }
     }
@@ -219,8 +305,8 @@ async function boot() {
   const keepBest = (events) => {
     for (const e of events) {
       if (e.type !== 'clear' && e.type !== 'fail') continue;
-      ({ best, isNew: newBest } = recordBest(storage, game.score, { assisted, level: game.difficulty }));
-      stamps = recordStamps(storage, game, { assisted });
+      ({ best, isNew: newBest } = recordBest(storage, game.score, { assisted, level: game.difficulty, mode }));
+      stamps = recordStamps(storage, game, { assisted, mode });
     }
   };
 
@@ -229,7 +315,7 @@ async function boot() {
     version,
     game,
     getDebugState: () => game.debugState(),
-    bot(on = true) { bot = on ? new LassoBot() : null; if (bot) assisted = true; begin(); return !!bot; },
+    bot(on = true, path) { if (path) botPath.splice(0, botPath.length, ...path); bot = on ? newBot() : null; if (bot) assisted = true; begin(); return !!bot; },
     god(on = true) { game.opts.god = on; if (on) assisted = true; return on; },
     setWindow(i) { assisted = true; game._enterWindow(i); game.mode = 'play'; return game.windowName; },
     restart,
@@ -238,7 +324,9 @@ async function boot() {
     spritesReady,
     best: () => ({ best, newBest, assisted }),
     difficulty(level) { return level === undefined ? game.difficulty : setLevel(levelOf(level)); }, // title only
-    records: () => ({ level: game.difficulty, stamps, all: loadRecords(storage) }),
+    records: () => ({ level: game.difficulty, stamps, all: loadRecords(storage, mode), ...(mode ? { mode } : {}) }),
+    route(on) { return on === undefined ? !!game.opts.route : setRoute(on); }, // title only, like the level
+    mapFocus: () => mapFocus,
     bg: () => renderer.bg.keys(), // window background photos in use; the rest is the solid page colour
     bgReady,
     models: () => renderer.models.keys(), // GLB models in use; every other kind is code-drawn
@@ -276,14 +364,17 @@ async function boot() {
         playSounds(game.events);
         keepBest(game.events);
         const log = window.__dotgevoV2.log;
-        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack, ally: e.ally, echo: e.echo, reflect: e.reflect, by: e.by });
+        for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack, ally: e.ally, echo: e.echo, reflect: e.reflect, by: e.by, id: e.id, ids: e.ids });
         if (log.length > 400) log.splice(0, log.length - 400);
         game.events.length = 0;
       }
       audio.update?.(elapsed);
     }
-    renderer.draw(paused || game.mode === 'augment' ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest, stamps });
+    const still = paused || game.mode === 'augment' || game.mode === 'map' || game.mode === 'reward';
+    uiClock += elapsed;
+    renderer.draw(still ? 0 : elapsed, { paused, selection, restartLock: game.restartLock, best, newBest, stamps, mapFocus, uiClock });
     canvas.dataset.mode = game.mode;
+    if (game.route) { canvas.dataset.route = 'on'; canvas.dataset.node = game.route.at; } else { delete canvas.dataset.route; delete canvas.dataset.node; }
     canvas.dataset.difficulty = game.difficulty;
     canvas.dataset.window = game.windowName;
     requestAnimationFrame(frame);

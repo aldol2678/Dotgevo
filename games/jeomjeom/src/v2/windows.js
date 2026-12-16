@@ -436,12 +436,12 @@ export const WINDOWS = {
         const p = farSpot(g, 360);
         g.spawn('brush', p.x, p.y).fireIn = W.BRUSH_FIRE_S; // not a fan in the face in the first second
       }
-      const tools = [];
+      const tools = [], kinds = W.TOOLS ?? PAINT_TOOLS; // a route room names its own tools (ROUTE.ROOMS)
       for (let i = 0; i < W.OPEN_TOOLS; i++) {
         // Apart from each other: each tool has a line of help under it, and two lines must not overlap.
         let p = farSpot(g, 240, 90);
         for (let n = 0; n < 8 && tools.some(o => Math.abs(o.x - p.x) < 330 && Math.abs(o.y - p.y) < 60); n++) p = farSpot(g, 240, 90);
-        tools.push(spawnTool(g, PAINT_TOOLS[i % PAINT_TOOLS.length], p));
+        tools.push(spawnTool(g, kinds[i % kinds.length], p));
       }
     },
     update(g, dt) {
@@ -467,7 +467,8 @@ export const WINDOWS = {
       if (tm.tool <= 0) {
         tm.tool = W.TOOL_EVERY_S;
         const p = farSpot(g, 220, 90);
-        spawnTool(g, PAINT_TOOLS[tm.toolIx++ % PAINT_TOOLS.length], p);
+        const kinds = W.TOOLS ?? PAINT_TOOLS;
+        spawnTool(g, kinds[tm.toolIx++ % kinds.length], p);
       }
     },
   },

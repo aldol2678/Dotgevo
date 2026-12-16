@@ -8,6 +8,7 @@ on:
       - 'tests/gameplay_smoke.py'
       - 'tests/webgl_recovery.py'
       - 'tests/v2_smoke.py'
+      - 'tests/v2_route.py'
       - '.github/workflows/gameplay.yml'
 
 permissions:
@@ -21,7 +22,7 @@ jobs:
   smoke:
     name: First input and zero-part 3D
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,3 +42,5 @@ jobs:
         run: python tests/webgl_recovery.py -v
       - name: v2.0 core — first key, keyboard loop, bot through all windows
         run: python tests/v2_smoke.py -v
+      - name: v2.0 route mode — map by key and mouse, both files to the boss, records kept apart
+        run: python tests/v2_route.py -v

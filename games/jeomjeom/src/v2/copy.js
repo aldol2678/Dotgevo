@@ -256,6 +256,77 @@ export const COPY = {
     head: 'PAUSED',
     resume: `${KEYS.pause} or ${KEYS.pauseAlt} to resume`,
   },
+
+  // Route mode (route.js): the opt-in course with a map between rooms. The default run shows none of this.
+  route: {
+    title: {
+      chip: 'ROUTE MODE', on: 'ON', off: 'OFF', key: KEYS.restart,
+      route: 'TXT.EXE  →  PAINT.EXE  →  CHOOSE A FILE  →  VIEWPORT',
+      note: 'After PAINT, choose your next file. Scores are kept apart.',
+      best: (score) => `ROUTE BEST ${n(score)}`,
+    },
+    // The six kinds of file. A kind is always shown as an icon and these words together, never by colour alone.
+    kinds: {
+      damaged: 'DAMAGED FILE', corrupt: 'CORRUPT FILE', cache: 'TOOL CACHE',
+      popup: 'SYSTEM POPUP', save: 'SAVE POINT', locked: 'LOCKED FILE',
+    },
+    // [name, what it holds]. Risk, the kind of reward and the ink restored are told; spawn numbers are not.
+    nodes: {
+      txt: ['TXT.EXE', 'Text and cursors'],
+      paint: ['PAINT EXIT', 'Pixels and brushes'],
+      storm: ['Brush Storm', 'Bullet pressure   ·   1 relic'],
+      desk: ['Repair Desk', (ink) => `No combat   ·   +${ink} ink`],
+      boss: ['VIEWPORT', 'Same destination'],
+    },
+    map: {
+      crumb: 'DOTGEVO  /  WORKSPACE ROUTE',
+      head: (program) => `${program}  /  Choose your next file`,
+      ink: (ink, max) => `INK ${ink} / ${max}`,
+      shield: (shield) => `SHIELD ${shield}`,
+      fold: (name) => `Fold: ${name}`,
+      noFold: 'No fold yet',
+      kit: 'ROUTE KIT', relic: 'RELIC', item: 'SUPPLY', empty: 'Empty',
+      found: (name) => `Found here: ${name}`,
+      controls: `W / S or ${KEYS.moveAlt} to select   ·   ${KEYS.dash} or ${KEYS.retry} to open   ·   Or click a file`,
+      use: `${KEYS.dash} or ${KEYS.retry} to use it now`,
+      auto: 'Used by itself when the next fight begins',
+      full: 'Ink is already full',
+      held: 'Works by itself in every fight',
+    },
+    reward: {
+      layer: 'CORRUPT FILE CLEARED',
+      title: 'Take a Relic',
+      note: 'One relic. It stays until this run ends.',
+      controls: `A / D or ${KEYS.moveAlt} to select   ·   ${KEYS.dash} or ${KEYS.retry} to take   ·   Or click a relic`,
+    },
+    // [name, tag, line, line]
+    relics: {
+      tracing: ['Tracing Paper', 'Line', 'Once per fight, your line shrugs', 'off a shot that would cut it.'],
+      ruler: ['Cutting Ruler', 'Wall', 'Your PAINT loop stands as a wall', 'and stops the first shot of a fight.'],
+      flap: ['Fold Flap', 'Shield', 'The first loop that cuts in a', 'fight adds 6 shield.'],
+    },
+    // [name, tag, what it does]
+    items: {
+      cartridge: ['Ink Cartridge', 'Use on the map', (ink) => `Restores ${ink} ink. Ink over the limit is lost.`],
+      clip: ['Paper Clip', 'Next fight', (s) => `Your first line of the next fight lasts ${s}s longer.`],
+    },
+    notice: {
+      room: (kind, name) => `${kind}  ·  ${name}`,
+      tracing: 'TRACING PAPER · Line saved',
+      ruler: 'CUTTING RULER · Shot stopped',
+      flap: (shield) => `FOLD FLAP · +${shield} SHIELD`,
+      clip: 'PAPER CLIP · First line lasts longer',
+      repair: (ink) => (ink > 0 ? `REPAIR DESK · +${ink} INK` : 'REPAIR DESK · Ink already full'),
+      cartridge: (ink) => `INK CARTRIDGE · +${ink} INK`,
+    },
+    result: {
+      level: (name) => `Route  ·  ${name}`,
+      path: (names) => `Route   ${names}`,
+      kit: (names) => `Kit   ${names}`,
+      best: (score) => `ROUTE BEST ${n(score)}`,
+    },
+    pause: (names) => `Route kit   ·   ${names}`,
+  },
 };
 
 /** Every string in COPY, with sample arguments filled in: `[path, text]` pairs for tests and reviews. */

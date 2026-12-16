@@ -27,6 +27,7 @@ import { CutEffects } from './cut-effects.js';
 import { ToolEffects, brushPose, brushCue, wetDrop, eraseBand } from './tool-effects.js';
 import { surround, cover, imprintSlot as PAPER_IN_VIEWPORT } from './studio.js';
 import { toolPointer } from './difficulty.js';
+import { drawMap, drawReward, drawRouteBoard, drawRouteHud, kitNames, nodeWords, pathNames } from './route-ui.js';
 
 const MONO = '700 14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -236,6 +237,7 @@ export class Renderer {
           this.ripSnap.getContext('2d').drawImage(this.canvas, 0, 0);
           break;
         case 'window':
+          this.ripNote = null;
           this.notice = null;
           this.blastUntil = 0;
           this.lastWord = null;
@@ -251,6 +253,35 @@ export class Renderer {
         case 'pillar': this.particles.burst(P(e.x, e.y).x, P(e.x, e.y).y, 26, 'ink', 260, 'scrap', 0.7); break;
         case 'bossPhase':
           this._notice(COPY.hud.phaseStart, '#743580', 3, 2.5);
+          break;
+        // ---- route mode (route.js). None of these events exists in the default run.
+        case 'room': {
+          this._routeRoom(e);
+          break;
+        }
+        case 'traceSave': {
+          const c = P(e.x, e.y);
+          this._notice(COPY.route.notice.tracing, '#1f4fa8', 2, 1.6);
+          this.particles.ring(c.x, c.y, 26, '#91b7ff', 0.3);
+          break;
+        }
+        case 'rulerBlock': {
+          const c = P(e.x, e.y);
+          this._notice(COPY.route.notice.ruler, '#734F36', 2, 1.6);
+          this.particles.ring(c.x, c.y, 34, '#c8912b', 0.35);
+          break;
+        }
+        case 'flap':
+          if (e.shield) this._notice(COPY.route.notice.flap(e.shield), '#2354af', 1, 1.6);
+          break;
+        case 'item':
+          if (e.id === 'clip') this.routeClip = this.clock + 2.2; // said once the fight is on screen
+          break;
+        case 'repair':
+          this.ripNote = COPY.route.notice.repair(e.heal);
+          break;
+        case 'relic':
+          this.ripNote = COPY.route.relics[e.id][0];
           break;
         case 'evade':
           this._notice(COPY.hud.evade, '#81441e', 3, 1.6);
@@ -295,7 +326,7 @@ export class Renderer {
     if (g.mode === 'ready') {
       surround(ctx, g, true, this.cam);
       cover(ctx, this.reducedMotion ? 0 : this.clock,
-        { best: view.best, stamps: view.stamps?.kept, level: g.difficulty, life: g.trail.o.life },
+        { best: view.best, stamps: view.stamps?.kept, level: g.difficulty, life: g.trail.o.life, route: !!g.route },
         (x, y) => this._titleDemo(ctx, x, y));
       ctx.restore();
       return;
@@ -330,6 +361,7 @@ export class Renderer {
     const stage = g.windowName === 'viewport' ? this.layer3d : null; // companions stand up only on the tilted board
     this.foldFx.drawUnder(ctx, this.cam, g);
     drawFolds(ctx, this.cam, g, this.reducedMotion, stage, this.foldFx.riseState(g), this.clock);
+    if (g.route) drawRouteBoard(ctx, this.cam, g, this.clock, this.reducedMotion);
     this._hazards(ctx);
     const blast = this.blastUntil > this.clock;
     // Keep the full splash, but composite it behind the live PAINT targets.
@@ -362,8 +394,10 @@ export class Renderer {
       ctx.fillText(this.notice.text, x, y);
       ctx.restore();
     }
+    this._routeUnfold(ctx);
     ctx.restore();
     this._status(ctx);
+    if (g.route) drawRouteHud(ctx, g);
     if (this.hitFlash) {
       ctx.fillStyle = `rgba(228, 69, 31, ${this.hitFlash * 0.9})`;
       ctx.fillRect(a.x, a.y, a.w, a.h);
@@ -373,6 +407,8 @@ export class Renderer {
 
     if (g.mode === 'result') this._result(ctx, view);
     if (g.mode === 'augment') drawOffer(ctx, g, view.selection ?? 1);
+    if (g.mode === 'map') drawMap(ctx, g, { focus: view.mapFocus ?? 0, clock: view.uiClock ?? 0, reduced: this.reducedMotion });
+    if (g.mode === 'reward') drawReward(ctx, g, view.selection ?? 0);
     if (view.paused) drawPause(ctx, g);
   }
 
@@ -499,6 +535,42 @@ export class Renderer {
         ctx.stroke();
       }
     }
+  }
+
+  // Route mode: a room opens. The file's card unfolds over the board for a moment (skipped with reduced motion).
+  _routeRoom(e) {
+    const g = this.g, [name] = nodeWords(g, e.id);
+    this.notice = null;
+    this.banners = [];
+    this.flashes = [];
+    this.particles.clear();
+    this.cuts.clear();
+    this.guideTarget = null;
+    this._notice(COPY.route.notice.room(COPY.route.kinds[e.kind], name.toUpperCase()), '#743a2c', 0, 2.4);
+    if (!this.reducedMotion) this.routeUnfold = { at: this.clock };
+  }
+
+  _routeUnfold(ctx) {
+    const g = this.g, u = this.routeUnfold;
+    if (this.routeClip && g.mode === 'play') {
+      if (this.routeClip > this.clock) this._notice(COPY.route.notice.clip, '#1f4fa8', 0, 1.8);
+      this.routeClip = 0;
+    }
+    if (!u) return;
+    const k = (this.clock - u.at) / 0.45;
+    if (k >= 1) { this.routeUnfold = null; return; }
+    // from the size of a map card to the whole board
+    const a = g.arena, e = smooth(k);
+    const w = 413 + (a.w - 413) * e, h = 126 + (a.h - 126) * e;
+    ctx.save();
+    ctx.globalAlpha = 0.5 * (1 - e);
+    ctx.fillStyle = '#3d2c35';
+    ctx.fillRect(a.x, a.y, a.w, a.h);
+    ctx.globalAlpha = 1 - e;
+    ctx.strokeStyle = '#ffac89';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(a.x + (a.w - w) / 2, a.y + (a.h - h) / 2, w, h);
+    ctx.restore();
   }
 
   _notice(text, color, priority, duration = 1.45) {
@@ -1057,6 +1129,11 @@ export class Renderer {
       ctx.fillText(next.title.split('— ')[1], this.g.W / 2, this.g.H / 2 - 10);
       ctx.font = `600 18px ${SANS}`;
       ctx.fillText(COPY.rip(next), this.g.W / 2, this.g.H / 2 + 34);
+      if (this.ripNote) {
+        ctx.font = `800 17px ${SANS}`;
+        ctx.fillStyle = r.to === 'viewport' ? '#ffe19a' : PALETTE.cobalt;
+        ctx.fillText(this.ripNote, this.g.W / 2, this.g.H / 2 + 68);
+      }
       ctx.globalAlpha = 1;
     }
     // the old window torn along a jagged line through the exit, halves flying apart
@@ -1212,7 +1289,7 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(g.won ? R.winBar : R.failBar, x + 12, y + 15);
     ctx.textAlign = 'right';
-    ctx.fillText(R.level(COPY.difficulty.names[g.difficulty]), x + w - 12, y + 15);
+    ctx.fillText((g.route ? COPY.route.result.level : R.level)(COPY.difficulty.names[g.difficulty]), x + w - 12, y + 15);
     ctx.textAlign = 'center';
     ctx.fillStyle = g.won ? PALETTE.ink : PALETTE.vermilion;
     ctx.font = `900 40px ${SANS}`;
@@ -1226,7 +1303,7 @@ export class Renderer {
       ctx.fillText(R.newBest, cx, y + 146);
     } else if (view.best > 0) {
       ctx.fillStyle = 'rgba(20,20,20,0.55)';
-      ctx.fillText(R.best(view.best), cx, y + 146);
+      ctx.fillText((g.route ? COPY.route.result.best : R.best)(view.best), cx, y + 146);
     }
 
     const rows = [[R.rows.time, formatTime(g.time), false]];
@@ -1255,6 +1332,16 @@ export class Renderer {
     ctx.fillStyle = PALETTE.cobalt;
     ctx.font = `700 15px ${SANS}`;
     ctx.fillText(g.picks.map(p => COPY.build.cards[p.id][0]).join('  ·  '), cx, y + 385);
+    if (g.route) {
+      // Route mode: the files this run went through, and what it carried out.
+      const kit = kitNames(g);
+      ctx.fillStyle = 'rgba(20,20,20,0.72)';
+      ctx.font = `600 13px ${SANS}`;
+      const chosen = pathNames(g), parts = [];
+      if (chosen.length) parts.push(COPY.route.result.path(chosen.join('  →  ')));
+      if (kit.length) parts.push(COPY.route.result.kit(kit.join('  ·  ')));
+      ctx.fillText(parts.join('      '), cx, y + 407, w - 60); // one line: the stamps start right below
+    }
     const tip = tipWindow(g);
     if (tip) {
       ctx.fillStyle = PALETTE.cobalt;
