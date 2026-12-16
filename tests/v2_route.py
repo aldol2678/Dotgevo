@@ -145,7 +145,11 @@ class V2Route(TestCase):
         self.card(page)
         page.evaluate(CALL_DOOR)
         page.wait_for_function(f"{STATE}.exitSpawned")
-        self.card(page)  # TXT shows its first card before the door can be taken
+        # A frame can spawn the door before the next simulation step opens the first TXT card.
+        # Wait for that transition instead of looping the door while the game still reports play.
+        if page.evaluate(f"{STATE}.window === 'txt' && {STATE}.picks.length === 0"):
+            self.mode(page, "augment")
+        self.card(page)
         if locked:
             page.evaluate("window.holdClock(true)")
         page.evaluate(LOOP_DOOR)
