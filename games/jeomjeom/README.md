@@ -9,6 +9,14 @@ python3 -m http.server 8000
 
 Open http://localhost:8000/ in a desktop browser. JavaScript modules require HTTP; no install or build step is needed. Start with a key or click, move with WASD or arrow keys.
 
+## Current build: TXT → PAINT → VIEWPORT
+
+The main page starts the branching course directly. At each of three forks, choose a fight for loot or a quiet room that restores ink. Use the arrows and Enter, or click a file. The Eraser is the final boss. Press R on the result screen to restart.
+
+Saved course scores and stamps still use the original route keys. Records from the retired standard course are left intact.
+
+The sections below document the archived v1 build.
+
 ## Controls (Minimal Keys)
 
 Three inputs are taught, and they arrive one at a time. A run starts with movement only; each evolution adds one move.

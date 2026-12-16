@@ -10,6 +10,7 @@ import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
 import { makePaperImprint } from './paper-imprint.js';
 import { armStencil, tickStencil } from './stencil.js';
 import { levelOf, tuningFor } from './difficulty.js';
+import { RouteRun } from './route.js';
 
 export { WINDOW_ORDER };
 
@@ -18,6 +19,7 @@ export class CoreGame {
    * @param tuning balance.json `v2`
    * @param opts.seed run seed · opts.god no ink loss · opts.noAugments baseline simulation
    *   opts.difficulty easy | normal | hard · opts.toolCombo true | false: override the PAINT tool combo for QA
+   *   opts.route true: route mode (route.js). Off, the run is the default one and `this.route` stays null
    */
   constructor(tuning, opts = {}) {
     this.base = tuning;
@@ -75,6 +77,7 @@ export class CoreGame {
       toolCombos: 0,
     };
     this.usedUi = new Set(); // UI kinds the player has looped at least once this run (drives the on-canvas hints)
+    this.route = this.opts.route ? new RouteRun(this) : null;
     this._enterWindow(this.opts.startWindow ?? 0);
   }
 
@@ -179,6 +182,11 @@ export class CoreGame {
 
   has(id) { return this.picks.some(p => p.id === id); }
 
+  // Route mode only (route.js). Each returns false, and changes nothing, outside its own screen.
+  chooseNode(index) { return !!this.route?.choose(this, index); }
+  pickReward(index) { return !!this.route?.pick(this, index); }
+  useItem(slot) { return !!this.route?.useItem(this, slot); }
+
   /** Returns the ink actually restored. `by` names a fold source (hanji, fox, butterfly) for sound and art. */
   _recover(health, guard = 0, by) {
     const p = this.player;
@@ -236,8 +244,10 @@ export class CoreGame {
     this.boss = null;
     this.buffs = { eraser: 0, eye: 0, freeze: 0 };
     this.timers = {};
+    this.route?.arriveWindow(this); // route mode: the program's first node may lay a preset over its tuning
     this.window.enter(this);
     this.emit('window', { name: this.windowName, index });
+    this.route?.enterWindow(this);
   }
 
   _beginRip(exit) {
@@ -250,7 +260,7 @@ export class CoreGame {
   _finish(won) {
     if (this.mode === 'clear' || this.mode === 'result') return;
     this.won = won;
-    if (won) this.stats.windowTimes.push(+this.windowTime.toFixed(2));
+    if (won) this.stats.windowTimes.push(+(this.windowTime + (this.route?.banked ?? 0)).toFixed(2)); // rooms of this window included
     this.mode = won ? 'clear' : 'result';
     this.endTimer = won ? this.T.RESULT_DELAY_WIN_S : this.T.RESULT_DELAY_FAIL_S;
     this.emit(won ? 'clear' : 'fail', { score: this.score, time: this.time });
@@ -264,6 +274,13 @@ export class CoreGame {
   step(dt, input = {}) {
     if (this.mode === 'augment') {
       if (input.pick !== undefined) this.pick(input.pick);
+      return;
+    }
+    // Route mode: the map and the reward stop the clock like a tool card does.
+    if (this.mode === 'map' || this.mode === 'reward') {
+      if (input.item !== undefined) this.useItem(input.item);
+      if (this.mode === 'map' && input.node !== undefined) this.chooseNode(input.node);
+      else if (this.mode === 'reward' && input.pick !== undefined) this.pickReward(input.pick);
       return;
     }
     if (input.dash && this.mode === 'play') this.dashBuffered = true;
@@ -324,6 +341,7 @@ export class CoreGame {
     if (closed) this._resolveLoop(closed);
     tickStencil(this);
     if (this.mode === 'play') tickFold(this, dt);
+    if (this.mode === 'play') this.route?.tick(this);
     if (this.windowName === 'paint' && this.rip >= this.WT.RIP_GOAL) this._ripGauge();
     this._contacts();
     if (this.dashTear && this.player.dashT <= 0) {
@@ -446,6 +464,7 @@ export class CoreGame {
   _scrap(e, by) {
     const { id, kind, x, y, z, r, color, text, ch } = e;
     this.emit('scrap', { id, kind, x, y, z, r, color, text: text ?? ch, by });
+    this.route?.onScrap(this, e, by);
   }
 
   /** The heart of the game: a loop closed. */
@@ -524,6 +543,7 @@ export class CoreGame {
     this.shake = Math.max(this.shake, Math.min(T.SHAKE_MAX, T.SHAKE_BASE + T.SHAKE_PER * n));
     this.emit('cut', { loop, x: centroid.x, y: centroid.y, n, points, closeCall, combo: this.combo, closedBy });
     this._rewardCut();
+    this.route?.onCut(this);
     const combo = this._toolCombo(ui, enemies);
     if (combo) {
       this.toolBoost = combo.boost;
@@ -538,7 +558,7 @@ export class CoreGame {
       this.blasts++;
       this._inkBlast(centroid, hostile);
     }
-    if (exit) this._beginRip(exit);
+    if (exit) { if (!this.route?.leave(this, exit)) this._beginRip(exit); }
     else if (shape) unfold(this, shape, centroid, { enemies });
   }
 
@@ -585,6 +605,7 @@ export class CoreGame {
           this._kill(e, 'eraser');
           continue;
         } else if (e.kind !== 'paint' || this.time >= this.trail.guardUntil) {
+          if (this.route?.absorbCut(this, e, K)) { e.dead = true; continue; }
           const cut = this.trail.cutBy(e.x, e.y, e.r, { soften: K.bullet === true });
           if (cut) {
             if (e.kind === 'paint') {
@@ -702,6 +723,7 @@ export class CoreGame {
         recovery: this.boss.recovery || 0, hp: this.boss.hp, x: +this.boss.x.toFixed(1), y: +this.boss.y.toFixed(1), stun: +this.boss.stun.toFixed(2) } : null,
       entities: this.entities.reduce((m, e) => { m[e.kind] = (m[e.kind] || 0) + 1; return m; }, {}),
       won: this.won, stats: { ...this.stats, windowTimes: [...this.stats.windowTimes] }, seed: this.seed,
+      ...(this.route ? { route: this.route.debugState() } : {}),
     };
   }
 }

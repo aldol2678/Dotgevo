@@ -6,7 +6,8 @@ const STUCK_S = 8;
 const PRIORITY = ['findbox', 'new3d', 'extrude', 'gizmo', 'tool_eraser', 'layer_eye', 'layer_lock', 'scrollthumb'];
 
 export class LassoBot {
-  constructor({ dodge = true } = {}) { this.target = null; this.spin = 1; this.lockFor = 0; this.dodge = dodge; this.sameFor = 0; }
+  /** `path`: which file to open at each fork of route mode, in order (default: the first). */
+  constructor({ dodge = true, path = [] } = {}) { this.target = null; this.spin = 1; this.lockFor = 0; this.dodge = dodge; this.sameFor = 0; this.path = [...path].map(Number); this.forks = 0; }
 
   _pick(g) {
     const alive = g.entities.filter(e => !e.dead);
@@ -33,6 +34,8 @@ export class LassoBot {
 
   input(g, dt = 1 / 60) {
     if (g.mode === 'augment') return { pick: 1 };
+    if (g.mode === 'map') return { node: this.path[this.forks++] || 0 };
+    if (g.mode === 'reward') return { pick: 0 };
     this.lockFor -= dt;
     this.sameFor += dt;
     if (!this.target || this.target.dead || this.lockFor <= 0) {

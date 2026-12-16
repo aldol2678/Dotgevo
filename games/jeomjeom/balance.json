@@ -754,6 +754,81 @@
       "GIZMO_RESPAWN_S": 14,
       "GIZMO_STUN_S": 2.5,
       "BOSS_HIT_INVULN_S": 1.0
+    },
+    "ROUTE": {
+      "_note": "Route mode (the node dungeon): opt-in with R on the title or ?mode=route, and read by src/v2/route.js only. The default run never reads this block. Every number here is a first candidate measured with the bot, not with people. Scores, stamps and the chosen difficulty of route mode are stored under their own keys (dotgevo_v2_route_*). A room preset replaces keys of its program's block while the room is played; keys the default block does not have (OPEN_CARETS, STARTER_LINE, TOOLS, FIRST_FAN_S, BOSS_AT_S, CUBES_ALONE, CLEAR_CUTS, CLEAR_KIND, and SOFT_CAP_S in VIEWPORT) are read with a fallback, so the default run is the same without them.",
+      "CONFIRM_LOCK_S": 0.35,
+      "OFFER": 3,
+      "ITEM_SLOTS": 2,
+      "REPAIR_INK": 20,
+      "RELIC": {
+        "FLAP_SHIELD": 6,
+        "RULER_SIZE": 130,
+        "RULER_DIST": 96
+      },
+      "ITEM": {
+        "CARTRIDGE_INK": 20,
+        "CLIP_LIFE_S": 1.5
+      },
+      "ROOMS": {
+        "STORM": {
+          "_note": "Brush Storm: a room inside PAINT.EXE. These keys replace the PAINT block while the room is played; everything else (pixel speed, line guard, exit protection, tool effects) is PAINT as written above. One brush with a wider fan, two swarms, the layer eye. ASSIST_FLOOR 1: at SOFT_CAP_S the door opens by itself, and it still has to be looped.",
+          "RIP_GOAL": 16,
+          "SOFT_CAP_S": 40,
+          "ASSIST_S": 24,
+          "STRONG_ASSIST_S": 32,
+          "ASSIST_FLOOR": 1,
+          "OPEN_SWARMS": 2,
+          "OPEN_BRUSHES": 1,
+          "OPEN_TOOLS": 1,
+          "TOOLS": ["layer_eye"],
+          "PIXEL_EVERY_S": 3,
+          "PIXEL_MAX": 12,
+          "BRUSH_EVERY_S": 9,
+          "BRUSH_MAX": 1,
+          "BRUSH_FIRE_S": 2.4,
+          "FIRST_FAN_S": 2.8,
+          "PAINT_FAN": 5,
+          "TOOL_FIRST_S": 9,
+          "TOOL_EVERY_S": 11
+        },
+        "BLINK": {
+          "_note": "Blink Twice: a room inside TXT.EXE. Two cursors are in from the start, the scrollbar comes early (it wipes letters and glyphs, never a cursor), and the door is the FIND box as in TXT. Clearing it hands over one supply.",
+          "RIP_GOAL": 6,
+          "SOFT_CAP_S": 35,
+          "CARET_MAX": 2,
+          "CARET_FIRST_S": 5,
+          "CARET_EVERY_S": 3.5,
+          "CARET_GRACE_S": 0,
+          "CARET_RETRY_S": 0,
+          "OPEN_CARETS": 2,
+          "STARTER_LINE": false,
+          "SCROLL_AT_S": 2
+        },
+        "LANDING": {
+          "_note": "Landing: VIEWPORT before the Eraser. The opening cubes and the Extrude button as in the default run, no boss and no XYZ gizmo yet. VIEWPORT has no door: the room is done when CLEAR_CUTS cubes are gone (loop, dash, fold or pillar); past SOFT_CAP_S one more is enough.",
+          "BOSS_AT_S": 1000000000,
+          "GIZMO_AT_S": 1000000000,
+          "CUBES_ALONE": true,
+          "CUBE_MAX": 3,
+          "CUBE_EVERY_S": 2.5,
+          "CLEAR_KIND": "cube",
+          "CLEAR_CUTS": 3,
+          "SOFT_CAP_S": 25
+        },
+        "CUBES": {
+          "_note": "Crossed Cubes: a cube fight in VIEWPORT before the Eraser. More cubes, faster, from the edges; the Extrude button is there and its pillar clears what stands near it. Done at CLEAR_CUTS cubes; past SOFT_CAP_S one more is enough. Clearing it offers a relic.",
+          "BOSS_AT_S": 1000000000,
+          "GIZMO_AT_S": 1000000000,
+          "CUBES_ALONE": true,
+          "OPEN_CUBES": 5,
+          "CUBE_MAX": 7,
+          "CUBE_EVERY_S": 2.2,
+          "CLEAR_KIND": "cube",
+          "CLEAR_CUTS": 9,
+          "SOFT_CAP_S": 45
+        }
+      }
     }
   }
 }

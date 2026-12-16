@@ -256,6 +256,89 @@ export const COPY = {
     head: 'PAUSED',
     resume: `${KEYS.pause} or ${KEYS.pauseAlt} to resume`,
   },
+
+  // Route mode (route.js): the opt-in course with a map between rooms. The default run shows none of this.
+  route: {
+    title: {
+      route: 'TXT.EXE  /  PAINT.EXE  /  VIEWPORT   ·   CHOOSE A FILE IN EACH',
+      note: 'Choose a fight for loot or a save point to restore ink.',
+    },
+    // The six kinds of file. A kind is always shown as an icon and these words together, never by colour alone.
+    kinds: {
+      damaged: 'DAMAGED FILE', corrupt: 'CORRUPT FILE', cache: 'TOOL CACHE',
+      popup: 'SYSTEM POPUP', save: 'SAVE POINT', locked: 'LOCKED FILE',
+    },
+    // [name, what it holds]. Risk, the kind of reward and the ink restored are told; spawn numbers are not.
+    nodes: {
+      txt: ['TXT.EXE', 'Text and cursors'],
+      blink: ['Blink Twice', 'Two cursors   ·   1 supply'],
+      margin: ['Quiet Margin', (ink) => `No combat   ·   +${ink} ink`],
+      paint: ['PAINT.EXE', 'Same destination'],
+      storm: ['Brush Storm', 'Bullet pressure   ·   1 relic'],
+      desk: ['Repair Desk', (ink) => `No combat   ·   +${ink} ink`],
+      landing: ['Landing', 'VIEWPORT   ·   Same destination'],
+      cubes: ['Crossed Cubes', 'Cube pressure   ·   1 relic'],
+      plane: ['Safe Plane', (ink) => `No combat   ·   +${ink} ink`],
+      boss: ['Locked Eraser', 'Same destination'],
+    },
+    // What a room asks for, in place of its program's own line in the header.
+    hints: {
+      BLINK: 'The scrollbar wipes letters, never a cursor',
+      STORM: 'Loop the eye to wipe the shots',
+      LANDING: 'Loop the cubes before the Eraser lands',
+      CUBES: 'Loop cubes, or raise a pillar on them',
+    },
+    count: (done, goal) => `${done} / ${goal}`,
+    map: {
+      crumb: (fork, forks) => `DOTGEVO  /  WORKSPACE ROUTE  /  FORK ${fork} OF ${forks}`,
+      head: (program) => `${program}  /  Choose your next file`,
+      ink: (ink, max) => `INK ${ink} / ${max}`,
+      shield: (shield) => `SHIELD ${shield}`,
+      fold: (name) => `Fold: ${name}`,
+      noFold: 'No fold yet',
+      kit: 'ROUTE KIT', relic: 'RELIC', item: 'SUPPLY', empty: 'Empty',
+      controls: `W / S or ${KEYS.moveAlt} to select   ·   ${KEYS.dash} or ${KEYS.retry} to open   ·   Or click a file`,
+      use: `${KEYS.dash} or ${KEYS.retry} to use it now`,
+      auto: 'Used by itself when the next fight begins',
+      full: 'Ink is already full',
+      held: 'Works by itself in every fight',
+    },
+    reward: {
+      layer: 'CORRUPT FILE CLEARED',
+      title: 'Take a Relic',
+      note: 'One relic. It stays until this run ends.',
+      controls: `A / D or ${KEYS.moveAlt} to select   ·   ${KEYS.dash} or ${KEYS.retry} to take   ·   Or click a relic`,
+    },
+    // [name, tag, line, line]
+    relics: {
+      tracing: ['Tracing Paper', 'Line', 'Once per fight, your line shrugs', 'off a shot that would cut it.'],
+      ruler: ['Cutting Ruler', 'Wall', 'Your PAINT loop stands as a wall', 'and stops the first shot of a fight.'],
+      flap: ['Fold Flap', 'Shield', 'The first loop that cuts in a', 'fight adds 6 shield.'],
+    },
+    // [name, tag, what it does]
+    items: {
+      cartridge: ['Ink Cartridge', 'Use on the map', (ink) => `Restores ${ink} ink. Ink over the limit is lost.`],
+      clip: ['Paper Clip', 'Next fight', (s) => `Your first line of the next fight lasts ${s}s longer.`],
+    },
+    notice: {
+      room: (kind, name) => `${kind}  ·  ${name}`,
+      tracing: 'TRACING PAPER · Line saved',
+      ruler: 'CUTTING RULER · Shot stopped',
+      flap: (shield) => `FOLD FLAP · +${shield} SHIELD`,
+      clip: 'PAPER CLIP · First line lasts longer',
+      repair: (ink) => (ink > 0 ? `SAVE POINT · +${ink} INK` : 'SAVE POINT · Ink already full'),
+      found: (name) => `FOUND · ${name}`,
+      took: (name) => `RELIC · ${name}`,
+      cartridge: (ink) => `INK CARTRIDGE · +${ink} INK`,
+    },
+    result: {
+      level: (name) => `Route  ·  ${name}`,
+      path: (names) => `Route   ${names}`,
+      kit: (names) => `Kit   ${names}`,
+      best: (score) => `ROUTE BEST ${n(score)}`,
+    },
+    pause: (names) => `Route kit   ·   ${names}`,
+  },
 };
 
 /** Every string in COPY, with sample arguments filled in: `[path, text]` pairs for tests and reviews. */

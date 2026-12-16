@@ -5,6 +5,7 @@ import { COPY } from './copy.js';
 import { WINDOW_ORDER } from './windows.js';
 import { drawFoldedPaper } from './paper-imprint.js';
 import { LEVELS } from './difficulty.js';
+import { roomHint } from './route-ui.js';
 
 const S = COPY.studio;
 const ink = '#191c24',
@@ -140,7 +141,7 @@ export function surround(c, g, ready, cam, preview = null) {
       b.recovery > 0 ? words.recovery : words.dodgeReady;
     label(c, hint, 1238, 49, b.evade ? '#ffab82' : '#74e4c6', 14, 700, 'right');
   } else if (ready || i !== 1 || !foldHint(c, g, preview)) {
-    label(c, ready ? S.rgb : g.window.hint, 1238, 49, white, 14, 650, 'right');
+    label(c, ready ? S.rgb : roomHint(g) ?? g.window.hint, 1238, 49, white, 14, 650, 'right');
   }
   box(c, a.x, 64, a.w, 12, '#1d2028');
   for (let n = 0; n < a.w; n += 10) box(c, a.x + n, 76 - (n % 100 ? 4 : 10), 1, n % 100 ? 4 : 10, '#777d89');
@@ -272,7 +273,7 @@ export function cover(c, clock, view, demo) {
   box(c, 40, 76, 1200, 604, '#f7f4eb');
   for (let y = 94; y < 680; y += 24) for (let x = 57; x < 1240; x += 24) box(c, x, y, 1.5, 1.5, '#d6d2c8');
   poster(c, clock);
-  label(c, T.route, 109, 161, blue, 15, 750);
+  label(c, COPY.route.title.route, 109, 161, blue, 15, 750);
   c.strokeStyle = blue;
   c.lineWidth = 1.5;
   c.strokeRect(107, 198, 490, 104);
@@ -283,6 +284,7 @@ export function cover(c, clock, view, demo) {
   c.fillText(T.name, 117, 283, 470);
   label(c, T.tagline, 108, 342, ink, 20, 800);
   T.controls.forEach((line, j) => label(c, j ? line : `${line} ${T.life(life)}`, 109, 384 + j * 25, '#40444d', 15, 500));
+  label(c, COPY.route.title.note, 109, 434, blue, 15, 650);
   demo(283, 490);
   box(c, 112, 569, 347, 54, ink);
   box(c, 107, 564, 347, 54, blue);

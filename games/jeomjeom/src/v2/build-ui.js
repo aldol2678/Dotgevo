@@ -3,6 +3,7 @@ import { paint, swatch, texture } from './fold-art.js';
 import { foldImage } from './fold-assets.js';
 import { COPY } from './copy.js';
 import { stencilView } from './stencil.js';
+import { kitNames } from './route-ui.js';
 const B = COPY.build;
 const ivory = '#fbf7ec',
   dark = '#191d29',
@@ -231,6 +232,7 @@ export function drawPause(c, g) {
     mint,
   );
   text(c, B.crossing(v.WINDOW_HEAL, v.WINDOW_SHIELD), 640, 274, 16, blue);
+  if (g.route && kitNames(g).length) text(c, COPY.route.pause(kitNames(g).join('   ·   ')), 640, 304, 16, '#ffe19a', 650);
   if (!g.picks.length) text(c, B.empty, 640, 392, 18, '#adb5c7');
   g.picks.forEach(({ id }, i) => {
     const [name, , a, b] = B.cards[id];

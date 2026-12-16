@@ -11,34 +11,43 @@ export const STAMPS_KEY = 'dotgevo_v2_stamps';
 export const LEVEL_KEY = 'dotgevo_v2_difficulty';
 const STAMP_KEYS = ['unerased', 'bigLoop', 'closeShave'];
 
-const keyFor = (base, level) => (levelOf(level) === DEFAULT_LEVEL ? base : `${base}_${levelOf(level)}`);
-export const bestKey = (level) => keyFor(BEST_KEY, level);
-export const stampsKey = (level) => keyFor(STAMPS_KEY, level);
+// Route mode (`mode === 'route'`) keeps a best, stamps and a chosen level of its own under `dotgevo_v2_route_*`.
+// It never reads a default-run record as its own and never writes one: every function below takes the mode
+// last and, without it, is the default run exactly as before.
+export const ROUTE_MODE = 'route';
+const modeBase = (base, mode) => (mode === ROUTE_MODE ? base.replace('dotgevo_v2_', 'dotgevo_v2_route_') : base);
+const keyFor = (base, level, mode) => (levelOf(level) === DEFAULT_LEVEL ? modeBase(base, mode) : `${modeBase(base, mode)}_${levelOf(level)}`);
+export const bestKey = (level, mode) => keyFor(BEST_KEY, level, mode);
+export const stampsKey = (level, mode) => keyFor(STAMPS_KEY, level, mode);
+export const levelKey = (mode) => modeBase(LEVEL_KEY, mode);
 
 /** Best score so far on this level, or 0. A browser that blocks storage simply has no best. */
-export function loadBest(storage, level = DEFAULT_LEVEL) {
+export function loadBest(storage, level = DEFAULT_LEVEL, mode) {
   try {
-    const v = Number(storage?.getItem(bestKey(level)));
+    const v = Number(storage?.getItem(bestKey(level, mode)));
     return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
   } catch {
     return 0;
   }
 }
 
-/** The level chosen last time, or Normal. */
-export function loadLevel(storage) {
-  try { return levelOf(storage?.getItem(LEVEL_KEY)); } catch { return DEFAULT_LEVEL; }
+/**
+ * The level chosen last time, or Normal. Route mode starts from the level of the default run until a level
+ * has been chosen in route mode itself: it reads that key and never writes it.
+ */
+export function loadLevel(storage, mode) {
+  try { return levelOf(storage?.getItem(levelKey(mode)) ?? storage?.getItem(LEVEL_KEY)); } catch { return DEFAULT_LEVEL; }
 }
 
-export function saveLevel(storage, level) {
-  try { storage?.setItem(LEVEL_KEY, levelOf(level)); } catch { /* the choice lasts for this visit only */ }
+export function saveLevel(storage, level, mode) {
+  try { storage?.setItem(levelKey(mode), levelOf(level)); } catch { /* the choice lasts for this visit only */ }
   return levelOf(level);
 }
 
 /** Stamps ever earned on this level, in display order. Anything unreadable counts as none. */
-export function loadStamps(storage, level = DEFAULT_LEVEL) {
+export function loadStamps(storage, level = DEFAULT_LEVEL, mode) {
   try {
-    const list = JSON.parse(storage?.getItem(stampsKey(level)) ?? '[]');
+    const list = JSON.parse(storage?.getItem(stampsKey(level, mode)) ?? '[]');
     return Array.isArray(list) ? STAMP_KEYS.filter(k => list.includes(k)) : [];
   } catch {
     return [];
@@ -49,31 +58,31 @@ export function loadStamps(storage, level = DEFAULT_LEVEL) {
  * Add the stamps a finished run earned to its level. Returns `{ kept, fresh }`: every stamp held on the
  * level now, and the ones this run added. A run with QA help adds none.
  */
-export function recordStamps(storage, game, { assisted = false } = {}) {
-  const before = loadStamps(storage, game.difficulty);
+export function recordStamps(storage, game, { assisted = false, mode } = {}) {
+  const before = loadStamps(storage, game.difficulty, mode);
   const earned = assisted ? [] : stampsFor(game).filter(s => s.earned).map(s => s.key);
   const fresh = earned.filter(k => !before.includes(k));
   const kept = STAMP_KEYS.filter(k => before.includes(k) || fresh.includes(k));
   if (fresh.length) {
-    try { storage?.setItem(stampsKey(game.difficulty), JSON.stringify(kept)); } catch { /* kept for the session */ }
+    try { storage?.setItem(stampsKey(game.difficulty, mode), JSON.stringify(kept)); } catch { /* kept for the session */ }
   }
   return { kept, fresh };
 }
 
 /** Best score and stamps of every level, for the title. */
-export function loadRecords(storage) {
-  return Object.fromEntries(LEVELS.map(level => [level, { best: loadBest(storage, level), stamps: loadStamps(storage, level) }]));
+export function loadRecords(storage, mode) {
+  return Object.fromEntries(LEVELS.map(level => [level, { best: loadBest(storage, level, mode), stamps: loadStamps(storage, level, mode) }]));
 }
 
 /**
  * Record a finished run. Returns `{ best, isNew }`: the best to show and whether this run set it.
  * A run played with QA help (god mode, the bot, a start window other than the first) is never recorded.
  */
-export function recordBest(storage, score, { assisted = false, level = DEFAULT_LEVEL } = {}) {
-  const before = loadBest(storage, level);
+export function recordBest(storage, score, { assisted = false, level = DEFAULT_LEVEL, mode } = {}) {
+  const before = loadBest(storage, level, mode);
   if (assisted || !(score > before)) return { best: before, isNew: false };
   try {
-    storage?.setItem(bestKey(level), String(Math.floor(score)));
+    storage?.setItem(bestKey(level, mode), String(Math.floor(score)));
   } catch {
     // Storage is blocked or full: the screen still shows this run as the best of the session.
   }
@@ -99,7 +108,8 @@ export function windowTimes(game) {
   const done = game.stats.windowTimes;
   return WINDOW_ORDER.map((name, i) => {
     if (i < done.length) return { name, state: 'done', time: done[i] };
-    if (i === game.windowIndex && !game.won) return { name, state: 'ended', time: +game.windowTime.toFixed(2) };
+    // A route room restarts the window clock: the rooms already played in this program are banked.
+    if (i === game.windowIndex && !game.won) return { name, state: 'ended', time: +(game.windowTime + (game.route?.banked ?? 0)).toFixed(2) };
     return { name, state: 'unseen', time: null };
   });
 }
