@@ -2,7 +2,7 @@
   "$schema": "https://opengame.io/schema/opengame.json",
   "title": "DOTGEVO",
   "tagline": "Loop it. Cut it. Tear through every window.",
-  "description": "You are a dot of ink loose inside a computer. Your path is a line: close it into a loop and everything inside is cut out at once. Loop text, pixels and bullets, turn scrollbars, layer locks and Extrude buttons into weapons, and tear your way from a text editor through a paint program into a 3D viewport to face the Eraser.",
+  "description": "You are a dot of ink loose inside a computer. Your path is a line: close it into a loop and everything inside is cut out at once. Loop text, pixels and bullets, turn scrollbars, layer locks and Extrude buttons into weapons, and tear your way from a text editor into a paint program and a 3D viewport. At each fork, fight for loot or restore ink at a save point. Both paths lead to the Eraser.",
   "genre": "action-adventure",
   "kind": "game",
   "build": {

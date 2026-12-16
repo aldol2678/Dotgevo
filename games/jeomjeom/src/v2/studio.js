@@ -267,36 +267,13 @@ function levelChips(c, level) {
   label(c, D.pick, 1169, CHIP.y + CHIP.h / 2 + 1, '#707787', 13, 500, 'right');
 }
 
-// Route mode is chosen beside the start button. Off, the title is the default run's, word for word.
-export const ROUTE_CHIP = { x: 474, y: 569, w: 232, h: 44 };
-
-/** Is a point on the title over the route chip? */
-export function routeChipAt(x, y) {
-  return x >= ROUTE_CHIP.x && x <= ROUTE_CHIP.x + ROUTE_CHIP.w && y >= ROUTE_CHIP.y && y <= ROUTE_CHIP.y + ROUTE_CHIP.h;
-}
-
-function routeChip(c, on) {
-  const R = COPY.route.title, { x, y, w, h } = ROUTE_CHIP, mid = y + h / 2 + 1;
-  box(c, x, y, w, h, on ? blue : '#f7f4eb');
-  c.strokeStyle = on ? blue : ink;
-  c.lineWidth = 1.5;
-  c.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
-  label(c, R.key, x + 14, mid, on ? '#c9d6ff' : '#707787', 13, 700);
-  c.save();
-  c.translate(x, y);
-  path(c, 'M38 22h10q5 0 7-5l3-7q2-4 7-4h3M48 22q5 0 7 5l3 7q2 4 7 4h3', null, on ? white : ink, 2);
-  c.restore();
-  label(c, R.chip, x + 84, mid, on ? white : ink, 14, 800);
-  label(c, on ? R.on : R.off, x + w - 14, mid, on ? gold : '#707787', 14, 800, 'right');
-}
-
 export function cover(c, clock, view, demo) {
-  const T = COPY.title, { best = 0, stamps = [], level, life, route = false } = view;
+  const T = COPY.title, { best = 0, stamps = [], level, life } = view;
   c.save();
   box(c, 40, 76, 1200, 604, '#f7f4eb');
   for (let y = 94; y < 680; y += 24) for (let x = 57; x < 1240; x += 24) box(c, x, y, 1.5, 1.5, '#d6d2c8');
   poster(c, clock);
-  label(c, route ? COPY.route.title.route : T.route, 109, 161, blue, 15, 750);
+  label(c, COPY.route.title.route, 109, 161, blue, 15, 750);
   c.strokeStyle = blue;
   c.lineWidth = 1.5;
   c.strokeRect(107, 198, 490, 104);
@@ -307,16 +284,15 @@ export function cover(c, clock, view, demo) {
   c.fillText(T.name, 117, 283, 470);
   label(c, T.tagline, 108, 342, ink, 20, 800);
   T.controls.forEach((line, j) => label(c, j ? line : `${line} ${T.life(life)}`, 109, 384 + j * 25, '#40444d', 15, 500));
-  if (route) label(c, COPY.route.title.note, 109, 434, blue, 15, 650);
+  label(c, COPY.route.title.note, 109, 434, blue, 15, 650);
   demo(283, 490);
   box(c, 112, 569, 347, 54, ink);
   box(c, 107, 564, 347, 54, blue);
   label(c, T.start, 129, 591, white, 18, 750);
   path(c, 'M403 591H428M419 582L428 591L419 600', null, white, 2.5);
   levelChips(c, level);
-  routeChip(c, route);
   // Records belong to the chosen difficulty: its best score, and how many of the three stamps it holds.
-  const record = [best > 0 && (route ? COPY.route.title.best : T.best)(best), stamps.length > 0 && COPY.difficulty.stamps(stamps.length, 3)].filter(Boolean);
+  const record = [best > 0 && T.best(best), stamps.length > 0 && COPY.difficulty.stamps(stamps.length, 3)].filter(Boolean);
   if (record.length) label(c, record.join('   ·   '), 1169, 603, ink, 15, 800, 'right');
   c.restore();
 }

@@ -335,7 +335,7 @@ export class Renderer {
     if (g.mode === 'ready') {
       surround(ctx, g, true, this.cam);
       cover(ctx, this.reducedMotion ? 0 : this.clock,
-        { best: view.best, stamps: view.stamps?.kept, level: g.difficulty, life: g.trail.o.life, route: !!g.route },
+        { best: view.best, stamps: view.stamps?.kept, level: g.difficulty, life: g.trail.o.life },
         (x, y) => this._titleDemo(ctx, x, y));
       ctx.restore();
       return;

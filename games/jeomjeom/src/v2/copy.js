@@ -260,10 +260,8 @@ export const COPY = {
   // Route mode (route.js): the opt-in course with a map between rooms. The default run shows none of this.
   route: {
     title: {
-      chip: 'ROUTE MODE', on: 'ON', off: 'OFF', key: KEYS.restart,
       route: 'TXT.EXE  /  PAINT.EXE  /  VIEWPORT   ·   CHOOSE A FILE IN EACH',
-      note: 'In each program you choose your next file. Scores are kept apart.',
-      best: (score) => `ROUTE BEST ${n(score)}`,
+      note: 'Choose a fight for loot or a save point to restore ink.',
     },
     // The six kinds of file. A kind is always shown as an icon and these words together, never by colour alone.
     kinds: {

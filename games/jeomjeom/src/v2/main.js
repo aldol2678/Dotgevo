@@ -3,7 +3,7 @@
 //      ?speed=1..8 (QA: simulation runs N× real time; drawing is unchanged)
 //      ?difficulty=easy|normal|hard (otherwise the level chosen last time)
 //      ?toolcombo=1 / ?toolcombo=0 (QA: force PAINT combo on / off; neither is recorded)
-//      ?mode=route (start in route mode; R or the chip on the title switches it)  ?path=0,1 (bot: file at each fork)
+//      ?path=0,1 (bot: file at each fork)
 
 import { cardAt } from './build-ui.js';
 import { AudioSystem } from '../audio.js';
@@ -12,7 +12,7 @@ import { Renderer } from './render.js';
 import { LassoBot } from './bot.js';
 import { loadBest, loadLevel, loadRecords, loadStamps, recordBest, recordStamps, ROUTE_MODE, saveLevel } from './summary.js';
 import { LEVELS, levelOf } from './difficulty.js';
-import { levelAt, routeChipAt } from './studio.js';
+import { levelAt } from './studio.js';
 import { mapAt, mapEntries, rewardAt } from './route-ui.js';
 import { FOLD_CUES, foldCues, shieldCue } from './fold-sounds.js';
 import { foldArtState } from './fold-assets.js';
@@ -31,12 +31,12 @@ async function boot() {
   const canvas = document.getElementById('game-canvas');
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
   const comboParam = params.get('toolcombo');
-  // Route mode keeps its own level, best scores and stamps (summary.js): `mode` picks the storage keys.
-  let mode = params.get('mode') === 'route' ? ROUTE_MODE : undefined;
+  // Keep existing route records; never mix them with the retired standard-run scores.
+  const mode = ROUTE_MODE;
   const opts = {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     difficulty: params.has('difficulty') ? levelOf(params.get('difficulty')) : loadLevel(storage, mode),
-    ...(mode ? { route: true } : {}),
+    route: true,
     ...((comboParam === '0' || comboParam === '1') ? { toolCombo: comboParam === '1' } : {}),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
@@ -81,20 +81,6 @@ async function boot() {
     stamps = { kept: loadStamps(storage, level, mode), fresh: [] };
     newBest = false;
     return game.difficulty;
-  };
-  // Route mode is chosen on the title too. It is not remembered: every visit opens on the default run.
-  const setRoute = (on) => {
-    if (game.mode !== 'ready' || !!on === !!game.opts.route) return !!game.opts.route;
-    mode = on ? ROUTE_MODE : undefined;
-    if (on) game.opts.route = true; else delete game.opts.route;
-    if (!params.has('difficulty')) game.opts.difficulty = loadLevel(storage, mode);
-    game.reset(game.seed);
-    best = loadBest(storage, game.difficulty, mode);
-    stamps = { kept: loadStamps(storage, game.difficulty, mode), fresh: [] };
-    newBest = false;
-    audio.unlock();
-    audio.playPickup(on ? 3 : 2);
-    return !!game.opts.route;
   };
   const held = new Set();
   let dashPressed = false;
@@ -166,10 +152,6 @@ async function boot() {
       return;
     }
     if (code === 'KeyM') { audio.toggleMute(); return; }
-    if (code === 'KeyR') {
-      if (game.mode === 'ready' && !ev.repeat) setRoute(!game.opts.route);
-      return;
-    }
     if (LEVEL_KEYS[code]) {
       if (game.mode === 'ready' && !ev.repeat) setLevel(LEVEL_KEYS[code]);
       return;
@@ -224,7 +206,6 @@ async function boot() {
     if (game.mode === 'augment') choose(pointerCard(ev));
     else if (game.mode === 'map') { const i = mapAt(game, ...pointerAt(ev)); if (i >= 0) { mapFocus = i; openEntry(i); } }
     else if (game.mode === 'reward') { const i = rewardAt(game, ...pointerAt(ev)); if (i >= 0) { selection = i; takeReward(i); } }
-    else if (game.mode === 'ready' && routeChipAt(...pointerAt(ev))) setRoute(!game.opts.route);
     else if (game.mode === 'ready' && levelAt(...pointerAt(ev)) >= 0) setLevel(LEVELS[levelAt(...pointerAt(ev))]);
     else begin();
   });
@@ -324,8 +305,8 @@ async function boot() {
     spritesReady,
     best: () => ({ best, newBest, assisted }),
     difficulty(level) { return level === undefined ? game.difficulty : setLevel(levelOf(level)); }, // title only
-    records: () => ({ level: game.difficulty, stamps, all: loadRecords(storage, mode), ...(mode ? { mode } : {}) }),
-    route(on) { return on === undefined ? !!game.opts.route : setRoute(on); }, // title only, like the level
+    records: () => ({ level: game.difficulty, stamps, all: loadRecords(storage, mode), mode }),
+    route: () => true, // read-only QA compatibility: route is the only public run
     mapFocus: () => mapFocus,
     bg: () => renderer.bg.keys(), // window background photos in use; the rest is the solid page colour
     bgReady,
