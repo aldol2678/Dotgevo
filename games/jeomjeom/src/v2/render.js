@@ -24,6 +24,8 @@ import { drawFoldedPaper, drawPaperTrace } from './paper-imprint.js';
 import { drawOffer, drawPause, loadout, vitals } from './build-ui.js';
 import { transitionArt } from './transition.js';
 import { CutEffects } from './cut-effects.js';
+import { canReturnInk } from './ink-return.js';
+import { drawInkRoom, drawInkArrow } from './ink-return-art.js';
 import { ToolEffects, brushPose, brushCue, wetDrop, eraseBand } from './tool-effects.js';
 import { surround, cover, imprintSlot as PAPER_IN_VIEWPORT } from './studio.js';
 import { toolPointer } from './difficulty.js';
@@ -379,6 +381,7 @@ export class Renderer {
       this.paperEffects.draw(ctx);
     }
     this._entities(ctx);
+    drawInkRoom(ctx, this.cam, g, this.reducedMotion);
     this._guides(ctx);
     this._trail(ctx);
     if (!blast) this._player(ctx);
@@ -866,7 +869,8 @@ export class Renderer {
         ctx.scale(1, 1 - compression);
       }
       const key = spriteKey(e, this.sprites.has);
-      if (key) this._pixelSprite(ctx, e, this.sprites.get(key));
+      if (g.inkRoom && canReturnInk(e)) drawInkArrow(ctx, Math.atan2(e.vy, e.vx));
+      else if (key) this._pixelSprite(ctx, e, this.sprites.get(key));
       else fn(ctx, e, this.clock, g);
       ctx.restore();
     }

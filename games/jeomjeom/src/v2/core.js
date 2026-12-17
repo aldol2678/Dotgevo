@@ -10,6 +10,7 @@ import { KINDS, WINDOWS, WINDOW_ORDER, farSpot } from './windows.js';
 import { makePaperImprint } from './paper-imprint.js';
 import { armStencil, tickStencil } from './stencil.js';
 import { levelOf, tuningFor } from './difficulty.js';
+import { catchInk, tickInk } from './ink-return.js';
 import { RouteRun } from './route.js';
 
 export { WINDOW_ORDER };
@@ -51,6 +52,8 @@ export class CoreGame {
     this.stencil = null;
     this.stencilPrint = null;
     this.imprintShape = null;
+    this.inkRoom = null;
+    this.inkLessonUsed = false;
     this.entities = [];
     this.hazards = [];
     this.pillars = [];
@@ -226,6 +229,7 @@ export class CoreGame {
     this.allyUse.foxInk = 0;
     this.windowIndex = index;
     this.windowName = WINDOW_ORDER[index];
+    this.inkRoom = null;
     this.window = WINDOWS[this.windowName];
     this.windowTime = 0;
     // Result advice is based on this window, even after a difficult TXT run.
@@ -338,6 +342,7 @@ export class CoreGame {
     this._updateEntities(dt);
     this._updateHazards(dt);
     this._updatePillars(dt);
+    if (this.mode === 'play') tickInk(this, dt);
     if (closed) this._resolveLoop(closed);
     tickStencil(this);
     if (this.mode === 'play') tickFold(this, dt);
@@ -490,6 +495,7 @@ export class CoreGame {
       if (e.dead || !KINDS[e.kind].harm || caught.includes(e)) continue;
       if (Math.hypot(e.x - p.x, e.y - p.y) - e.r - p.r <= T.CLOSE_CALL_R) { closeCall = true; break; }
     }
+    if (!caught.some(e => KINDS[e.kind].exit)) catchInk(this, caught, closedBy);
     let units = 0, rip = 0, hostile = 0, enemies = 0, enemyTear = 0;
     let exit = null;
     const ui = [];

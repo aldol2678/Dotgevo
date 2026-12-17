@@ -37,6 +37,7 @@ async function boot() {
     seed: Number(params.get('seed')) || (Date.now() & 0xffff),
     difficulty: params.has('difficulty') ? levelOf(params.get('difficulty')) : loadLevel(storage, mode),
     route: true,
+    inkReturn: params.get('inkreturn') === '1', // isolated PAINT playtest; no route records
     ...((comboParam === '0' || comboParam === '1') ? { toolCombo: comboParam === '1' } : {}),
     startWindow: Math.max(0, Math.min(2, Number(params.get('window')) || 0)),
     god: params.get('god') === '1',
@@ -70,7 +71,7 @@ async function boot() {
   let best = loadBest(storage, game.difficulty, mode);
   let stamps = { kept: loadStamps(storage, game.difficulty, mode), fresh: [] };
   let newBest = false;
-  const qaRun = () => game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies || game.opts.toolCombo !== undefined;
+  const qaRun = () => opts.inkReturn || game.opts.god || !!bot || opts.startWindow > 0 || !!game.opts.allies || game.opts.toolCombo !== undefined;
   let assisted = qaRun();
   // The level is chosen on the title only: a run keeps the one it started with.
   const setLevel = (level) => {
@@ -276,6 +277,8 @@ async function boot() {
         case 'item': if (e.id === 'cartridge') audio.playPickup(3); break;
         case 'itemRefused': audio.playRollBeat(); break;
         case 'traceSave': audio.playPickup(2); break;
+        case 'inkReturn': audio.playPickup(2); break;
+        case 'inkReturnHit': audio.playPaperCue('hit', 0.2); break;
         case 'rulerBlock': audio.playPaperCue('hit', 0.2); break;
         case 'flap': audio.playPickup(3); break;
         default: break;

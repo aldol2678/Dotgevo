@@ -1,6 +1,7 @@
 // v2.0 windows and the things in them. Every window runs the same lasso; a window is only a set of
 // enemies, UI "weapons" lying on the canvas, and a way out. DOM-free: core.js drives it, render.js draws it.
 
+import { enterInkRoom, updateInkLesson } from './ink-return.js';
 import { COPY } from './copy.js';
 
 const TXT_WORDS = COPY.lines;
@@ -155,8 +156,12 @@ export const KINDS = {
       const a = g.arena;
       e.home.x += (g.player.x - e.home.x) * 0.08 * dt;
       e.home.y += (g.player.y - e.home.y) * 0.08 * dt;
-      e.x = Math.max(a.x + 30, Math.min(a.x + a.w - 30, e.home.x + Math.cos(e.t * 0.9) * 120));
-      e.y = Math.max(a.y + 30, Math.min(a.y + a.h - 30, e.home.y + Math.sin(e.t * 1.3) * 80));
+      if (e.lessonBrace > 0) e.lessonBrace -= dt;
+      else {
+        e.x = Math.max(a.x + 30, Math.min(a.x + a.w - 30, e.home.x + Math.cos(e.t * 0.9) * 120));
+        e.y = Math.max(a.y + 30, Math.min(a.y + a.h - 30, e.home.y + Math.sin(e.t * 1.3) * 80));
+      }
+      if (g.inkRoom && updateInkLesson(g, e, dt)) return;
       e.fireIn -= dt;
       if (e.fireIn <= 0) {
         e.fireIn = g.WT.BRUSH_FIRE_S;
@@ -166,7 +171,7 @@ export const KINDS = {
         const before = g.entities.length;
         for (let i = 0; i < n; i++) {
           const ang = base + (i - (n - 1) / 2) * 0.22;
-          g.spawn('paint', e.x, e.y, { vx: Math.cos(ang) * g.WT.PAINT_SPEED, vy: Math.sin(ang) * g.WT.PAINT_SPEED, color: e.color });
+          g.spawn('paint', e.x, e.y, { vx: Math.cos(ang) * g.WT.PAINT_SPEED, vy: Math.sin(ang) * g.WT.PAINT_SPEED, color: e.color, ...(g.inkRoom ? { inkSource: e.id } : {}) });
         }
         if (g.entities.length > before) g.emit('paintFan', { x: e.x, y: e.y, angle: base, color: e.color });
       }
@@ -446,6 +451,7 @@ export const WINDOWS = {
         for (let n = 0; n < 8 && tools.some(o => Math.abs(o.x - p.x) < 330 && Math.abs(o.y - p.y) < 60); n++) p = farSpot(g, 240, 90);
         tools.push(spawnTool(g, kinds[i % kinds.length], p));
       }
+      enterInkRoom(g);
     },
     update(g, dt) {
       const W = g.WT, tm = g.timers;
