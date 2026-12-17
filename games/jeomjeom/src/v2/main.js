@@ -16,6 +16,7 @@ import { levelAt } from './studio.js';
 import { mapAt, mapEntries, rewardAt } from './route-ui.js';
 import { FOLD_CUES, foldCues, shieldCue } from './fold-sounds.js';
 import { foldArtState } from './fold-assets.js';
+import { platformInit, platformEvents } from './opengame-platform.js';
 
 const NARRATION_ON_ENTER = { paint: 'n1', viewport: 'n2' };
 const FACE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
@@ -43,6 +44,7 @@ async function boot() {
     god: params.get('god') === '1',
     ...(params.get('allies') === '1' ? { allies: true } : {}), // QA: the proposed fold allies (off by default)
   };
+  if (!opts.inkReturn) platformInit(); // experimental mode never connects to OpenGame
   let speed = Math.max(1, Math.min(8, Number(params.get('speed')) || 1)); // QA: run the clock faster
   const game = new CoreGame(balance.v2, opts);
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -347,6 +349,7 @@ async function boot() {
         renderer.consume(game.events);
         playSounds(game.events);
         keepBest(game.events);
+        platformEvents(game.events, game, assisted);
         const log = window.__dotgevoV2.log;
         for (const e of game.events) if (e.type !== 'score' && e.type !== 'scrap') log.push({ type: e.type, t: +e.t.toFixed(2), n: e.n, name: e.name, attack: e.attack, ally: e.ally, echo: e.echo, reflect: e.reflect, by: e.by, id: e.id, ids: e.ids });
         if (log.length > 400) log.splice(0, log.length - 400);

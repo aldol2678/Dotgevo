@@ -14,5 +14,108 @@
   ],
   "requires": {
     "desktopOnly": true
-  }
+  },
+  "leaderboards": [
+    {
+      "key": "score",
+      "label": "Best score",
+      "order": "desc",
+      "min": 0,
+      "max": 1000000,
+      "scoreLabel": "Score",
+      "format": "integer",
+      "keep": "best",
+      "columns": [
+        {
+          "key": "cuts",
+          "label": "Cuts",
+          "format": "integer",
+          "min": 0,
+          "max": 100000
+        },
+        {
+          "key": "max_combo",
+          "label": "Max combo",
+          "format": "integer",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "key": "time",
+          "label": "Time",
+          "format": "duration_s",
+          "order": "asc",
+          "min": 0,
+          "max": 86400
+        }
+      ],
+      "variants": [
+        {
+          "key": "difficulty",
+          "label": "Difficulty",
+          "values": [
+            {
+              "key": "easy",
+              "label": "Easy"
+            },
+            {
+              "key": "normal",
+              "label": "Normal"
+            },
+            {
+              "key": "hard",
+              "label": "Hard"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first_cut",
+      "title": "First Cut",
+      "description": "Close your first loop and cut what is inside."
+    },
+    {
+      "id": "enter_paint",
+      "title": "Into the Canvas",
+      "description": "Tear out of TXT.EXE and reach PAINT.EXE."
+    },
+    {
+      "id": "enter_viewport",
+      "title": "Solid Ground",
+      "description": "Reach the 3D VIEWPORT."
+    },
+    {
+      "id": "erase_the_eraser",
+      "title": "Erase the Eraser",
+      "description": "Bring down the Eraser."
+    },
+    {
+      "id": "export_complete",
+      "title": "Export Complete",
+      "description": "Finish a run and export the result."
+    },
+    {
+      "id": "big_cut",
+      "title": "Big Cut",
+      "description": "Cut four or more things with a single loop."
+    },
+    {
+      "id": "combo_chain",
+      "title": "Combo Chain",
+      "description": "Reach a combo of four."
+    },
+    {
+      "id": "score_3000",
+      "title": "Ink Master",
+      "description": "Score 3,000 or more in one run."
+    },
+    {
+      "id": "unerased",
+      "title": "Unerased",
+      "description": "Clear a run without taking a hit."
+    }
+  ]
 }
